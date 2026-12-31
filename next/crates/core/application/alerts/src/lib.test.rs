@@ -57,7 +57,7 @@ fn a_held_event_whose_alert_is_raised_is_a_line_with_handler_stream_and_code() {
 
 #[test]
 fn a_dead_letter_is_a_line_that_says_it_was_set_aside() {
-    let line = said(Outcome::DeadLettered).expect("an alert");
+    let line = said(Outcome::DeadLettered { behind: false }).expect("an alert");
     assert!(line.contains("set aside"), "{line}");
     assert!(line.contains("policy-to-run"), "{line}");
 }
@@ -85,7 +85,10 @@ fn a_try_and_a_hold_before_its_alert_are_no_line() {
 
 #[test]
 fn what_a_cause_carries_never_reaches_a_line() {
-    for outcome in [Outcome::Held { alert: true }, Outcome::DeadLettered] {
+    for outcome in [
+        Outcome::Held { alert: true },
+        Outcome::DeadLettered { behind: false },
+    ] {
         let line = said(outcome).expect("an alert");
         assert!(!line.contains("test-secret-text"), "{line}");
     }
@@ -130,7 +133,7 @@ mod told_once {
             ("policy-to-run", 4, held),
             ("policy-to-run", 3, held),
             ("reactor-stop-to-run", 3, held),
-            ("policy-to-run", 3, Outcome::DeadLettered),
+            ("policy-to-run", 3, Outcome::DeadLettered { behind: false }),
         ]);
         assert_eq!(told.len(), 4, "{told:?}");
     }

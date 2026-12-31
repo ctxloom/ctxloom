@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use angzarr_embedded::angzarr_router::cpb::ProjectorService as _;
-use angzarr_embedded::v1::{Cover, EventBook, Uuid};
+use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::Deadline;
 
 use super::*;
@@ -13,7 +13,7 @@ struct Counts(AtomicUsize);
 impl angzarr_embedded::angzarr_router::cpb::ProjectorService for Counts {
     fn project<'a>(
         &'a self,
-        _: &'a ProjectRequest,
+        _: &'a EventCall,
         _: Deadline,
     ) -> angzarr_embedded::BoxFuture<
         'a,
@@ -24,16 +24,14 @@ impl angzarr_embedded::angzarr_router::cpb::ProjectorService for Counts {
     }
 }
 
-fn about(run: &str) -> ProjectRequest {
-    ProjectRequest {
-        events: Some(EventBook {
-            cover: Some(Cover {
-                aggregate: "run".to_owned(),
-                root: Some(Uuid::from_bytes(worker_rules::run_root(run))),
-                edition: None,
-            }),
-            ..EventBook::default()
-        }),
+fn about(run: &str) -> EventCall {
+    EventCall {
+        cover: Cover {
+            aggregate: "run".to_owned(),
+            root: Some(Uuid::from_bytes(worker_rules::run_root(run))),
+            edition: None,
+        },
+        ..EventCall::default()
     }
 }
 
@@ -71,7 +69,7 @@ async fn what_is_delivered_for_another_run_is_refused_and_the_handler_is_never_g
     // And what names no stream at all.
     let nothing = of("call-1.1", &counts)
         .project(
-            &ProjectRequest::default(),
+            &EventCall::default(),
             Deadline::within(std::time::Duration::from_secs(5)),
         )
         .await;

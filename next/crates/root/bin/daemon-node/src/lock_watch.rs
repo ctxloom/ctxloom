@@ -352,7 +352,10 @@ pub(crate) async fn record_gone(app: &Arc<Shop>, session: &str, run: &str, id: &
                     worker_rules::session_root(session),
                 )))
                 .run(run.to_owned())
-                .send(id, std::time::Duration::from_secs(10))
+                .send_with(
+                    angzarr_embedded::SendOptions::new(id)
+                        .within(std::time::Duration::from_secs(10)),
+                )
                 .await
                 .map(|_| ())
                 .map_err(|e| e.to_string())

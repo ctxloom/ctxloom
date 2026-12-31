@@ -52,7 +52,7 @@ impl Alert {
                         stream,
                         code,
                     }),
-                    Outcome::DeadLettered => Some(Alert::SetAside {
+                    Outcome::DeadLettered { .. } => Some(Alert::SetAside {
                         handler,
                         stream,
                         code,
@@ -63,6 +63,9 @@ impl Alert {
             Told::Suspended { subscription } => Some(Alert::Suspended {
                 handler: (*subscription).to_owned(),
             }),
+            // A connection that is down is made again by itself, and an event that waited has been handled: angzarr logs both, and
+            // neither is a line of ours.
+            Told::Disconnected { .. } | Told::Released { .. } => None,
         }
     }
 
@@ -193,6 +196,12 @@ fn key_of(report: &Report<'_>) -> String {
             failed.outcome
         ),
         Told::Suspended { subscription } => format!("suspended|{subscription}"),
+        Told::Disconnected { subscription, .. } => format!("disconnected|{subscription}"),
+        Told::Released {
+            subscription,
+            stream,
+            sequence,
+        } => format!("released|{subscription}|{}|{sequence}", stream_text(stream)),
     }
 }
 

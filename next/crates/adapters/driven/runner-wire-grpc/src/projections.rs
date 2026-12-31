@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use angzarr_embedded::angzarr_proto_transport_distributed::BearerInterceptor;
 use angzarr_embedded::angzarr_router::cpb::{
-    projector_service_client::ProjectorServiceClient, projector_service_grpc, ProjectRequest,
+    projector_service_client::ProjectorServiceClient, projector_service_grpc, EventCall,
     ProjectResponse, ProjectorService,
 };
 use angzarr_embedded::{BoxFuture, CodedError, Deadline};
 use angzarr_embedded_host::TokioTime;
-use angzarr_proto_status::call::{unavailable, TRANSPORT};
+use angzarr_proto_status::call::{unavailable, Logic, TRANSPORT};
 use file_system::Fs;
 use runner_wire::MAX_MESSAGE;
 
@@ -89,11 +89,11 @@ impl std::fmt::Debug for GrpcProjector {
 impl ProjectorService for GrpcProjector {
     fn project<'a>(
         &'a self,
-        request: &'a ProjectRequest,
+        request: &'a EventCall,
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<ProjectResponse, CodedError>> {
         Box::pin(async move {
-            let away = || unavailable(&self.name, TRANSPORT);
+            let away = || unavailable(Logic::Component(&self.name), TRANSPORT);
             let (channel, key) = self.link.channel().await.map_err(|_| away())?;
             let bearer = BearerInterceptor::new(&key.to_text()).map_err(|_| away())?;
             let name: tonic::metadata::MetadataValue<tonic::metadata::Ascii> =

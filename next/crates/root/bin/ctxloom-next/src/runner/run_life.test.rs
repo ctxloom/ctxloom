@@ -502,7 +502,10 @@ async fn a_stop_during_a_turn_ends_the_agent_and_the_run_as_stopped() {
                 worker_rules::session_root(SESSION),
             )))
             .until(angzarr_embedded::Timestamp::constant(4_000_000_000, 0))
-            .send(Uuid::from_bytes([9; 16]), Duration::from_secs(10))
+            .send_with(
+                angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16]))
+                    .within(Duration::from_secs(10)),
+            )
             .await
             .expect("stopped");
     });
@@ -574,7 +577,10 @@ impl angzarr_coordinator::Commands for Refusing {
     type Failure = angzarr_embedded::CodedError;
 
     fn unknown_aggregate(&self, _: &str) -> angzarr_embedded::CodedError {
-        angzarr_proto_status::call::unavailable("run", "disk-full")
+        angzarr_proto_status::call::unavailable(
+            angzarr_proto_status::call::Logic::Aggregate("run"),
+            "disk-full",
+        )
     }
 
     fn handle<'a>(
@@ -585,7 +591,10 @@ impl angzarr_coordinator::Commands for Refusing {
         Result<angzarr_coordinator::angzarr_coordinator_base::Answer, angzarr_embedded::CodedError>,
     > {
         Box::pin(std::future::ready(Err(
-            angzarr_proto_status::call::unavailable("run", "disk-full"),
+            angzarr_proto_status::call::unavailable(
+                angzarr_proto_status::call::Logic::Aggregate("run"),
+                "disk-full",
+            ),
         )))
     }
 }

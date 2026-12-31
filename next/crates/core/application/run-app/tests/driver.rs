@@ -267,14 +267,14 @@ async fn rig_of(
     ));
     let cell = Arc::new(std::sync::OnceLock::new());
     let mut registry = Registry::new();
-    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
-    run_app::register_agent_driver(
-        &mut registry,
-        DefaultAgentDriver {
+    registry
+        .with(run_v2::adapters::Run(DefaultRun::default()))
+        .expect("registered");
+    registry
+        .with(run_app::adapters::AgentDriver(DefaultAgentDriver {
             driving: cell.clone(),
-        },
-    )
-    .expect("agent-driver");
+        }))
+        .expect("agent-driver");
     let app = Arc::new(
         App::builder(store, registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
@@ -343,7 +343,7 @@ impl Rig {
             .begin_run(root())
             .launch(launch())
             .took_over(run_v2::domain::TookOver::default())
-            .send(Uuid::from_bytes([id; 16]), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([id; 16])).within(LIMIT))
             .await
             .expect("begun");
     }
@@ -482,7 +482,7 @@ async fn the_same_begin_twice_starts_one_agent_and_gives_one_text() {
         .begin_run(root())
         .launch(launch())
         .took_over(run_v2::domain::TookOver::default())
-        .send(Uuid::from_bytes([2; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([2; 16])).within(LIMIT))
         .await
         .expect("answered");
     assert!(matches!(again, angzarr_embedded::Answer::Refused(_)));
@@ -508,7 +508,7 @@ async fn a_stop_before_the_agent_is_started_ends_the_run_with_nothing_to_end() {
     let rig = rig("driver-stop-first", true).await;
     rig.client()
         .stop_run(root())
-        .send(Uuid::from_bytes([3; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([3; 16])).within(LIMIT))
         .await
         .expect("stopped");
     let events = rig.until_over().await;
@@ -519,7 +519,7 @@ async fn a_stop_before_the_agent_is_started_ends_the_run_with_nothing_to_end() {
         .begin_run(root())
         .launch(launch())
         .took_over(run_v2::domain::TookOver::default())
-        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await
         .expect("answered");
     assert!(matches!(begun, angzarr_embedded::Answer::Refused(_)));
@@ -543,7 +543,7 @@ async fn a_stop_in_a_turn_ends_the_agent_once_and_the_run_as_stopped() {
     for n in [4, 5] {
         rig.client()
             .stop_run(root())
-            .send(Uuid::from_bytes([n; 16]), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([n; 16])).within(LIMIT))
             .await
             .expect("stopped");
     }
@@ -565,7 +565,7 @@ async fn a_stop_does_not_wait_for_a_start_that_hangs() {
     rig.body.wait("the start is held", |b| b.started() == 1);
     rig.client()
         .stop_run(root())
-        .send(Uuid::from_bytes([4; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([4; 16])).within(LIMIT))
         .await
         .expect("stopped");
     rig.body.wait("the agent is ended", |b| {
@@ -869,7 +869,7 @@ async fn an_ask_waits_the_time_that_the_start_was_judged_with() {
         .begin_run(root())
         .launch(launch)
         .took_over(run_v2::domain::TookOver::default())
-        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await
         .expect("begun");
     rig.body
@@ -906,7 +906,7 @@ async fn a_run_that_took_over_starts_no_agent_and_its_stop_ends_the_one_that_is_
             process_started: "t".to_owned(),
             conversation: "conv-2".to_owned(),
         })
-        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await
         .expect("begun");
     rig.app.quiet().await;
@@ -917,7 +917,7 @@ async fn a_run_that_took_over_starts_no_agent_and_its_stop_ends_the_one_that_is_
     );
     rig.client()
         .stop_run(root())
-        .send(Uuid::from_bytes([2; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([2; 16])).within(LIMIT))
         .await
         .expect("stopped");
     let events = rig.until_over().await;

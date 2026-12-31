@@ -156,7 +156,9 @@ async fn runner(dir: &TestDir, worker: &str, run: &str) -> Runner {
         .expect("a store"),
     ));
     let mut registry = Registry::new();
-    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
+    registry
+        .with(run_v2::adapters::Run(DefaultRun::default()))
+        .expect("registered");
     let app = Arc::new(
         App::builder(Arc::clone(&store), registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
@@ -308,7 +310,7 @@ impl Rig {
     async fn stop(&self, run: &str, id: Uuid) -> Result<(), String> {
         RunClient::new(Arc::clone(&self.daemon))
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(run))))
-            .send(id, LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(id).within(LIMIT))
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -387,7 +389,7 @@ async fn a_command_cut_in_the_middle_and_sent_again_counts_once() {
     let sent = tokio::spawn(async move {
         RunClient::new(daemon)
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
-            .send(id(1), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(id(1)).within(LIMIT))
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -422,7 +424,7 @@ async fn a_command_of_fifty_six_mebibytes_crosses() {
     RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
         .items(vec![wake("m1", &"x".repeat(size))])
-        .send(id(2), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(id(2)).within(LIMIT))
         .await
         .expect("answered");
     assert!(a.biggest.load(Ordering::SeqCst) > size);
@@ -494,7 +496,7 @@ async fn a_command_that_waits_for_one_runner_holds_up_no_other() {
     let waiting = tokio::spawn(async move {
         RunClient::new(daemon)
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
-            .send(id(3), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(id(3)).within(LIMIT))
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -535,7 +537,7 @@ async fn a_message_told_to_a_run_that_just_ended_is_refused_and_the_next_run_is_
     let told = RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
         .items(vec![wake("late", "accepted just before the end")])
-        .send(id(5), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(id(5)).within(LIMIT))
         .await
         .expect("answered, not held");
     assert!(told.accepted().is_none(), "refused: the run is over");
@@ -547,7 +549,7 @@ async fn a_message_told_to_a_run_that_just_ended_is_refused_and_the_next_run_is_
     let given = RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A2.1))))
         .items(vec![wake("next", "for the next run")])
-        .send(id(6), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(id(6)).within(LIMIT))
         .await
         .expect("answered");
     assert!(given.accepted().is_some());

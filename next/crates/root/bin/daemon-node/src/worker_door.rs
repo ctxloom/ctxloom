@@ -789,7 +789,10 @@ impl Keeper {
                 .commit(String::new())
                 .may_miss(may_miss)
                 .role_exists(true)
-                .send(command(call, &format!("open/{attempt}")), LIMIT)
+                .send_with(
+                    angzarr_embedded::SendOptions::new(command(call, &format!("open/{attempt}")))
+                        .within(LIMIT),
+                )
                 .await
                 .map_err(unavailable)?;
             match answer {
@@ -827,7 +830,7 @@ impl Keeper {
             .send_to_worker(root(&worker))
             .message(message)
             .name(worker.clone())
-            .send(command(call, "send"), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(command(call, "send")).within(LIMIT))
             .await
             .map_err(unavailable)?
         {
@@ -1445,7 +1448,7 @@ impl Keeper {
                         .client()
                         .resume_worker(root(worker))
                         .may_miss(may_miss)
-                        .send(id, LIMIT)
+                        .send_with(angzarr_embedded::SendOptions::new(id).within(LIMIT))
                         .await
                         .map_err(unavailable)?
                     {
@@ -1533,7 +1536,7 @@ impl Keeper {
             .stop_worker(root(&worker))
             .caller(person)
             .until(until)
-            .send(command(&call, "stop"), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(command(&call, "stop")).within(LIMIT))
             .await
             .map_err(unavailable)?
         {
@@ -1566,7 +1569,7 @@ impl Keeper {
             .client()
             .clear_worker(root(&worker))
             .caller(person)
-            .send(command(&call, "clear"), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(command(&call, "clear")).within(LIMIT))
             .await
             .map_err(unavailable)?
         {
@@ -1603,7 +1606,7 @@ impl Keeper {
             .caller(person)
             .with_children(with_children)
             .until(until)
-            .send(command(&call, "close"), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(command(&call, "close")).within(LIMIT))
             .await
             .map_err(unavailable)?
         {
@@ -1682,7 +1685,9 @@ impl Keeper {
                     .client()
                     .resume_worker(root(&worker))
                     .may_miss(may_miss)
-                    .send(command(&call, "resume"), LIMIT)
+                    .send_with(
+                        angzarr_embedded::SendOptions::new(command(&call, "resume")).within(LIMIT),
+                    )
                     .await
                     .map_err(unavailable)?
                 {
@@ -1701,7 +1706,9 @@ impl Keeper {
                 match self
                     .client()
                     .set_store_aside(root(&worker))
-                    .send(command(&call, "aside"), LIMIT)
+                    .send_with(
+                        angzarr_embedded::SendOptions::new(command(&call, "aside")).within(LIMIT),
+                    )
                     .await
                     .map_err(unavailable)?
                 {

@@ -214,7 +214,7 @@ impl Facts {
                 .held(held.clone())
                 .answered(answered.clone())
                 .differs(differs.clone())
-                .send(&id, WITHIN)
+                .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
@@ -230,7 +230,7 @@ impl Facts {
             self.client
                 .record_message_given(self.root())
                 .id(id)
-                .send(&fact, WITHIN)
+                .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
@@ -246,7 +246,7 @@ impl Facts {
                 .record_message_not_taken(self.root())
                 .id(id)
                 .why(why)
-                .send(&fact, WITHIN)
+                .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
@@ -261,7 +261,7 @@ impl Facts {
             self.client
                 .record_ready_for_hand_over(self.root())
                 .call(String::new())
-                .send(&fact, WITHIN)
+                .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
@@ -324,7 +324,7 @@ impl Facts {
                 .signal(signal)
                 .goes_on_as(goes_on_as)
                 .run(self.run.clone())
-                .send(&id, WITHIN)
+                .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
@@ -348,7 +348,7 @@ impl Facts {
                     .how(TurnHow::Cut)
                     .text(String::new())
                     .goes_on(false)
-                    .send(&fact, WITHIN)
+                    .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                     .await
                     .map(drop)
                     .map_err(|e| e.to_string())
@@ -365,7 +365,7 @@ impl Facts {
             self.client
                 .record_ask_overdue(self.root())
                 .call(call)
-                .send(&id, WITHIN)
+                .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
@@ -381,7 +381,7 @@ impl Facts {
                 .end_run(self.root())
                 .why(why)
                 .until(until)
-                .send(id.clone(), WITHIN)
+                .send_with(angzarr_embedded::SendOptions::new(id.clone()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
@@ -396,7 +396,7 @@ impl Facts {
                 .record_turn_started(self.root())
                 .took(took.clone())
                 .typed(String::new())
-                .send(&fact, WITHIN)
+                .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
@@ -423,7 +423,7 @@ impl Facts {
                     .how(how_run)
                     .text(text.clone())
                     .goes_on(goes_on)
-                    .send(&fact, WITHIN)
+                    .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                     .await
                     .map(drop)
                     .map_err(|e| e.to_string())
@@ -455,7 +455,9 @@ impl RunRecord for Facts {
                             .conversation(conversation.to_string())
                             .pid(process.pid)
                             .process_started(process.started.clone())
-                            .send(&id, WITHIN)
+                            .send_with(
+                                angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN),
+                            )
                             .await
                             .map(drop)
                             .map_err(|e| e.to_string())
@@ -508,7 +510,10 @@ impl RunRecord for Facts {
                                 self.client
                                     .record_limit_reached(self.root())
                                     .until(until)
-                                    .send(&fact, WITHIN)
+                                    .send_with(
+                                        angzarr_embedded::SendOptions::new(fact.as_str())
+                                            .within(WITHIN),
+                                    )
                                     .await
                                     .map(drop)
                                     .map_err(|e| e.to_string())

@@ -203,7 +203,7 @@ impl Rig {
             .commit(String::new())
             .may_miss(false)
             .role_exists(true)
-            .send(Uuid::from_bytes([1; 16]), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
             .await
             .expect("opened");
         WorkerClient::new(self.core().app())
@@ -216,7 +216,7 @@ impl Rig {
             .same_directory(true)
             .may_miss(false)
             .role_exists(true)
-            .send(Uuid::from_bytes([2; 16]), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([2; 16])).within(LIMIT))
             .await
             .expect("a child is wanted");
     }
@@ -1007,7 +1007,7 @@ async fn a_runner_that_cannot_end_the_old_agent_says_so_to_its_own_session() {
     )))
     .run("brisk-copper-moth.1.1")
     .r#where("process 1 on this machine")
-    .send("not-settled", LIMIT)
+    .send_with(angzarr_embedded::SendOptions::new("not-settled").within(LIMIT))
     .await;
     assert!(told.is_ok(), "{told:?}");
     let events = rig.session_events().await;

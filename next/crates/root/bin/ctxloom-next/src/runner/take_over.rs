@@ -404,9 +404,9 @@ pub(super) async fn take_over(
             process_started: process.started.clone(),
             conversation: conversation.to_string(),
         })
-        .send(
-            Uuid::from_bytes(*id.as_bytes()),
-            std::time::Duration::from_secs(10),
+        .send_with(
+            angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))
+                .within(std::time::Duration::from_secs(10)),
         )
         .await
         .map_err(|e| failed("the run that goes on", e))?;

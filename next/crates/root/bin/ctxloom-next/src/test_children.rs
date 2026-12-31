@@ -59,7 +59,7 @@ pub async fn open(core: &NewCore) {
         .commit(String::new())
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await;
     let _ = WorkerClient::new(core.app())
         .open_child(root(&boss))
@@ -71,6 +71,6 @@ pub async fn open(core: &NewCore) {
         .same_directory(true)
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([2; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([2; 16])).within(LIMIT))
         .await;
 }

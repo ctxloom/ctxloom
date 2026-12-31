@@ -15,9 +15,6 @@ use worker_ports::{LibraryChange, LibraryChangeRecorded, LibraryFile, LibraryObs
 
 type Shop = App<Arc<SqliteStore>>;
 
-/// How long a call to the application may take before it is given up: the same as angzarr's own limit of a handler.
-const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
-
 /// The namespace of the roots of the libraries' streams.
 const LIBRARIES: uuid::Uuid = uuid::Uuid::from_bytes([
     0x63, 0x74, 0x78, 0x6c, 0x6f, 0x6f, 0x6d, 0x2d, 0x6c, 0x69, 0x62, 0x72, 0x61, 0x72, 0x79, 0x2d,
@@ -48,13 +45,13 @@ pub async fn observe(
     client
         .baseline_library(root(library))
         .files(files.clone())
-        .send(&format!("{call}/baseline"), LIMIT)
+        .send(format!("{call}/baseline").as_str())
         .await
         .map_err(|e| e.to_string())?;
     let answer = client
         .observe_library(root(library))
         .files(files)
-        .send(&format!("{call}/observe"), LIMIT)
+        .send(format!("{call}/observe").as_str())
         .await
         .map_err(|e| e.to_string())?;
     let found = answer
@@ -91,7 +88,7 @@ pub async fn record(
         .record_change(root(library))
         .change(change.to_string())
         .files(files)
-        .send(&format!("{library}:{change}/record"), LIMIT)
+        .send(format!("{library}:{change}/record").as_str())
         .await
         .map_err(|e| e.to_string())?;
     let recorded = !answer.events().map_err(|e| e.to_string())?.is_empty();

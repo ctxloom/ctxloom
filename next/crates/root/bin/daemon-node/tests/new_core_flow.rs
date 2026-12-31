@@ -131,8 +131,13 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             .expect("a store"),
     ));
     let mut registry = Registry::new();
-    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
-    run_app::register_to_daemon(&mut registry, run_app::default_to_daemon::DefaultToDaemon)
+    registry
+        .with(run_v2::adapters::Run(DefaultRun::default()))
+        .expect("registered");
+    registry
+        .with(run_app::adapters::ToDaemon(
+            run_app::default_to_daemon::DefaultToDaemon,
+        ))
         .expect("to daemon");
     registry
         .remote(
@@ -145,7 +150,7 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             .described_projector(
                 ComponentDescriptor {
                     name: name.to_owned(),
-                    rules_version: "test-1".to_owned(),
+                    program_version: "test-1".to_owned(),
                     kind: Some(component_descriptor::Kind::Projector(ProjectorDescriptor {
                         input_aggregates: vec!["run".to_owned()],
                     })),
@@ -323,7 +328,7 @@ impl Rig {
             .held(vec![])
             .answered(vec![])
             .differs(vec![])
-            .send("prepared", LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new("prepared").within(LIMIT))
             .await
             .expect("prepared");
         client()
@@ -331,7 +336,7 @@ impl Rig {
             .conversation("conv-1".to_owned())
             .pid(1)
             .process_started(String::new())
-            .send("started", LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new("started").within(LIMIT))
             .await
             .expect("started");
     }
@@ -439,7 +444,7 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
-        .send("turn-started", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
     RunClient::new(Arc::clone(&rig.runner))
@@ -447,7 +452,7 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
         .goes_on(false)
-        .send("turn-ended", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
     rig.quiet().await;
@@ -507,7 +512,7 @@ async fn a_daemon_stop_counts_the_runs_of_the_new_core_and_with_agents_ends_them
             .signal(0)
             .goes_on_as(String::new())
             .run(RUN.to_owned())
-            .send("ended-by-stop", LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new("ended-by-stop").within(LIMIT))
             .await
             .expect("ended");
     });
@@ -528,7 +533,7 @@ async fn what_the_run_records_reaches_its_session_and_a_one_off_session_ends_wit
         .signal(0)
         .goes_on_as(String::new())
         .run(RUN.to_owned())
-        .send("ended", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("ended").within(LIMIT))
         .await
         .expect("ended");
     // The key of the run that ended is taken back with its end: what the runner has still to tell is refused from then on, and is
@@ -554,7 +559,7 @@ async fn a_stop_that_the_session_asks_reaches_the_run_once() {
             worker_rules::session_root(SESSION),
         )))
         .until(angzarr_embedded::Timestamp::constant(60, 0))
-        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
         .await
         .expect("stopped");
     rig.quiet().await;
@@ -574,7 +579,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
-        .send("turn-started", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
     rig.quiet().await;
@@ -587,7 +592,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
         .goes_on(false)
-        .send("turn-ended", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
     rig.quiet().await;
@@ -627,9 +632,11 @@ async fn ask(rig: &Rig, call: &str) {
         .options(vec!["allow once".to_owned(), "deny".to_owned()])
         .when(at(0))
         .until(at(300))
-        .send(
-            Uuid::from_bytes(worker_rules::call_command(call, "ask")),
-            LIMIT,
+        .send_with(
+            angzarr_embedded::SendOptions::new(Uuid::from_bytes(worker_rules::call_command(
+                call, "ask",
+            )))
+            .within(LIMIT),
         )
         .await
         .expect("asked");
@@ -728,7 +735,7 @@ async fn a_name_that_is_not_an_entry_of_the_new_core_is_no_such_entry_and_an_ask
     RunClient::new(Arc::clone(&rig.runner))
         .record_ask_overdue(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
         .call("ask-1".to_owned())
-        .send("overdue", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("overdue").within(LIMIT))
         .await
         .expect("overdue");
     let told = keeper
@@ -828,7 +835,7 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
-        .send("turn-started", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
     rig.quiet().await;
@@ -839,7 +846,7 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
         .goes_on(false)
-        .send("turn-ended", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
     tokio::time::timeout(LIMIT, rig.quiet())
@@ -923,7 +930,7 @@ async fn a_daemon_that_ends_after_the_run_began_begins_nothing_twice_and_the_sto
             worker_rules::session_root(SESSION),
         )))
         .until(angzarr_embedded::Timestamp::constant(60, 0))
-        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
         .await
         .expect("stopped");
     rig.quiet().await;
@@ -1143,7 +1150,7 @@ async fn a_stop_that_falls_overdue_while_the_daemon_is_away_is_ended_by_force_on
             worker_rules::session_root(SESSION),
         )))
         .until(until)
-        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
         .await
         .expect("stopped");
     rig.quiet().await;
@@ -1209,7 +1216,7 @@ async fn a_command_to_a_run_that_ended_is_answered_as_over_also_after_the_daemon
         Duration::from_secs(5),
         RunClient::new(rig.core.app())
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
-            .send(Uuid::from_bytes([7; 16]), LIMIT),
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([7; 16])).within(LIMIT)),
     )
     .await
     .expect("answered at once, not held")

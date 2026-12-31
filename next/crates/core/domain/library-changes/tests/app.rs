@@ -39,7 +39,10 @@ impl Node {
             .expect("a store");
         let store = Arc::new(SqliteStore::over(connections));
         let mut registry = Registry::new();
-        library_changes::register_library_changes(&mut registry, DefaultLibraryChanges::default)
+        registry
+            .with(library_changes::adapters::LibraryChanges(
+                DefaultLibraryChanges::default(),
+            ))
             .expect("the aggregate");
         let app = App::builder(store, registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
@@ -80,7 +83,10 @@ impl Node {
         self.client()
             .baseline_library(root())
             .files(files)
-            .send("baseline", std::time::Duration::from_secs(10))
+            .send_with(
+                angzarr_embedded::SendOptions::new("baseline")
+                    .within(std::time::Duration::from_secs(10)),
+            )
             .await
             .expect("baseline");
     }
@@ -114,7 +120,9 @@ async fn test_a_change_told_twice_is_one_record_and_is_ctxloom_s() {
             .record_change(root())
             .change("c1".to_string())
             .files(files())
-            .send(call, std::time::Duration::from_secs(10))
+            .send_with(
+                angzarr_embedded::SendOptions::new(call).within(std::time::Duration::from_secs(10)),
+            )
             .await
             .expect("told");
     }
@@ -141,7 +149,9 @@ async fn test_a_look_that_finds_a_difference_records_it_once_as_somebody_else_s(
         node.client()
             .observe_library(root())
             .files(seen())
-            .send(call, std::time::Duration::from_secs(10))
+            .send_with(
+                angzarr_embedded::SendOptions::new(call).within(std::time::Duration::from_secs(10)),
+            )
             .await
             .expect("looked");
     }
@@ -166,7 +176,9 @@ async fn test_the_record_survives_the_daemon_and_still_knows_what_it_told() {
             before: "1".into(),
             after: "2".into(),
         }])
-        .send("first", std::time::Duration::from_secs(10))
+        .send_with(
+            angzarr_embedded::SendOptions::new("first").within(std::time::Duration::from_secs(10)),
+        )
         .await
         .expect("told");
     first.app.shutdown(std::time::Duration::ZERO).await;
@@ -183,7 +195,10 @@ async fn test_the_record_survives_the_daemon_and_still_knows_what_it_told() {
             before: "1".into(),
             after: "2".into(),
         }])
-        .send("next-use", std::time::Duration::from_secs(10))
+        .send_with(
+            angzarr_embedded::SendOptions::new("next-use")
+                .within(std::time::Duration::from_secs(10)),
+        )
         .await
         .expect("told");
 

@@ -614,16 +614,19 @@ pub(super) async fn open_store(
             .map_err(|e| failed("the run's store", e))?,
     ));
     let mut registry = Registry::new();
-    run_v2::register_run(&mut registry, DefaultRun::default).map_err(|e| failed("the run", e))?;
-    run_app::register_to_daemon(&mut registry, run_app::default_to_daemon::DefaultToDaemon)
+    registry
+        .with(run_v2::adapters::Run(DefaultRun::default()))
+        .map_err(|e| failed("the run", e))?;
+    registry
+        .with(run_app::adapters::ToDaemon(
+            run_app::default_to_daemon::DefaultToDaemon,
+        ))
         .map_err(|e| failed("the report to the daemon", e))?;
-    run_app::register_agent_driver(
-        &mut registry,
-        DefaultAgentDriver {
+    registry
+        .with(run_app::adapters::AgentDriver(DefaultAgentDriver {
             driving: Arc::clone(hold),
-        },
-    )
-    .map_err(|e| failed("the agent-driver", e))?;
+        }))
+        .map_err(|e| failed("the agent-driver", e))?;
     // What the policy tells the session goes to the daemon over the runner's own connection, as the run's key says.
     registry
         .remote(
@@ -642,7 +645,7 @@ pub(super) async fn open_store(
             .described_projector(
                 ComponentDescriptor {
                     name: name.to_owned(),
-                    rules_version: "1".to_owned(),
+                    program_version: "1".to_owned(),
                     kind: Some(component_descriptor::Kind::Projector(ProjectorDescriptor {
                         input_aggregates: vec!["run".to_owned()],
                     })),
@@ -809,7 +812,10 @@ async fn tell_not_settled(host: &Host<'_>, params: &Params, place: String) {
         .record_not_settled(session_root(params))
         .run(params.run.clone())
         .r#where(place.clone())
-        .send(&format!("{}/not-settled", params.run), SESSION_WITHIN)
+        .send_with(
+            angzarr_embedded::SendOptions::new(format!("{}/not-settled", params.run).as_str())
+                .within(SESSION_WITHIN),
+        )
         .await;
     if let Err(e) = told {
         eprintln!(
@@ -839,7 +845,10 @@ async fn tell_damaged(host: &Host<'_>, params: &Params, file: &str, problem: &st
         .turn_completed(false)
         .turn_cut(false)
         .when(run_app::timestamp(host.seams.clock.now()))
-        .send(&format!("{}/damaged", params.run), SESSION_WITHIN)
+        .send_with(
+            angzarr_embedded::SendOptions::new(format!("{}/damaged", params.run).as_str())
+                .within(SESSION_WITHIN),
+        )
         .await;
     if let Err(e) = told {
         eprintln!(
@@ -1089,7 +1098,10 @@ fn stop_on_signals(
         );
         let recorded = client
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
-            .send(Uuid::from_bytes(*id.as_bytes()), SIGNAL_STOP_WITHIN)
+            .send_with(
+                angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))
+                    .within(SIGNAL_STOP_WITHIN),
+            )
             .await;
         if recorded.is_err() {
             driving.end(Ending::Stopped);

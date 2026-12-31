@@ -37,6 +37,17 @@ message Session {
     RecordTitleFailed record_title_failed = 32;
     io.angzarr.scheduler.v1.RecordAlarm record_alarm = 33;
   }
+  // The alarm's events (the scheduler's fact has none of its own).
+  message RecordAlarm {
+    message Emits {
+      RunnerEndWanted runner_end_wanted = 1;
+      StartRefused start_refused = 2;
+      SessionEnded session_ended = 3;
+      StartWanted start_wanted = 4;
+      TitleWanted title_wanted = 5;
+      TitleFailed title_failed = 6;
+    }
+  }
 }
 
 // ---- commands

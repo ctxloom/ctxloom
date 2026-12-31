@@ -80,14 +80,14 @@ async fn app(dir: &TestDir, making: Result<Admission, Refused>) -> Arc<App<Arc<S
             .expect("a store"),
     ));
     let mut registry = Registry::new();
-    session::register_session(&mut registry, DefaultSession::default).expect("session");
-    session_app::register_start_maker(
-        &mut registry,
-        DefaultStartMaker {
+    registry
+        .with(session::adapters::Session(DefaultSession::default()))
+        .expect("session");
+    registry
+        .with(session_app::adapters::StartMaker(DefaultStartMaker {
             making: StartMaking::new(Arc::new(Fake(making))),
-        },
-    )
-    .expect("start maker");
+        }))
+        .expect("start maker");
     Arc::new(
         App::builder(store, registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
@@ -132,7 +132,10 @@ async fn open(app: &Arc<App<Arc<SqliteStore>>>, id: u8) {
         .opens_as(OpensAs::AtOnce)
         .until(at(60))
         .run_goes_on(String::new())
-        .send(Uuid::from_bytes([id; 16]), Duration::from_secs(10))
+        .send_with(
+            angzarr_embedded::SendOptions::new(Uuid::from_bytes([id; 16]))
+                .within(Duration::from_secs(10)),
+        )
         .await
         .expect("opened");
 }

@@ -18,6 +18,7 @@ use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_scheduler::domain::SchedulerAggregateClient;
 use angzarr_store_sqlite::sqlx::sqlite::SqliteConnectOptions;
 use angzarr_store_sqlite::sqlx::SqlitePool;
+use angzarr_store_sqlite::SqliteTables;
 use angzarr_store_sqlite::{connect, SqliteStore};
 use file_system::Fs;
 use futures::future::BoxFuture;
@@ -771,10 +772,10 @@ impl SessionKeeper for Keeper {
                 .opens_as(OpensAs::AtOnce)
                 .until(Timestamp::UNIX_EPOCH)
                 .run_goes_on(String::new())
-                .send(
-                    Uuid::from_bytes(worker_rules::call_command(call.as_str(), "open")),
-                    LIMIT,
-                )
+                .send(Uuid::from_bytes(worker_rules::call_command(
+                    call.as_str(),
+                    "open",
+                )))
                 .await
                 .map_err(unavailable)?;
             Ok(SessionOpened {
@@ -824,7 +825,7 @@ impl TakesBack for Ended {
                     worker_rules::session_root(&session),
                 )))
                 .run(run.clone())
-                .send(&id, LIMIT)
+                .send(&id)
                 .await;
             if let Err(e) = sent {
                 eprintln!("the loss of the runner of {run} could not be recorded: {e}");
@@ -848,23 +849,9 @@ impl TakesBack for Ended {
     }
 }
 
-/// Everything that was recorded and not handled when the daemon was killed is handled now: each component of its own.
+/// Everything that was recorded and not handled when the daemon was killed is handled now: each handler of its own, to the end.
 async fn catch_up(app: &Arc<Shop>) {
-    use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
-    use angzarr_embedded::angzarr_proto_transport_distributed::v1::CatchUpBehind;
-    let named = |set: &'static [(&'static str, &'static [u8])]| set.iter().map(|(name, _)| *name);
-    let components: Vec<&str> = named(session_app::descriptors::DESCRIPTORS)
-        .chain(named(session_alarms::descriptors::DESCRIPTORS))
-        .chain(named(worker_app::descriptors::DESCRIPTORS))
-        .chain(named(worker_alarms_v2::descriptors::DESCRIPTORS))
-        .chain(named(session_views::descriptors::DESCRIPTORS))
-        .collect();
-    for component in components {
-        let behind = Scope::Behind(CatchUpBehind { aggregate: None });
-        if let Ok(mut caught) = app.catch_up(&(), component, behind).await {
-            while caught.next().await.is_some() {}
-        }
-    }
+    let _ = app.catch_up_all().await;
 }
 
 /// What the host does for the new core: the runners, the named moments, the files of the workers and the reading of a start.
@@ -893,41 +880,38 @@ async fn registry_of(
         shop,
     } = hosts;
     let mut registry = Registry::new();
-    session::register_session(&mut registry, DefaultSession::default)?;
+    registry.with(session::adapters::Session(DefaultSession::default()))?;
     // The history of the libraries' changes: kept beside the sessions, for the person's commands that change a library.
-    library_changes::register_library_changes(
-        &mut registry,
-        library_changes::default_library_changes::DefaultLibraryChanges::default,
-    )?;
-    session_app::register_to_run(&mut registry, DefaultToRun)?;
-    session_app::register_stop_to_run(&mut registry, DefaultStopToRun)?;
+    registry.with(library_changes::adapters::LibraryChanges(
+        library_changes::default_library_changes::DefaultLibraryChanges::default(),
+    ))?;
+    registry.with(session_app::adapters::ToRun(DefaultToRun))?;
+    registry.with(session_app::adapters::StopToRun(DefaultStopToRun))?;
     // The worker beside the session, with what the page puts around it.
-    worker_v2::register_worker(
-        &mut registry,
-        worker_v2::default_worker::DefaultWorker::default,
-    )?;
-    worker_app::register_to_session(
-        &mut registry,
+    registry.with(worker_v2::adapters::Worker(
+        worker_v2::default_worker::DefaultWorker::default(),
+    ))?;
+    registry.with(worker_app::adapters::ToSession(
         worker_app::default_to_session::DefaultToSession,
-    )?;
-    worker_app::register_worker_files(
-        &mut registry,
+    ))?;
+    registry.with(worker_app::adapters::WorkerFiles(
         worker_app::default_worker_files::DefaultWorkerFiles {
             files: worker_app::HostFiles::new(files),
         },
-    )?;
-    worker_app::register_family(&mut registry, worker_app::default_family::DefaultFamily)?;
-    worker_alarms_v2::register_worker_alarms_v2(
-        &mut registry,
+    ))?;
+    registry.with(worker_app::adapters::Family(
+        worker_app::default_family::DefaultFamily,
+    ))?;
+    registry.with(worker_alarms_v2::adapters::WorkerAlarmsV2(
         worker_alarms_v2::default_worker_alarms_v2::DefaultWorkerAlarmsV2,
-    )?;
-    session_app::register_to_worker(
-        &mut registry,
+    ))?;
+    registry.with(session_app::adapters::ToWorker(
         session_app::default_to_worker::DefaultToWorker,
-    )?;
-    session_alarms::register_alarms(&mut registry, session_alarms::default_alarms::DefaultAlarms)?;
-    session_app::register_runner_processes(
-        &mut registry,
+    ))?;
+    registry.with(session_alarms::adapters::Alarms(
+        session_alarms::default_alarms::DefaultAlarms,
+    ))?;
+    registry.with(session_app::adapters::RunnerProcesses(
         DefaultRunnerProcesses {
             keys: Some(RunKeys::new(
                 Arc::new(Ended(
@@ -939,20 +923,16 @@ async fn registry_of(
                 runners,
             )),
         },
-    )?;
-    session_views::register_worker_list(
-        &mut registry,
+    ))?;
+    registry.with(session_views::adapters::WorkerList(
         session_views::default_worker_list::DefaultWorkerList {
             views: Some(views.clone()),
         },
-    )?;
-    let alarms = angzarr_scheduler::register(&mut registry, pool).await?;
-    session_app::register_start_maker(
-        &mut registry,
-        DefaultStartMaker {
-            making: StartMaking::new(making),
-        },
-    )?;
+    ))?;
+    let alarms = angzarr_scheduler::register(&mut registry, SqliteTables::on(pool)).await?;
+    registry.with(session_app::adapters::StartMaker(DefaultStartMaker {
+        making: StartMaking::new(making),
+    }))?;
     // A run that holds no key is over (its end is on record), or never began: what is meant for it is answered, and held no longer.
     let held = Arc::clone(keys);
     registry.remote(

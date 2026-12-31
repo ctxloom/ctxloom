@@ -44,6 +44,15 @@ message Worker {
     RecordNews record_news = 36;
     io.angzarr.scheduler.v1.RecordAlarm record_alarm = 37;
   }
+  // The alarm's events (the scheduler's fact has none of its own).
+  message RecordAlarm {
+    message Emits {
+      CloseFailed close_failed = 1;
+      CloseDelayed close_delayed = 2;
+      PersonAnswered person_answered = 3;
+      WorkerHalted worker_halted = 4;
+    }
+  }
 }
 
 // Who asks: the person, or a worker (an agent's tool, by its worker).

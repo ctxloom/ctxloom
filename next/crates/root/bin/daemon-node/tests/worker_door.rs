@@ -470,7 +470,10 @@ async fn a_message_of_the_person_wakes_a_child_that_has_no_worktree() {
         .commit(String::new())
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([1; 16]), Duration::from_secs(10))
+        .send_with(
+            angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16]))
+                .within(Duration::from_secs(10)),
+        )
         .await
         .expect("opened");
     // The list says when the worktree was refused: only then is the child without one.
@@ -1085,7 +1088,10 @@ async fn record_settled_with(core: &NewCore, session: &str, run: &str, damaged: 
         .turn_completed(false)
         .turn_cut(false)
         .when(angzarr_embedded::Timestamp::UNIX_EPOCH)
-        .send(&format!("{run}/settled"), Duration::from_secs(10))
+        .send_with(
+            angzarr_embedded::SendOptions::new(format!("{run}/settled").as_str())
+                .within(Duration::from_secs(10)),
+        )
         .await
         .expect("settled");
 }
@@ -1457,7 +1463,7 @@ async fn a_resume_that_crosses_with_a_start_that_waits_for_the_run_before_is_tol
     SessionClient::new(core.app())
         .record_runner_gone(root())
         .run(first.run.clone())
-        .send("gone", Duration::from_secs(10))
+        .send_with(angzarr_embedded::SendOptions::new("gone").within(Duration::from_secs(10)))
         .await
         .expect("lost");
     let second = tokio::spawn({
@@ -1505,7 +1511,7 @@ async fn a_resume_whose_session_gives_up_for_an_old_agent_is_told_where_it_runs_
     SessionClient::new(core.app())
         .record_runner_gone(root())
         .run(first.run.clone())
-        .send("gone", Duration::from_secs(10))
+        .send_with(angzarr_embedded::SendOptions::new("gone").within(Duration::from_secs(10)))
         .await
         .expect("lost");
     let second = tokio::spawn({
@@ -1520,7 +1526,9 @@ async fn a_resume_whose_session_gives_up_for_an_old_agent_is_told_where_it_runs_
         .record_not_settled(root())
         .run(first.run.clone())
         .r#where("process 4242 on this machine".to_owned())
-        .send("not-settled", Duration::from_secs(10))
+        .send_with(
+            angzarr_embedded::SendOptions::new("not-settled").within(Duration::from_secs(10)),
+        )
         .await
         .expect("told");
     let told = tokio::time::timeout(Duration::from_secs(8), second)
@@ -1695,7 +1703,7 @@ async fn a_resume_awaited_while_the_settling_runner_finds_the_store_damaged_is_t
             worker_rules::session_root(&first.session),
         )))
         .run(first.run.clone())
-        .send("gone", Duration::from_secs(10))
+        .send_with(angzarr_embedded::SendOptions::new("gone").within(Duration::from_secs(10)))
         .await
         .expect("lost");
     let second = tokio::spawn({
@@ -1735,7 +1743,7 @@ async fn the_list_says_damaged_for_a_damaged_worker_after_it_is_stopped() {
         .run(format!("{worker}.1.1"))
         .unreadable("run.db".to_owned())
         .problem(String::new())
-        .send("damaged", Duration::from_secs(10))
+        .send_with(angzarr_embedded::SendOptions::new("damaged").within(Duration::from_secs(10)))
         .await
         .expect("recorded");
     core.views()

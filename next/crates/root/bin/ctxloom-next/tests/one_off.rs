@@ -135,6 +135,55 @@ fn a_daemon_killed_in_its_turn_and_back_before_its_end_gets_the_record_and_the_a
     );
 }
 
+/// The agent is up and in its turn, and the daemon has not yet been told that it started: the daemon is stopped (not ended) while the
+/// runner launches the program, and ended after.
+fn held_before_the_daemon_is_told() -> World {
+    let mut world = World::new();
+    world.role("default");
+    world.plan(AGENT)["held"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world.d.moments.hold("start-before-launch").expect("held");
+    world
+        .start_cmd(r#"ctxloom run --one-shot "check the tests""#)
+        .expect("started");
+    world
+        .d
+        .moments
+        .wait_held("start-before-launch", 1)
+        .expect("the runner is at its launch");
+    let daemons: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
+    assert!(!daemons.is_empty());
+    World::signal(&daemons, libc::SIGSTOP);
+    world
+        .d
+        .moments
+        .release("start-before-launch")
+        .expect("released");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    kill(&world, &daemons);
+    world
+}
+
+/// Red, and not mended here: the start's own time (120 s, `START_WITHIN`) runs on while the daemon is away, and a daemon that comes back
+/// finds it passed for a run whose agent is up and whose start it was never told. Its alarm ends "whatever holds the lock", which is the
+/// living command of the request (SIGTERM, code 143). A mend needs a decision on the page: a fact that the runner took its start, or a
+/// start time that does not run while the daemon is away.
+#[test]
+#[ignore = "red: a start time that passed while the daemon was away ends a request that lives; waits for the page's decision"]
+fn a_daemon_that_was_away_from_before_the_start_was_told_until_after_the_time_of_a_start_does_not_end_the_request_that_lives(
+) {
+    let mut world = held_before_the_daemon_is_told();
+    world
+        .pass(std::time::Duration::from_secs(600))
+        .expect("the supervisor waits on the clock");
+    world.cmd("ctxloom daemon start").expect("a daemon");
+    assert!(world.last().expect("ran").succeeded());
+    answers(&world, "the tests pass");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(ran.stdout, "the tests pass\n");
+}
+
 #[test]
 fn a_daemon_that_is_not_back_does_not_hold_the_request_and_it_says_that_the_record_was_not_told() {
     let mut world = held();

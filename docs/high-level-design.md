@@ -248,7 +248,7 @@ are there for every worker, and managing them stays the program's matter.
 ### Whatever goes into an agent goes one way: intent, act, confirm, close
 A message, and guidance given while the agent runs, go to it in the order that angzarr has for every act: the intent is recorded, the
 program's adapter hands the text over, the adapter confirms that the program has presented it, and the intent is closed. A repeated call is recognised
-and does nothing, and rebuilding a read model never feeds an agent. If the runner is killed on the way, the next one asks the adapter before
+and does nothing, and rebuilding a read model never feeds an agent. The reactor that holds the agent keeps nothing in memory but its handles on the process. If the runner is killed on the way, the next one asks the adapter before
 it gives anything. What the agent's own conversation holds is not given again; everything else is. An adapter that cannot say answers "deliver", and that is the answer of every
 adapter that does not look for itself. The adapter also has the agent go on with a turn that was cut; ctxloom writes no text for it.
 Recording afterwards was one alternative; after a crash the agent would do the same work twice, though its program could have said so. Another was to

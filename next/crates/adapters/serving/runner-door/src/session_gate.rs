@@ -78,9 +78,13 @@ impl Gate for SessionGate {
         };
         match cover.aggregate.as_str() {
             "session" => root(worker_rules::session_root(&caller.session)),
-            "worker" => root(worker_rules::worker_root(worker_rules::run_worker(
-                &caller.run,
-            ))),
+            // A one-off request has no worker: nothing of it is a worker's, whatever a worker is named.
+            "worker" => {
+                !caller.worker.is_empty()
+                    && root(worker_rules::worker_root(worker_rules::run_worker(
+                        &caller.run,
+                    )))
+            }
             _ => false,
         }
     }

@@ -323,6 +323,22 @@ async fn what_a_turn_settled_is_taken_into_the_worker_of_the_run_and_into_no_oth
     .await
     .expect_err("refused");
     assert_eq!(none.code(), Code::PermissionDenied);
+    // Nor is a worker that happens to be named as its session: a one-off request has none, whatever the name of the worker that is asked.
+    let named_alike = record(
+        &rig,
+        Some(&rig.a),
+        fact_into(
+            worker_cover("call-1"),
+            "s4",
+            RecordMessagesSettled {
+                run: "call-1.1".into(),
+                ..settled()
+            },
+        ),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(named_alike.code(), Code::PermissionDenied);
     end(rig).await;
 }
 

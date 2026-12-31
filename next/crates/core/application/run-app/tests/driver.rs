@@ -603,10 +603,9 @@ async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_the_en
 /// record follows. An ask is declined in time, not when the store is back.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_is_declined_in_time_though_the_record_cannot_be_written() {
-    let rig = rig("driver-ask-unwritable", true).await;
-    rig.begin(1).await;
-    rig.body
-        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    // The text is on record as given before the store goes: the hand-over tells that fact from a blocking thread, until the record takes
+    // it, and a thread that waits so keeps the test's runtime from ending.
+    let rig = started_and_given("driver-ask-unwritable").await;
     let desk = Arc::clone(&rig.driving.desk);
     let asking = tokio::spawn(async move {
         desk.ask("call-9", "Bash", b"ls".to_vec(), vec!["allow".to_owned()])
@@ -622,6 +621,8 @@ async fn an_ask_is_declined_in_time_though_the_record_cannot_be_written() {
         .expect("joined")
         .expect("settled");
     assert_eq!(settled.how, AskHow::Declined);
+    // What still tries to tell the record gives up, as the run's end does.
+    rig.driving.facts.close();
 }
 
 async fn started_and_given(name: &str) -> Rig {

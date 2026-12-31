@@ -1,0 +1,201 @@
+//! A one-off request whose role runs in a container, as a real process against a real daemon and a REAL podman, with the stand-in agent
+//! in the box. They make real networks and boxes (labelled with ctxloom's owner), so they run only when asked:
+//!
+//! `NEXT_REAL_CONTAINERS_HOME=/dir just next-test -p ctxloom-next --features test-support --run-ignored only --no-capture one_off_container`
+//!
+//! `/dir` holds `home` and `data` of a `container build --program claude-code` and `container build --proxy` that were run with that
+//! home and that data directory: the images that they made are the test's, and the test's own home is linked to them. What a test makes
+//! carries ctxloom's label, and what it leaves is looked for by that label alone.
+#![cfg(feature = "test-support")]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test of real programs: it reads and writes the folders of its own home"
+)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use next_acceptance::world::World;
+use serde_json::json;
+
+const AGENT: &str = "one-off";
+const LABEL: &str = "io.ctxloom.next.owner";
+
+fn images() -> Option<PathBuf> {
+    std::env::var_os("NEXT_REAL_CONTAINERS_HOME").map(PathBuf::from)
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .expect("git");
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// What the runtime of the test's home has that carries ctxloom's label: containers and networks, by name.
+fn labelled(home: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for (what, field) in [
+        (["ps", "-a"], "{{.Names}}"),
+        (["network", "ls"], "{{.Name}}"),
+    ] {
+        let out = Command::new("podman")
+            .args(what)
+            .args(["--filter", &format!("label={LABEL}"), "--format", field])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", home)
+            .env(
+                "XDG_RUNTIME_DIR",
+                std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(),
+            )
+            .output()
+            .expect("podman");
+        found.extend(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    found
+}
+
+/// The tests share the runtime's storage, and each looks for what it left by the label alone: one at a time, across processes.
+fn alone(images: &Path) -> std::fs::File {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(images.join("tests.lock"))
+        .expect("a lock file");
+    // SAFETY: the descriptor is open for as long as `file` is.
+    assert_eq!(unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) }, 0);
+    file
+}
+
+/// A request whose role runs in a container, in a project that is a repository with one commit.
+fn world(images: &Path) -> World {
+    let mut world = World::new();
+    world.role("default").container = true;
+    let (home, data, project) = (
+        world.d.home.clone(),
+        world.d.data.clone(),
+        world.d.project.clone(),
+    );
+    // The test's own home has the images that were built, and the data directory has the ids that the build recorded.
+    let shared = images.join("home/.local/share/containers");
+    std::fs::create_dir_all(home.join(".local/share")).expect("a home");
+    std::os::unix::fs::symlink(&shared, home.join(".local/share/containers")).expect("linked");
+    let recorded = data.join("container/proxy-images");
+    std::fs::create_dir_all(&recorded).expect("recorded");
+    for entry in std::fs::read_dir(images.join("data/container/proxy-images")).expect("recorded") {
+        let entry = entry.expect("an entry");
+        std::fs::copy(entry.path(), recorded.join(entry.file_name())).expect("copied");
+    }
+    world.d.extra_env.push((
+        "XDG_RUNTIME_DIR".to_owned(),
+        std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(),
+    ));
+    std::fs::create_dir_all(&project).expect("a project");
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec!["config", "user.name", "Ada Lovelace"],
+        vec!["config", "user.email", "ada@example.invalid"],
+    ] {
+        git(&project, &args);
+    }
+    std::fs::write(project.join("a.txt"), "a\n").expect("a file");
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-q", "-m", "first"]);
+    world
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_request_in_a_container_is_answered_and_leaves_no_tree_no_box_no_network_when_nothing_changed()
+{
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world
+        .cmd(r#"ctxloom run --one-shot "say hi""#)
+        .expect("ran");
+    let ran = world.last().expect("ran");
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(ran.stdout, "re: say hi\n", "{}", ran.said());
+    assert!(
+        ran.stderr.contains("worktree: branch ctxloom/"),
+        "{}",
+        ran.said()
+    );
+    let project = world.d.project.clone();
+    // Nothing changed in the tree: it went with its branch.
+    assert_eq!(git(&project, &["branch", "--list", "ctxloom/*"]), "");
+    assert_eq!(git(&project, &["worktree", "list"]).lines().count(), 1);
+    assert_eq!(
+        labelled(&world.d.home),
+        Vec::<String>::new(),
+        "{}",
+        ran.said()
+    );
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_request_that_commits_in_the_box_keeps_its_tree_and_its_branch_and_names_them() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world.plan(AGENT)["held"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run --one-shot "add b""#)
+        .expect("started");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    let agent = world.agent(AGENT);
+    agent
+        .order(&json!({"op":"file","name":"b.txt","text":"b\n"}))
+        .expect("written");
+    agent
+        .order(&json!({"op":"commit","text":"add b"}))
+        .expect("committed");
+    world.wait_event(AGENT, "committed", 1).expect("committed");
+    agent
+        .order(&json!({"op":"write","text":"done"}))
+        .expect("answered");
+    world.wait_event(AGENT, "wrote", 1).expect("wrote");
+    agent.order(&json!({"op":"end"})).expect("ended");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(ran.stdout, "done\n");
+    assert!(
+        ran.stderr.contains("kept: branch ctxloom/"),
+        "{}",
+        ran.said()
+    );
+    assert!(ran.stderr.contains("1 commit"), "{}", ran.said());
+    let project = world.d.project.clone();
+    let branch = git(&project, &["branch", "--list", "ctxloom/*"]);
+    assert!(!branch.is_empty());
+    let name = branch.trim_start_matches(['*', '+', ' ']).to_owned();
+    assert_eq!(
+        git(&project, &["log", "-1", "--format=%an <%ae>", &name]),
+        "Ada Lovelace <ada@example.invalid>"
+    );
+    assert_eq!(git(&project, &["show", &format!("{name}:b.txt")]), "b");
+    assert_eq!(
+        labelled(&world.d.home),
+        Vec::<String>::new(),
+        "{}",
+        ran.said()
+    );
+}

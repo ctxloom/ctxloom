@@ -20,6 +20,8 @@ pub(super) struct Whereabouts {
     pub places: Places,
     pub env: EnvSnapshot,
     pub at: crate::asked::Where,
+    /// The name the session has among the files of workers: a one-off request has no worker, and its tree and home are named by it.
+    pub worker: WorkerName,
     /// The agent's home on this machine.
     pub home: Option<PathBuf>,
     /// A test's own agent, and what it needs mounted (the test home is writable).
@@ -82,7 +84,7 @@ impl Whereabouts {
             crate::real::FileConfig::new(Arc::clone(&self.fs), self.places.root().to_owned())
                 .ignored_rule();
         let site = tree_ports::WorkerSite {
-            worker: launch.opening.worker.clone(),
+            worker: self.worker.to_string(),
             orchestrator_dir: project.clone(),
             trees_dir: self.places.trees_dir(),
         };
@@ -90,7 +92,7 @@ impl Whereabouts {
             Some(home) => home.clone(),
             None => self
                 .places
-                .worker_home(&WorkerName::from(launch.opening.worker.as_str()))
+                .worker_home(&self.worker)
                 .map_err(|e| e.to_string())?,
         };
         let registered = {

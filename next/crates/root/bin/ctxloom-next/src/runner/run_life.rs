@@ -989,6 +989,7 @@ async fn assemble(
             places: host.places.clone(),
             env: crate::real::copy_of(host.env),
             at: crate::asked::Where::of(&host.fs, host.env, host.places.root()),
+            worker: params.worker(),
             home: host.places.worker_home(&params.worker()).ok(),
             stand_in: super::boxed::stand_in_of(host),
         }),

@@ -44,6 +44,9 @@ pub(crate) struct OneOffBox {
     /// What a test mounts besides: the directories of its stand-in agent (read-only) and of its home (writable), and the stand-in's path.
     pub stand_in: Option<StandIn>,
     state: Mutex<State>,
+    /// The way out, until it is taken away: when the box has ended, or at the end of the request, whichever comes first. The lock is
+    /// held while it is taken away, so that the end of the request waits for a way that is going.
+    way: Arc<Mutex<Option<container_app::Way>>>,
 }
 
 /// The agent of a test, which is a program of the machine.
@@ -89,11 +92,17 @@ impl OneOffBox {
             companions,
             stand_in: None,
             state: Mutex::new(State::default()),
+            way: Arc::new(Mutex::new(None)),
         })
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes the way out away, once.
+    fn close_way(&self) {
+        close_way(&self.way, &self.containers, &*self.runtime);
     }
 
     /// `git config KEY` of the project, or nothing.
@@ -213,20 +222,25 @@ impl BoxStart for OneOffBox {
                 .chain(command.args.iter().cloned())
                 .collect(),
         };
-        self.state().tree = Some(tree);
-        let (containers, runtime) = (Arc::clone(&self.containers), Arc::clone(&self.runtime));
+        {
+            self.state().tree = Some(tree);
+            *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(way);
+        }
+        let (way, containers, runtime) = (
+            Arc::clone(&self.way),
+            Arc::clone(&self.containers),
+            Arc::clone(&self.runtime),
+        );
         Ok(Started {
             agent,
             runtime: Arc::clone(&self.runtime),
-            after: Box::new(move || {
-                if let Err(e) = containers.close_way(&*runtime, &way) {
-                    eprintln!("the way out of the box could not be taken away: {e}");
-                }
-            }),
+            after: Box::new(move || close_way(&way, &containers, &*runtime)),
         })
     }
 
     fn end(&self) -> Vec<String> {
+        // The box has ended by now, or the agent was ended: what is left of its way out goes before its tree is looked at.
+        self.close_way();
         let mut lines = std::mem::take(&mut self.state().told);
         let tree = self.state().tree.take();
         if let Some(tree) = tree {
@@ -238,6 +252,20 @@ impl BoxStart for OneOffBox {
         // The agent's home goes with the request, its conversation with it.
         let _ = self.fs.remove_dir_all(&self.home);
         lines
+    }
+}
+
+/// Takes the way out away, if it is still there: the proxy is stopped and what it told of its connections is kept first.
+fn close_way(
+    cell: &Mutex<Option<container_app::Way>>,
+    containers: &Containers,
+    runtime: &dyn ContainerRuntime,
+) {
+    let mut held = cell.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(way) = held.take() {
+        if let Err(e) = containers.close_way(runtime, &way) {
+            eprintln!("the way out of the box could not be taken away: {e}");
+        }
     }
 }
 

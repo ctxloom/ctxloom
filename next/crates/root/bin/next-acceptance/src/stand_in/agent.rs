@@ -846,6 +846,10 @@ impl Agent {
         });
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm to an order of the test, each a call"
+    )]
     fn order(&mut self, order: &Value) -> Option<i32> {
         let op = order.get("op").and_then(Value::as_str).unwrap_or("");
         let text = order.get("text").and_then(Value::as_str).unwrap_or("");
@@ -868,6 +872,7 @@ impl Agent {
             }
             "mcp" => self.mcp_call(order),
             "file" => self.write_file(name, text),
+            "commit" => self.commit(text),
             "ask" => self.ask(order),
             "ask_on_screen" => {
                 let tool = order
@@ -977,6 +982,32 @@ impl Agent {
 
     /// A call to a tool of the MCP server the program was given. The answer is an event.
     /// The agent writes a file in the folder it works in.
+    /// Adds everything in its directory and commits it with `message`, as an agent that is told to commit does, with the git and the
+    /// environment that it has.
+    fn commit(&self, message: &str) {
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .args(args)
+                .current_dir(&self.cwd)
+                .stdin(Stdio::null())
+                .output()
+                .map_or_else(
+                    |e| (false, e.to_string()),
+                    |out| {
+                        (
+                            out.status.success(),
+                            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                        )
+                    },
+                )
+        };
+        let (ok, said) = match git(&["add", "-A"]) {
+            (true, _) => git(&["commit", "-q", "-m", message]),
+            failed => failed,
+        };
+        self.event(json!({"ev":"committed","ok":ok,"said":said}));
+    }
+
     fn write_file(&self, name: &str, text: &str) {
         let result = std::fs::write(Path::new(&self.cwd).join(name), text);
         self.event(json!({"ev":"file-written","name":name,"cwd":self.cwd,"ok":result.is_ok()}));

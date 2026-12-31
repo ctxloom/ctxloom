@@ -471,11 +471,11 @@ fn committing(t: &mut Vec<Sentence>) {
     );
 }
 
-/// What the daemon holds of the library's changes: each event of its record, as the bytes of its page, in order. Read from the daemon's
-/// own store, which only the program writes.
+/// What the daemon holds of the library's changes: each event of its record, as the bytes of its page, in order. Read from the
+/// new core's own store (`sessions.db`), which only the program writes.
 fn record_of(w: &World) -> Vec<Vec<u8>> {
     use angzarr_store_sqlite::sqlx::{self, sqlite::SqliteConnectOptions, Row, SqlitePool};
-    let file = w.d.data.join("daemon/store.db");
+    let file = w.d.data.join("daemon/sessions.db");
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -1510,7 +1510,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Alice has probably forgotten the other window. The refusal gives her what
     she needs to find it or to end it.
 
-    @pending
     Scenario Outline: A resume of a worker that is in use tells Alice what to do
       # new: both kinds of worker, busy and idle.
       Given <worker> whose agent is <state>
@@ -1524,6 +1523,11 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | worker                                             | name              | state          | how                                |
         | Alice's own worker "amber-quiet-heron"             | amber-quiet-heron | held in a turn | in a terminal                      |
         | Alice's own worker "amber-quiet-heron"             | amber-quiet-heron | idle           | in a terminal                      |
+
+      # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+      @pending
+      Examples:
+        | worker                                             | name              | state          | how                                |
         | a child "brisk-copper-moth" of "amber-quiet-heron" | brisk-copper-moth | held in a turn | as a child, by "amber-quiet-heron" |
         | a child "brisk-copper-moth" of "amber-quiet-heron" | brisk-copper-moth | idle           | as a child, by "amber-quiet-heron" |
 

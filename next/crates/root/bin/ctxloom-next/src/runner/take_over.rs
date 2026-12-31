@@ -78,21 +78,13 @@ impl<R: RunRecord + Send + Sync + 'static> Current<R> {
     pub(super) async fn release(&self, next: Arc<R>) -> Result<(), RecordError> {
         let mut first = Ok(());
         loop {
-            let batch = {
+            // Whether this is the last that is told, and what is told now.
+            let (batch, last) = {
                 let mut state = self.state();
                 match &mut *state {
-                    Where::Held(batches) if batches.len() > 1 => {
-                        let batch = batches.remove(0);
-                        drop(state);
-                        for seen in batch {
-                            if let Err(e) = next.tell(seen).await {
-                                first = first.and(Err(e));
-                            }
-                        }
-                        return first;
-                    }
+                    Where::Held(batches) if batches.len() > 1 => (batches.remove(0), true),
                     Where::Held(batches) if !batches[0].is_empty() => {
-                        std::mem::take(&mut batches[0])
+                        (std::mem::take(&mut batches[0]), false)
                     }
                     _ => {
                         *state = Where::Run(Arc::clone(&next));
@@ -104,6 +96,9 @@ impl<R: RunRecord + Send + Sync + 'static> Current<R> {
                 if let Err(e) = next.tell(seen).await {
                     first = first.and(Err(e));
                 }
+            }
+            if last {
+                return first;
             }
         }
     }

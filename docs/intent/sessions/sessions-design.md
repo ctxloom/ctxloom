@@ -41,9 +41,11 @@ stateDiagram-v2
 ## What it decides
 Whether a run is wanted now, and with what it is launched; what follows when a run has ended; when to try again and when to give up; when a runner has taken too long; its title. **Not** whether its worker may work at all: stopped, a damaged store and the person's yes are the worker's, since they outlive a clear.
 
-**It holds in mind:** what SessionOpened said · the program's own id for the conversation · one yes or no: **the present start was wanted for a message, and no turn has been completed since** · program, model and effort, from its opening or from its first start (permissions are the role's as it is now, at each start, and are kept nowhere) · the person's yes for the host and whether it may start without what is missing, both until a stop · whether it sleeps after a stop, and whether a start waits for the end of a run · the present run: number, phase, process, whether the last one cut a turn · what is waited for: a stop, a clear, an end, and until when · ends in a row by cause, and since when · the waiting times of the last start · the words that a title is wanted for · its title · of a one-off request its text, until its start is made. **Not** the text or the id of a message, and not the text of a start or of turns: those of a start and of a title stand in the events, and the fold passes over them.
+**It holds in mind:** what SessionOpened said · the program's own id for the conversation · one yes or no: **the present start was wanted for a message, and no turn has been completed since** · program, model and effort, from its opening or from its first start (permissions are the role's as it is now, at each start, and are kept nowhere) · the person's yes for the host and whether it may start without what is missing, both until a stop · whether it sleeps after a stop, and whether a start waits for the end of a run · the present run: number, phase, process, whether the last one cut a turn · what is waited for: a start, a settling, a stop, a clear, an end, since when and until when · ends in a row by cause, and since when · the waiting times of the last start · the words that a title is wanted for · its title · of a one-off request its text, until its start is made. **Not** the text or the id of a message, and not the text of a start or of turns: those of a start and of a title stand in the events, and the fold passes over them.
 
 **What a one-off request asks is no message:** nobody can write to that session, and it has one run. Its text is part of what the session is opened with, goes into its start, and nothing is crossed off; the end of the run ends the session.
+
+**Once more, with only the later end.** StartWanted, StartMade, RunnerLost and TitleCalled can be recorded a second time for the same start, settling or try, when their time begins anew ("When an alarm is overdue"). Then they carry the run or the try and the new end, and nothing else: the fold keeps the new end and counts nothing; `Alarms` sets the alarm; every other policy and reactor does nothing with them. Nothing smaller does it: an alarm that has fired is gone, only an event lets `Alarms` set the next, and the fold needs the new end to know that alarm by.
 
 **The session of a person's own worker is started by a resume only,** never by a message or an alarm: its agent needs her terminal. Where a row below says that a start is wanted or planned, it rests instead.
 
@@ -76,16 +78,16 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **RecordFirstWords** | run (policy), for every worker and for a one-off request | run, the beginning of what the conversation began with: a message, or what the person typed | TitleWanted?; nothing if there is a title or one is wanted |
 | **RecordModelChosen** | run (policy) | run, model, effort | ModelChosen |
 | **RecordTitleCalled**, **RecordTitleFailed** | the short run that asks a model | the try, and until when it may take; why, and when to try again or never | TitleCalled; TitleFailed |
-| an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one | `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted when a new try is due, TitleFailed with "never" if the model gave no answer in time `[inferred]`; nothing if it no longer counts |
+| an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one, and the time it was set for | `runner`, for a start that is being made or has not been reported, and for a run that is being settled, if the alarm comes late ("When an alarm is overdue"): StartWanted, StartMade or RunnerLost once more, with nothing but the run and the later end. Else `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted when a new try is due, TitleFailed with "never" if the model gave no answer in time `[inferred]`, but if that alarm comes late, TitleCalled once more with the later end; nothing if it no longer counts |
 
 ## Events
 
 | Event | Carries | What the fold does with it | Who acts on it |
 |---|---|---|---|
 | **SessionOpened** | worker or none, of a one-off request its text, kind, role, spawned by and whether that one's agent is in a container, project, directory and whether it is the worker's own, branch; program, model and effort, or none before its first start; the person's yes; whether it may start without what is missing; whether it sleeps; the run that goes on in it after a typed clear, or none | sets them. With a run: phase "running" with that one | |
-| **StartWanted** | run, why; for the reactor, which knows nothing else: what SessionOpened said, program, model and effort of the first start, the yes, whether it may start without what is missing; whether it goes on with a conversation, and with a cut turn; until when | phase "making"; nothing is planned any more; sleeps no more; keeps the yes and what may be missing; whether it is for a message that no turn has answered. By a person, or by a message that wakes it: no ends in a row; for a message that a run did not take: the ends in a row stay | `start-maker`; alarm `runner` |
+| **StartWanted** | run, why; for the reactor, which knows nothing else: what SessionOpened said, program, model and effort of the first start, the yes, whether it may start without what is missing; whether it goes on with a conversation, and with a cut turn; until when | phase "making"; nothing is planned any more; sleeps no more; keeps the yes and what may be missing; whether it is for a message that no turn has answered. By a person, or by a message that wakes it: no ends in a row; for a message that a run did not take: the ends in a row stay | `start-maker`, the first time; alarm `runner` |
 | **StartAwaited** | why, and whether it is for a message that a run did not take; the yes; whether it may start without what is missing | keeps them; starts as soon as the run has ended; sleeps no more | |
-| **StartMade** | run, the launch (below), until when the run has to be started, which a worker at a terminal has not: it has no time limit until its program has started, since she may be sitting before a login or a dialog | phase "starting"; keeps the waiting times, whether titles are asked for, and program, model and effort if it had none; **not** the text, and that of a one-off request goes | `runner-processes` for a child; run; worker; alarm `runner` |
+| **StartMade** | run, the launch (below), until when the run has to be started, which a worker at a terminal has not: it has no time limit until its program has started, since she may be sitting before a login or a dialog | phase "starting"; keeps the waiting times, whether titles are asked for, and program, model and effort if it had none; **not** the text, and that of a one-off request goes | `runner-processes` for a child; run; worker, all three the first time; alarm `runner` |
 | **StartRefused** | run, why, what to do, what a yes would allow | phase "resting"; sleeps; no ends in a row | worker |
 | **RunTakenOver** | run, the program's id; for the reactor: role, kind, spawned by, project, directory, and the guidance the run holds, by content id | phase "running" with that run; a start that was being made is void | worker; `start-maker` |
 | **RunStarted** | run, the program's id for the conversation; for the policy: whether it started empty because the conversation was gone or unreadable | keeps the id, which is a new one then, to go on with; from "starting": phase "running", and the time for the start is no longer counted, but one set by a stop still is | |
@@ -95,7 +97,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **EndAsked** | run, until when | ends with its run, as closed | run; alarm `runner` |
 | **Finished** | run, or none if none lives; until when | ends with its run, as finished. It stands in the place of EndAsked and never beside it | run; alarm `runner`; the lists |
 | **RunnerEndWanted** | run, why: did not start, did not stop, does not settle | phase "ending" | `runner-processes` |
-| **RunnerLost** | run, until when it has to be settled | phase "settling"; one more for this run | `runner-processes`: a runner that settles; alarm `runner` |
+| **RunnerLost** | run, until when it has to be settled | phase "settling"; one more for this run | `runner-processes`: a runner that settles, the first time; alarm `runner` |
 | **RunEnded** | how, code or signal, the cause as judged, when; whether a turn was cut, but never one that was cut on purpose; when the next try is due, if there is to be one; for the worker: a damaged store, and what cannot be read | no run; one more end in a row by this cause, the first keeps its time; if a turn was completed in that run, it is the first again, and the start for a message is answered. Keeps whether a turn was cut. While it sleeps, or with a damaged store: rests, and nothing is planned | worker, if the store is damaged; alarm `restart`; `runner-processes` |
 | **SessionGivenUp** | for the worker: run, since when, how many tries, the last cause; or why a run could not be settled, and where its agent still runs | sleeps; no ends in a row; phase "resting", but a run that is not settled stays the present one, and nothing starts before it has ended | worker |
 | **SessionEnded** | how: cleared, closed, finished, or a one-off request that is over; for the worker: the run that goes on in the next session after a typed clear | over: every later command is refused | worker |
@@ -176,7 +178,27 @@ For a one-off request `ToWorker` sends nothing. The stop has a policy of its own
 
 **A run that is gone holds nothing back.** All runs of a session stand in one stream, and a policy goes on to the next event only when the last one was answered. So where no runner is connected, the daemon's side of the connection looks whether the run's end is on record or a later run is the present one; then it answers that the run is over: a command is refused, and a fact records nothing. Whether a runner is connected is the connection's matter and no event. Only a run that has not ended is waited for.
 
-`Alarms` follows the same events and sets or cancels angzarr's alarms; they come back to the same session. After a start of the daemon runners get a short time to connect before `runner` counts.
+`Alarms` follows the same events and sets or cancels angzarr's alarms; they come back to the same session. After a start of the daemon runners get a short time to connect before any alarm counts.
+
+### When an alarm is overdue
+An alarm that falls due while the daemon is away, or while the computer sleeps, comes when both are back. Then it says only that a time is over, and not that nothing happened in it: the report may lie in the runner's store and be on its way.
+
+**That it comes late is the evidence.** The session has both times: the one the alarm was set for, which the alarm names, and now, which angzarr gives with every fact. Later by more than 10 seconds `[inferred]`: nobody could hear when it was due, and the whole time begins anew from now. Otherwise the time is really over. Nothing is kept in memory and nothing is handed on. An alarm that is late for
+another reason, such as a daemon that was busy, only gives more time. The timer on a child's answer goes by the same evidence (Workers).
+
+| Alarm | Does its time begin anew? | Why |
+|---|---|---|
+| `runner`, a start that has not been reported (StartMade; 2 minutes unless changed) | yes (SESSION-START-001) | The runner may have started the agent long ago and could tell nobody. Without it a living agent is ended |
+| `runner`, a start that is being made (StartWanted) | yes `[inferred]` | `start-maker` lives in the daemon and was away with it; it is offered the event again. Without it the start is refused though nothing is wrong |
+| `runner`, a run that is settled (RunnerLost) | yes `[inferred]` | The runner that settles could tell nobody either, and the third loss would give the session up |
+| `runner`, a stop, a close, a child that has finished (StopAsked, EndAsked, Finished) | **no** `[inferred]` | It would do harm: a stop would take longer because the daemon was away. Whoever stopped wants the agent gone, so it is ended by force after that short time to connect, and what it did is settled. Accepted: the turn of a child that has finished can be cut then |
+| `restart` | **no** `[inferred]` | It waits for a time on the wall and for no report: a wait that is over, or a limit that has lifted. Beginning anew would only delay the work |
+| `title`, a new try that is due (TitleFailed) | **no** `[inferred]` | The same |
+| `title`, a model that was asked (TitleCalled) | yes `[inferred]` | The answer may come after the waking. After a new start of the daemon none comes, and the try fails that much later, which harms nobody |
+
+**What remains, and is accepted** `[inferred]`: the daemon is back, or the computer awake, shortly before the alarm is due, so that it comes on time.
+- *The daemon.* No alarm comes in its first 30 seconds, unless changed; a runner tries to connect every second, and what waited is sent within about 3 seconds. So an alarm that counts as on time finds that the runners had at least 20 seconds to connect and report. That is enough for a start and for a run that is settled. `start-maker`, which begins again with the daemon, has the same 20 seconds at least; if it needs longer, the start is refused, and a resume starts it.
+- *The computer.* The agent slept too, and may lack a few seconds of its start. Then it is ended and counts as one end in a row; what was given to it stays owed, and the next try follows by itself. A one-off request ends with that reason, and the person makes it again. Nothing that is recorded is lost.
 
 ## Its reactors
 | Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
@@ -240,6 +262,25 @@ reactor start-maker      StartWanted           -> session    StartMade ... on as
 ```
 If it rests, was given up, or needs a terminal, no start is wanted, and the message waits for its next run.
 
+**A start is overdue, though nobody could hear of it** (SESSION-START-001)
+```
+reactor start-maker      StartWanted           -> session    StartMade             until 10:02
+reactor runner-processes StartMade             starts the runner
+the daemon is killed; the agent starts at 10:01, and its runner keeps the report
+the daemon is back at 11:00; the runners have their short time to connect, and this one is slow
+the alarm `runner`       of 10:02, at 11:00:30 -> session    StartMade once more   only the run, until 11:02:30
+policy Alarms            StartMade             sets the alarm `runner` for 11:02:30
+policy ToDaemon          AgentStarted          -> session    RunStarted            the alarm of 11:02:30 finds nothing
+```
+If no report comes: the alarm of 11:02:30 comes on time, and RunnerEndWanted is recorded. Played in time:
+- *The report arrives before the alarm.* RunStarted: the start is done, and the alarm finds nothing.
+- *With it.* Whichever is recorded first: after RunStarted the alarm finds nothing; after StartMade once more RunStarted ends the wait as usual.
+- *After the new end.* RunnerEndWanted stands, and the runner is ended; RunStarted then gives only the program's id, and what follows is what follows every end.
+- *The daemon is killed again before 11:02:30.* Back after that time, the alarm comes late, and the time begins anew once more. Back before it: it comes on time, see above. Accepted: while the daemon keeps dying, a failed start is not noticed.
+- *The computer sleeps.* The alarm comes late, at most a minute after the waking, which is how long angzarr's clock waits between two looks: as above.
+- *The same alarm twice.* The second names an end that the fold has left behind, and records nothing.
+- *A stop meanwhile.* StopAsked takes the place of the start; its time does not begin anew.
+
 **The runner is killed in a turn**
 ```
 the daemon finds the lock free                 -> session    RunnerLost
@@ -250,17 +291,17 @@ policy ToDaemon          RunEnded              -> session    RunEnded           
 alarm restart                                  -> session    StartWanted
 reactor start-maker      StartWanted           -> session    StartMade
 policy ToWorker          StartMade             -> worker     MessagesPassedOn      m1, passed before
-reactor agent-driver     m1's turn to be given: the conversation is asked for it
-                         it holds m1           -> run        MessageGiven          not given again; the program goes on with the turn
+the agent's program      goes on with the turn -> run        TurnStarted (m1)      it is taken, and not given again
+                         if no turn names it   -> run        MessageHandedOver     with "look first": what the conversation holds is not written
 ```
 What the next run finds, by the moment at which the runner was killed:
 
 | Killed | The conversation holds m1 | Then |
 |---|---|---|
-| before MessageHandedOver, or after it and before the giving | no | it is given, as new |
-| after the giving, before MessageGiven | yes | it is not given again |
-| in the turn | yes | it is not given again; the program goes on with the turn |
-| after the turn, before TurnEnded was recorded | yes, and it is answered | MessageGiven says so, and the worker records MessagesSettled |
+| before the giving, or after it and before the program took it up | no | it is given, as new |
+| in the turn | yes | it is not given again; the program goes on with the turn, and the turn names it |
+| after the turn, before TurnEnded was recorded | yes, and it is answered | the program is not told to go on (RUN-FEED-012). MessageGiven says that it is answered, and the worker records MessagesSettled |
+| in the turn, and the program does not go on with it | yes | it is not given again and holds nothing up; the agent sees it with its next message (Runs) |
 | at any point, and the adapter cannot say | unknown | it is given again, under the same id |
 
 Again and again: each RunEnded finds one more end in a row, and the wait grows. When the next try would fall after the time:
@@ -349,7 +390,7 @@ policy ToSession         SessionWanted         -> session 2  SessionOpened, Star
 reactor start-maker      StartWanted           -> session 2  StartMade
 policy ToWorker          StartMade             -> worker     MessagesPassedOn      all that is owed
 ```
-A message that was on its way when the clear came: if a turn takes it, the clear waits for that turn, and it is settled; else it is still owed, and session 2 gets it.
+A message that was on its way when the clear came: if the turn that runs takes it, it is settled with that turn. The clear waits for no other turn; so else it is still owed, and session 2 gets it.
 
 **The person closes the terminal of her own worker**
 ```
@@ -429,6 +470,7 @@ It joins the flows that end a run, and has no way of its own:
 | Where the title is kept | Split: the run hears the program's own title and sends it up; the session keeps the title, wants one of a model if the program makes none, and lets one that the person set win | All of it in the run | A title outlives the run, and the person can ask for a new one while no agent lives |
 | Which model the next run has when the person switched at the terminal | The one she chose; the engine's adapter reports it | The one of the first start | She would not notice that a crash took it back. Accepted: an engine that does not show the switch goes on with the old one |
 | When a child is given up | When a run ends in a crash and the next try would fall at or after the end of the time `[inferred]` | By an alarm at that time | An alarm can meet an agent that works. Accepted: up to one wait, at most 5 minutes, early |
+| A start that is overdue though nobody could hear of it: the daemon was away, or the computer slept | It is looked at again before it is given up: its time begins anew when the daemon is back or the computer awake (SESSION-START-001). That the alarm comes late says so `[inferred]`. StartMade is recorded once more with the later end; no event of its own | The runner reports as soon as it has taken the start; leave it; the daemon keeps in memory since when it can hear, and hands that on | "Same rule as for silence": the owner, 31 December. The alarm of an absent daemon comes at its return, before the report, and a living runner would be ended. Accepted: a start that really failed in such a gap is noticed that much later: 2 minutes from the alarm, unless changed |
 | What a message does while a restart is planned | It waits for it; a resume starts at once `[inferred]` | It starts at once | Each message would run into the same limit or fault |
 
 ## Open Questions & Future Decisions

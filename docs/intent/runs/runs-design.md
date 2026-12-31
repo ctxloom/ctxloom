@@ -72,13 +72,53 @@ flowchart LR
 - **Each run has a store file of its own** (RUN-STORE-001), with one stream, the run's. A worker that was resumed or cleared has one for each of its runs; a one-off request has one too. An agent in a container cannot reach it; outside one that is a
   guard and not a wall. Only removing the worker deletes those of its runs. The file of a one-off request is not a worker's, and the command that
   removes old closed workers takes away by age.
+- **What the runner has to say of its own work goes into the run's log** (RUN-TERMINAL-005), a file beside the run's store, named like it (`brisk-copper-moth.2.1.log`) and gone with it `[inferred]`. From the launch of the agent's program until its end, nothing about ctxloom's own connection is written to the person's terminal, neither at a
+  worker of her own nor at a one-off request. After the end she reads one plain sentence, and only if something concerns her, such as a record that could not be delivered; it stands before the closing line. What cannot be written into the log is dropped and holds up nothing `[inferred]`. A runner that the daemon started writes there too `[inferred]`. No secret stands in it.
+
+  | What the runner writes to standard error today | Goes |
+  |---|---|
+  | angzarr's reports of the run's application, "runner: ...": the connection to the daemon that broke or cannot be had, a report that is tried again | into the log |
+  | a link in the program's files that is not followed, "runner: ..." | into the log |
+  | that a damaged store, or a run that cannot be settled, could not be told to the daemon | into the log; at the end the sentence, if she is there `[inferred]` |
+  | that a proxy had ended and is started again, or could not be started yet (Isolation) | into the log `[inferred]`; that ctxloom gives it up is said as ISO-NET-007 has it |
+  | that the end of a one-off request could not be recorded, or its record was not told to the daemon | stays: it is that sentence, after the end |
+  | before the program starts: that the run before is being cleaned up, what a start goes without, that the conversation is gone and a new one begins, what a container opens and mounts | stays: it is for her, and no screen is there yet |
 
 ## The domain `run`
-One life of the agent. Its aggregate lives in the runner, in the store file of this run, so that it decides while the daemon is away. The owner approved this page on 30 December 2026, and on 31 December the mailbox, "finished", and sleep that does not count for an ask; what is marked `[inferred]` he has not confirmed singly.
+One life of the agent. Its aggregate lives in the runner, in the store file of this run, so that it decides while the daemon is away. The owner approved this page on 30 December 2026, and on 31 December the mailbox, "finished", sleep that does not count for an ask, and that the reactor keeps nothing but handles; what is marked `[inferred]` he has not confirmed singly.
 
 **It decides:** what the agent is given and when; when a turn is over; which comes first, an answer to an ask or its end; when the agent has to be ended.
 
-**It holds in mind:** which session it is of · the model and effort in use · what waits to be given, whole: messages, of a one-off request its text, and guidance; of each message whether it was passed to a run before · the one on its way to the agent, whole, until it is known that the agent has it · the turn that runs, and the ids handed over and not answered · open and ended asks · a stop or another end that is waited for, and why · the guidance, whole, since a compaction can lose it, and which of it the conversation holds · the message that the agent was given last, and the claim that it has finished, as long as it was given nothing since · what a hook's last call was answered. **Not** the other text of the start.
+**It holds in mind:** which session it is of · the model and effort in use · where each message is, as below, and of a one-off request its text; whole, as long as it can still be given · guidance that waits · the turns that run, with the ids that each took and, at a terminal, the program's id of the prompt · ids that a turn named before the message came to this run · whether a cut was asked for this turn · whether the last turn met a limit · open and ended asks · a stop or another end that is waited for, and why · the guidance, whole, since a compaction can lose it, and which of it the conversation holds · the message that the agent was given last, and the claim that it has finished, as long as it was given nothing since. **Not** the other text of the start.
+
+**Each message is in one place:**
+```
+waiting -> on its way -> given -> taken by a turn -> answered (off)
+             |  refused, or it cannot be told: waiting again; if it cannot be told, with "look first"
+             |  the conversation holds it: known (off at once, if it is answered there too)
+```
+| Place | Means | Leaves it |
+|---|---|---|
+| **waiting** | the agent has not been given it | handed over; or a turn names it, then it is taken |
+| **on its way** | handed over, and no report yet. One at a time | the report; or a turn names it |
+| **given** | the program has it and will take it up by itself | a turn names it; or, at a terminal, a steer that no turn ever named: with the end of the next completed turn whose start did not name it |
+| **taken** | the turn that runs has it | the end of that turn, as below |
+| **known** | the conversation holds it, and no turn has answered it | a turn names it; else the end of the next completed turn |
+
+*Given* and *known* hold nothing up: a program may never take up what it was given, for example because a hook of the person's own blocks it.
+
+**Whether a turn runs, the program says,** and never what ctxloom expects of it. **A wake goes when no turn runs and nothing is on its way,** for a child and at a terminal alike (RUN-TERMINAL-006). A steer goes into the turn. Messages that wait go one at a time, the next one after the report of the one before.
+
+**When a turn ends, its end says what is answered** (RUN-FEED-014):
+
+| The end | Then |
+|---|---|
+| a child's | the ids that the program names with it are answered. What the turn had taken and the program does not name is *given* again |
+| at a terminal, completed or interrupted by the person | what that turn had taken is answered |
+| failed, or at a usage limit | nothing is answered: what it had taken is *known*, since the conversation holds it |
+| cut | nothing is answered. What it had taken is not given again if it was cut on purpose: by a stop, or for an interrupt `[inferred]` |
+
+After the end the next message goes, also when the turn has failed (RUN-FEED-015). It does not go after a usage limit: then what waits is held until the next turn has ended. A child's program that waits out its limit does so inside the turn.
 
 **Of messages it has a working copy.** The worker holds them (Workers). The run has their text, because a turn can end while the daemon is away. *It alone decides* which goes next, how and when; whether one that was refused is offered again; and that nothing is given after a stop or an end. *It only reports* which a turn has answered, and which a turn had taken that was cut, on purpose or not. What it does not report is still owed, so a store that is lost loses no message.
 
@@ -89,8 +129,8 @@ One life of the agent. Its aggregate lives in the runner, in the store file of t
 ### Commands
 | Command | From | Carries | Records | Refused as |
 |---|---|---|---|---|
-| **BeginRun** | session (policy); the runner itself after a typed clear | all of StartMade; after a typed clear with the model and effort in use, and with the run it takes over from, the process and the program's new id | RunBegun; after a stop, or the word that its session has finished, that came first, also RunEnded | AlreadyBegun, RunIsOver |
-| **PostMessage** | worker (policy); reactor `start-maker`, for guidance | a message, and whether it was passed to a run before; or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait. An interrupt does not wait for another one that is on its way: with it MessageNotTaken for that one. None after a typed clear: MessagePosted without an item `[inferred]`, then MessageHandedOver?. Before RunBegun: MessagePosted. A message whose id it knows: nothing | RunIsOver, already from StopAsked or EndAsked on |
+| **BeginRun** | session (policy); the runner itself after a typed clear | all of StartMade; after a typed clear with the model and effort in use, and with the run it takes over from, the process and the program's old and new id | RunBegun; after a stop, or the word that its session has finished, that came first, also RunEnded | AlreadyBegun, RunIsOver |
+| **PostMessage** | worker (policy); reactor `start-maker`, for guidance | a message, and whether it was passed to a run before; or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait. An interrupt that waits while a turn runs: with it CutAsked?, unless the cut is asked for already `[inferred]`. None after a typed clear: MessagePosted without an item `[inferred]`, then MessageHandedOver?. While the run has not begun: MessagePosted. A message whose id it knows, also because a turn has named it: nothing | RunIsOver, already from StopAsked or EndAsked on |
 | **StopRun** | session (policy) | | StopAsked | RunIsOver |
 | **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun?. Sent again for a new version while the end waits for a turn: EndBegun, the time for that turn is over `[inferred]` | RunIsOver |
 | **AskPermission** | the agent's program, at the runner's door | call, tool, input, options, when, until when | AskRaised | RunIsOver |
@@ -102,32 +142,32 @@ One life of the agent. Its aggregate lives in the runner, in the store file of t
 | **RecordPrepared** | reactor `agent-driver` | servers by content id; which server is not the one that was judged | RunPrepared; or RunEnded, if a server differs |
 | **RecordAgentStarted** | reactor `agent-driver` | the program's id for the conversation, process; whether the conversation that it was to go on with was gone or could not be read, so that it started with a new one | AgentStarted, MessageHandedOver? |
 | **RecordMessageGiven** | reactor `agent-driver` | id; whether the conversation held it already, and whether it had answered it | MessageGiven, MessageHandedOver? |
-| **RecordMessageNotTaken** | reactor `agent-driver` | id, why: refused, or it cannot be told | MessageNotTaken, MessageHandedOver? for another one that can be given now |
-| **RecordReadyForHandOver** | the agent's program: a hook or its stream | the hook's call, if it is one | MessageHandedOver?, EndBegun?; a repeated call gets the same answer |
-| **RecordTurnStarted** | the agent's program | the ids it took, what the person typed | TurnStarted |
-| **RecordTurnEnded** | the agent's program; the runner, for a turn that was cut, from the program's own record | how: completed, interrupted by the person, cut, or stopped by a limit; text, whether it goes on by itself | TurnEnded, AskEnded*, EndBegun?; MessageHandedOver? only if it was completed or interrupted |
+| **RecordMessageNotTaken** | reactor `agent-driver` | id, why: refused, or it cannot be told | MessageNotTaken; MessageHandedOver? for another one that can be given now; EndBegun?, if an end waits |
+| **RecordTurnStarted** | the agent's program | the ids it took, what the person typed; at a terminal the program's id of the prompt. Also for a prompt or a steer that joins the turn that runs | TurnStarted |
+| **RecordTurnEnded** | the agent's program | how: completed, interrupted by the person, cut, failed, or stopped by a limit; the ids that the program names as answered; at a terminal its id of the prompt, or none for whatever runs; text | TurnEnded, AskEnded*; EndAsked?, for a one-off request; EndBegun?; MessageHandedOver?, but not after a limit. Nothing if no such turn runs |
 | **RecordConversationShortened** | the agent's program: a compaction or a typed clear | that it was compacted or cleared; and, from the engine's adapter, which of the guidance the conversation holds no more, by content id | ConversationShortened, MessageHandedOver? |
 | **RecordTitle** | the agent's program, if it makes titles | title | TitleMade; nothing if it is the one on record |
 | **RecordModelChosen** | the agent's program, when a person switches at its terminal | model, and effort if it says so | ModelChosen; nothing if it is the one in use |
 | **RecordLimitReached** | the agent's program, one that waits out a limit by itself | until when | LimitReached |
 | **RecordAskAnswered** | the person's door, from what the inbox shows | call, option, who | AskEnded; nothing if it is over, and the door says how it ended |
 | **RecordAskOverdue** | the runner's own timer, which does not count the time in which the computer sleeps | call | AskEnded, as declined; nothing if it is over |
-| **RecordRunEnded** | reactor `agent-driver`; the runner, when the program has exited, when a person typed a clear, or when it settles a lost run | how, code or signal; after a typed clear the run that goes on | AskEnded*, RunEnded |
-| **RecordFinished** | session (policy) | | EndAsked, as finished; AskEnded*, EndBegun?, as with EndRun. Before RunBegun: EndAsked, and the run ends as soon as it begins. Nothing after a stop, a clear or an end |
+| **RecordRunEnded** | reactor `agent-driver`; the runner, when the program has exited, when a person typed a clear, or when it settles a lost run | how, code or signal; of a turn that was cut its text, from the program's own record `[inferred]`; after a typed clear the run that goes on | TurnEnded?, as cut, if a turn ran; AskEnded*, RunEnded. All in one step |
+| **RecordFinished** | session (policy) | | EndAsked, as finished; AskEnded*, EndBegun?, as when it is cleared. While the run has not begun: EndAsked, and the run ends as soon as it begins. Nothing after a stop, a clear or an end |
 | **RecordThinksFinished** | the agent's tool, at the runner's door | the id of the claim, the last words that the agent gives with it | ThinksFinished; nothing if it has claimed that already and was given nothing since. Never refused |
 
 ### Events
 | Event | Carries | What the fold does with it | Who acts on it |
 |---|---|---|---|
-| **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch, the run it took over from, the process and the program's id | keeps the guidance, and of a one-off request its text as waiting; **not** the other text. After a typed clear the agent is there already, with the process and the program's id that this event carries; messages wait until the present guidance has come | `agent-driver`, unless it took over; session, if it took over |
-| **RunPrepared** | only what was added: servers by content id | the program can be started | `agent-driver` |
+| **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch, the run it took over from, the process and the program's old and new id | keeps the guidance, and of a one-off request its text as waiting; **not** the other text. After a typed clear the agent is there already, with the process and the program's id that this event carries; messages wait until the present guidance has come | `agent-driver`, unless it took over; session, if it took over |
+| **RunPrepared** | servers by content id; for the reactor: the launch, whole, as RunBegun has it | the program can be started | `agent-driver` |
 | **AgentStarted** | the program's id, process; for the session and, through it, the worker: whether it started empty because its conversation was gone or unreadable | the agent is there | session |
 | **MessagePosted** | the message or guidance, whole, that has to wait, and of a message whether it was passed to a run before; or no item: after a typed clear the present guidance is complete | adds it to what waits; without an item, or with guidance, the messages need not wait for the guidance any more | |
-| **MessageHandedOver** | the message or guidance, whole, how it is given, whether it was passed to a run before, and the hook's call, if one asked. The intent, before the agent is given anything | the one on its way; off what waits | `agent-driver` |
-| **MessageGiven** | whether the conversation held it already, and whether it had answered it; for the policy, if it had: the id | none is on its way. A message: handed over and not answered, or, if it is answered, off; the message that the agent was given last; guidance: the conversation holds it | worker, for one that is answered |
-| **MessageNotTaken** | why: refused, or it cannot be told | back among what waits; it is offered at the next prompt, and `agent-driver` first asks whether the conversation holds it | |
-| **TurnStarted** | turn, ids it took, what the person typed; for the policy, at the first turn of a conversation that has no title: the first words, of a message or typed | a turn runs | projectors; session, for first words |
-| **TurnEnded** | turn, how, the ids it settles; for the policy, if it was cut or stopped by a limit: the ids that it had taken, and whether it was cut on purpose; text, whether it goes on | no turn runs, unless it goes on. *Completed or interrupted:* settles every id handed over since the last turn that did not go on. *Cut, or stopped by a limit:* settles none; they stay handed over and not answered. **Not** the text | worker |
+| **MessageHandedOver** | the message or guidance, whole, how it is given, and for the reactor in which conversations it has to look first, if the agent may have it already: after a typed clear the old and the new one. The intent, before the agent is given anything | on its way | `agent-driver` |
+| **MessageGiven** | whether the conversation held it already, and whether it had answered it; for the policy, if it had: the id | none is on its way. A message: *given*; held by the conversation: *known*; held and answered: off. It is the message that the agent was given last; guidance: the conversation holds it | worker, for one that is answered |
+| **MessageNotTaken** | why: refused, or it cannot be told | waits again, and is offered again after the next turn's end; if it cannot be told, with "look first" | |
+| **CutAsked** | nothing. An interrupt waits while a turn runs | the cut is asked for this turn, whose end then counts as cut on purpose `[inferred]` | `agent-driver` |
+| **TurnStarted** | turn, ids it took, what the person typed; at a terminal the program's id of the prompt; for the policy, at the first turn of a conversation that has no title: the first words, of a message or typed | a turn runs. If one ran already, the prompt is noted beside it. What it names is *taken*, wherever it stood; an id that has not come yet is remembered | projectors; session, for first words |
+| **TurnEnded** | turn, how, the ids it settles; for the policy, if it was cut or stopped by a limit: the ids that it had taken, and whether it was cut on purpose; text; whether it goes on, which the run says: a child has something *given* or on its way | that turn, and what began before it, is over. The ids it settles are off; of the others as in the table above. **Not** the text | worker |
 | **ConversationShortened** | guidance that is lost, by content id | the conversation holds it no more: what the start had goes among what waits | |
 | **TitleMade** | title | | session |
 | **ModelChosen** | model, effort | the model in use | session |
@@ -141,9 +181,9 @@ One life of the agent. Its aggregate lives in the runner, in the store file of t
 | **AskEnded** | call, how, option, and who answered: user, terminal and process | keeps how, for a call that is repeated | the program that waits at the runner's door; projectors |
 | **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: whether something is left with it, that is a message that it was passed and that is neither answered nor cut on purpose; whether a turn was completed in it, and whether one was cut | over: every later command is refused | session |
 
-An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). A turn that is cut by the end of the run is recorded first, as TurnEnded, and then RunEnded; never RunEnded alone. What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `agent-driver` acts on that one event. **What a compaction or a typed clear costs, the engine's adapter says**, not the run: only the adapter knows by which way each item came in and what its program does with that way. Guidance in Claude Code's system prompt survives both, so for that nothing is lost.
+An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). A turn that is cut by the end of the run is recorded first, as TurnEnded, and then RunEnded, in one step; never RunEnded alone. RunPrepared repeats the launch, since its reactor sees that one event: about 65 KB more for a large role. What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `agent-driver` acts on that one event. **What a compaction or a typed clear costs, the engine's adapter says**, not the run: only the adapter knows by which way each item came in and what its program does with that way. Guidance in Claude Code's system prompt survives both, so for that nothing is lost.
 
-**Guidance goes the same way as a message**: handed over, then given; a hook is one of the ways.
+**Guidance goes the same way as a message**: handed over, then given.
 
 ### What goes out to another domain
 One policy of the runner, `ToDaemon`, follows `run`: one and not two, so that a last report arrives before the end of its run: what was answered is crossed off at the worker before the session hears of the end. Of a one-off request nothing goes to a worker. It sees the event alone, and gives each fact the time at which the event was recorded, since it can be told hours later. All of it goes to the daemon over gRPC.
@@ -168,26 +208,89 @@ So a report that a child sends while the daemon is away, and its claim that it h
 
 All other events change a decision of the run alone, and stay here.
 
-### Its reactors
-Each acts only in the process that began the run, so a repeat never feeds an agent.
+### Its reactor
+**`agent-driver` holds the agent, and does what one event says.** Why neither a policy nor the aggregate can: it starts a process, writes to it and ends it.
 
-| Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
-|---|---|---|---|---|
-| `agent-driver` | RunBegun | reads the server entries | files | acts only in the process that began the run, so a repeat in another one does nothing. The agent ends with its runner; the next run starts anew |
-| | RunPrepared | starts the program: only after what it is launched with is on record | a process | the same |
-| | MessageHandedOver | gives the agent one text; one that was passed to a run before only after it has asked the program's own record whether the conversation holds it, and then not if it does | it asks a program, and writes to it | the same; the next run looks in the program's own record |
-| | StopAsked, EndBegun | ends the program, or whatever of it has been started; if there is nothing yet, it says so | a process | ending twice does nothing |
+| On | Does outside | Reports |
+|---|---|---|
+| RunBegun | reads the server entries and compares them | RecordPrepared |
+| RunPrepared | asks the adapter whether the conversation's last turn is still open; starts the program. It is told to go on only if that turn is open, and never after a cut that was meant (RUN-FEED-012). The server entries are secrets and stand in no event, so they are read and compared once more `[inferred]` | RecordAgentStarted; or RecordRunEnded, if it could not start |
+| MessageHandedOver | if the event says "look first": what one of these conversations holds is not written. Else it writes the text, in the way that the event says and under the message's own id | RecordMessageGiven, or RecordMessageNotTaken |
+| CutAsked | writes the program's interrupt | nothing: the program says that the turn has ended |
+| StopAsked, EndBegun | ends the program, or whatever of it has been started; if there is nothing yet, it says so | RecordRunEnded, when it has exited |
+| AskEnded | tells the call that waits | nothing |
+
+**It keeps nothing but handles:** the process with all that it started; the two ends of its pipe, or its socket; a start that is under way; a call that waits. They end with the process. It keeps no list, no mark, no id and no last act. What was given, whether a turn runs and what is answered is the run's to know, and the run says it in the event.
+
+**It is an outbox.** MessageHandedOver is the entry, the reactor passes it on, and whoever receives it recognises a repeat:
+
+| The same event once more | What recognises it |
+|---|---|
+| in another process, after a restart | only the process that began the run acts. The next run is a run of its own, and looks into the conversation first |
+| in the same process, because the reactor's position could not be saved, as on a full disk | a child: Claude, by the message's id. At a terminal: Claude drops the same text when it comes again at once. The run hands over what MessagePosted said, so an id never gets another text |
+| an interrupt | a program without a turn does nothing with it |
+| a start, a stop | the handle: it is there already, or it has ended |
+
+Accepted: at a terminal a text can come twice after a full disk, if another message or a long pause lies between; a second interrupt can cut the turn that has just begun. No message is lost.
 
 **One, because one thing holds the agent.** Whoever starts the program has its process and its input; a second reactor for the stop could reach it only through memory that both share, or by its number through the system.
 
-**It begins each act and returns,** and does not wait for what comes of it: that the runner reports as a fact when it is known. So a stop is never behind a text that hangs, and because the order is kept, a stop always comes after the start it belongs to. A text that is not confirmed within the time that is set counts as not taken: it cannot be told.
+**It begins each act and returns,** and does not wait for what comes of it: that the runner reports as a fact when it is known. So a stop is never behind a text that hangs, and because the order is kept, a stop always comes after the start it belongs to. A text and an interrupt are written in the order in which they were begun. A text that is not confirmed within the time that is set counts as not taken: it cannot be told.
+
+**The program's words come in beside it.** The runner reads the program's stream and answers its hooks. The adapter says what a line means (Agents), and the runner sends that as a fact. Neither asks anybody whether a turn runs.
 
 ### What does not go through the record
-The text of a turn while it is written is passed on to whoever watches; what a cut turn had written is read from the program's own record by the runner, or by the one that settles; what cannot be read there is lost. A hook's answer that gives the agent nothing is given to it at once. A stop that the store cannot take is carried out all the same.
+The text of a turn while it is written is passed on to whoever watches; what a cut turn had written is read from the program's own record by the runner, or by the one that settles; what cannot be read there is lost. A stop that the store cannot take is carried out all the same.
 
-**Flows** across all domains stand in Sessions, "How it flows".
+### What happens at the same moment
+Flows across all domains stand in Sessions, "How it flows". These are the run's own. m1 and m2 are messages.
 
-**After a typed clear** the new run goes on in the same process with a key of its own, which the daemon makes when the old session has ended, for the first run of this worker's next session only. Its messages come from the worker, once that has heard both of the end before and of this beginning (WORKER-MAIL-001), and are given after the guidance.
+**She presses Enter just as a wake is handed over** (RUN-FEED-014)
+```
+no turn runs                                   -> run    MessageHandedOver m1
+her prompt               RecordTurnStarted     -> run    TurnStarted           names nothing
+reactor agent-driver     MessageHandedOver     -> run    MessageGiven m1       it waits in the program, behind her turn
+the program              RecordTurnEnded       -> run    TurnEnded             answers what it took: not m1
+the program              RecordTurnStarted     -> run    TurnStarted (m1) ... TurnEnded settles m1
+```
+**A steer comes too late for the turn**
+```
+reactor agent-driver     MessageHandedOver m2  -> run    MessageGiven m2
+the program              RecordTurnEnded (m1)  -> run    TurnEnded settles m1  m2 is "given", so the agent goes on
+the program              RecordTurnStarted (m2)-> run    TurnStarted (m2) ... TurnEnded settles m2
+```
+**An interrupt to a child**
+```
+worker (policy)          PostMessage m2        -> run    MessagePosted m2, CutAsked
+reactor agent-driver     CutAsked: writes the interrupt
+the program              RecordTurnEnded (cut) -> run    TurnEnded, MessageHandedOver m2
+```
+If the turn has ended by itself just before, that end hands m2 over, and the interrupt does nothing. An urgent message is one write and needs no CutAsked.
+
+**The end of a turn arrives before the report of the hand-over.** The turn's start names m1, so it is taken from "on its way"; its end settles it. RecordMessageGiven comes last, finds nothing on its way and records nothing.
+
+**She breaks a turn off at her terminal** (RUN-TERMINAL-007)
+```
+the program's hook       RecordTurnEnded (interrupted, prompt A)  -> run    TurnEnded, MessageHandedOver m1
+```
+If something waited in the program itself, its prompt B can begin before that word comes: B is noted beside A, the word ends A and what began before it, and B runs on. A word for a prompt that does not run changes nothing.
+
+**The word of a turn's end is missing at a terminal.** What waits is held:
+
+| Why | Until |
+|---|---|
+| she sends queued messages with Ctrl+Enter, for which there is no hook | the end of the new turn, which ends both |
+| ctxloom's hook fails; a Claude before 2.1.335, which has no Interrupt hook; a hook of her own blocks her prompt, so that no turn began | Claude says that it has been idle for about 60 seconds, or her next turn ends |
+| the program ends | the next run, which is passed what is owed |
+
+Accepted: if the word is missing, Claude does not say that it is idle, and she sends nothing more, a wake is held without an end. It is not lost: it shows as waiting, and the end of any later turn, a clear or an exit frees it. The same at a usage limit after which her program does not go on by itself.
+
+**The conversation holds a message, unanswered, and the program does not go on with it.** It was cut on purpose; or the turn ended in an API error more than six hours ago; or a hook, the limit of turns or plan mode stopped it. The look finds it: it is *known*, is not written again under its id, which Claude would swallow, and gets no new one. Nothing waits for it. The agent sees it in its conversation when the next message comes. Accepted: until then it shows as unanswered.
+
+**The look fails,** because the file cannot be read: the text is written under its own id. If the conversation held it after all, a child's Claude makes no second turn of it.
+
+**After a typed clear** the new run goes on in the same process with a key of its own, which the daemon makes when the old session has ended, for the first run of this worker's next session only. Its messages come from the worker, once that has heard both of the end before and of this beginning (WORKER-MAIL-001), and are given after the guidance. A message that was still in the program's own queue survives the clear, and the program takes it up in the new conversation. If the word of that turn comes first, the new run remembers the id, and when the message comes from the worker it is not written. If the message comes first, the reactor looks into the old and the new conversation. Accepted: a text can then come twice, if she pressed Enter at the very moment of
+its hand-over, typed the clear in that same turn, and the worker was quicker than the program. It is never lost.
 
 ## The life of a run
 | Step | What happens |
@@ -233,20 +336,19 @@ presented it. It is asked when the message's turn has come, and not before the l
 "Deliver" is the answer of every adapter that does not look for itself. The rule is one for every worker, a person's own too.
 
 For Claude Code the adapter looks for the message's id in the conversation's file, and starts the program with `CLAUDE_CODE_RESUME_INTERRUPTED_TURN`, so that it
-goes on by itself. That is left out when the turn was cut on purpose. Tried with version 2.1.358 on Linux, ended by force at different moments: the message
+goes on by itself. That is left out when the turn was cut on purpose, and when the conversation's last turn is over (RUN-FEED-012): a program that is told to go on with nothing says nothing. Tried with version 2.1.358 on Linux, ended by force at different moments: the message
 was in the file exactly when the resumed agent knew it, and a turn that was cut in a tool call was finished without a word from ctxloom.
 
 Which messages a turn has answered is told to the worker, and which a cut turn had taken; what it is not told of is still owed. The session is told at the end of the run whether something is left.
 
 - **The more urgent goes first**, then the oldest. Nothing passes a clear that was sent before it.
-- **A second offer asks first.** angzarr may offer a hand-over again. What this runner has seen presented is skipped; for the rest the adapter is asked, as
-  above. Only the process that began a run hands over in it.
-- **What an agent refuses is offered again** when the agent next takes a prompt, and otherwise goes to the next run. When that is, or
+- **A second offer.** angzarr may offer a hand-over again. In another process nothing is done with it; in the same one the receiver recognises it ("Its reactor").
+- **What an agent refuses is offered again** after the end of its next turn, and otherwise goes to the next run. When that is, or
   whether it comes, is the agent's own affair; ctxloom promises no moment.
 - **What was cut on purpose is not given again.** A stop or a closed terminal cuts a turn; its message stays in the agent's own conversation,
   and the next run waits for a word.
-- **What no turn had taken at a stop goes to the next run** (WORKER-MAIL-004), unless its conversation holds it: then it is not repeated, and the agent knows it. That the program tells which ids a turn took is
-  `[inferred]`: Claude's hooks do; a steer that is read inside a tool call may go unreported, and is then looked up.
+- **What no turn had taken at a stop goes to the next run** (WORKER-MAIL-004), unless its conversation holds it: then it is not repeated, and the agent knows it. A child's Claude names
+  the ids that a turn took and those that it answered (tried, Agents); at a terminal the hook of each prompt names them, and whether it does so for a steer is still to be tried.
 - **A run that is stopping or ending takes nothing more.** It refuses a message from StopAsked or EndAsked on, and the worker has it for the next run (WORKER-MAIL-002).
 - **A closed terminal is a stop.** The runner sees that the terminal is gone and gives its own run StopRun; so StopAsked stands before RunEnded, which says that the turn was cut
   on purpose. The session needs no message of its own for it: that of a person's own worker rests after every end, until she resumes it.
@@ -266,12 +368,12 @@ it has, and does the rest; what else an adapter answers is in [Agents](../agents
 
 | Way | Claude Code, a child | Claude Code, in a terminal | opencode | Another ACP agent |
 |---|---|---|---|---|
-| **Wake** | held by the adapter until the turn ends | priority `later` | held until the turn ends, then a prompt | the same |
+| **Wake** | held by the run until the turn is over, then priority `later` | the same | held until the turn ends, then a prompt | the same |
 | **Steer** | priority `next` | priority `next` | a prompt during the turn, which joins it | the same if a second prompt joins; else a wake |
 | **Urgent** | priority `now` | priority `now` | a steer | a steer or a wake |
 | **Interrupt** | an interrupt request, then a new turn | urgent | `session/cancel`, then a prompt | the same |
 
-Claude Code at a terminal takes its messages through Claude's own message socket (RUN-TERMINAL-004), which Claude does not document and a new version may change; not through hooks, which cannot wake a program that waits. Outside a turn a message starts one at the prompt; in a turn a wake comes after it, a steer at the next step, an urgent message and an interrupt at once.
+Claude Code at a terminal takes its messages through Claude's own message socket (RUN-TERMINAL-004), which Claude does not document and a new version may change; not through hooks, which cannot wake a program that waits. Outside a turn a message starts one at the prompt; in a turn ctxloom holds a wake until the turn is over, a steer comes at the next step, an urgent message and an interrupt at once. If a wake meets a turn all the same, Claude puts it behind that turn.
 
 ## Stopping
 A stop does not wait behind a start or a hand-over that hangs: the reactor begins each act and returns. It comes after the start that it belongs to
@@ -337,7 +439,14 @@ log is no proof: a silent agent may be thinking or running a long command.
 | How long the start of a worker's agent at a terminal may take | No time limit until the program has started: she may be sitting before a login or a dialog | The time of a child's start | A person's wait is her own. As today (RUN-TERMINAL-001) |
 | Ctrl-C, and a signal to `ctxloom run` | Ctrl-C is the program's, and ctxloom does nothing with it. SIGTERM and SIGHUP to the command are a stop, as a closed terminal is | Ctrl-C ends the run | The program knows what Ctrl-C means at its screen. As today (RUN-TERMINAL-002) |
 | What `ctxloom run` says and returns when the agent ends | At every end but her own closing of the terminal: one line that says why it ended and how to resume. The exit code is the program's; after a stop by a signal 128 and the signal; a refusal 1 | Silence; always 0 | She learns at the shell what happened and what to type. As today (RUN-TERMINAL-003) |
+| Where the runner's technical lines go while an agent runs | Into the run's log, beside its record; nothing about ctxloom's own connection is written to the terminal, at her own worker as at a one-off request. After the end one plain sentence, only if something concerns her (RUN-TERMINAL-005) | One plain sentence at once: it is written over the program's screen; as it is, with every line on the terminal | "Into the run's log": the owner, 31 December. She can do nothing about it, and the agent works on. Accepted: she learns only at the end, or from the log, that the daemon was away |
 | Order of a hand-over | Recorded, handed over by the program's adapter, confirmed by it, closed | Handed over, then recorded; closed without being confirmed | It is angzarr's order for every act, so that one mechanism serves messages and guidance |
+| What the reactor that holds the agent keeps in memory | Handles, and nothing else. The run's fold knows what was given and which turn runs; a repeat is recognised by whoever receives it | A record of messages and turns beside the run's, as it was built: the two disagreed, and a wake waited for ever; the key of the last act | The owner's rule: a reactor has no state of its own, a process's handle is allowed. Accepted: a text can come twice at a terminal after a full disk |
+| When a turn runs | When the program says so: its start and its end, with the ids it names | It is expected, when the program is told to go on or was given something | An expected turn that never came held back everything after it |
+| A wake for an agent at a terminal that is in a turn | ctxloom holds it until the turn is over (RUN-TERMINAL-006) | It is posted at once, and the program keeps it for after the turn | The owner, 31 December: "ctxloom holds it until the turn is over". Accepted: a missing word of the turn's end holds it back |
+| After a turn that failed, with the agent still there | The next message goes (RUN-FEED-015) | What waits is held until a turn was completed | "Go on with the next message": the owner, 31 December. Accepted: with a login that is gone each message is tried once and fails |
+| How the turn is cut for an interrupt | An event of its own, CutAsked; the message goes when the turn has ended | The message displaces the one on its way | Text and interrupt go through one pipe, so nothing overtakes a write that hangs. The owner, 31 December, as part of the design |
+| A message that the conversation holds, unanswered, and that the program does not go on with | It stays as it is and holds nothing up; the agent sees it with the next message | Written again under a new id; a wait for its turn | A second copy tells the agent what it has. Accepted: it shows as unanswered until the next message |
 | Going on after a cut | One way back after a crash, a limit and an upgrade | a paused run | One mechanism. Accepted: the agent's background processes end |
 | A leftover agent | An agent without its runner is ended | a new runner picks it up | What it did unrecorded cannot be recovered |
 | What a clear is | A clear is a new session of the same worker | an emptied session; a new name for the worker | Nothing to order, and fresh guidance by itself. A clear takes as long as a start |
@@ -353,7 +462,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | A message that comes to a run that is stopping or ending | Refused, and the worker has it for the next run (WORKER-MAIL-002) | Taken until the run is over | It would lie in a run that gives nothing more, and nobody would start the worker for it |
 | Who says that an agent has finished | The agent, in its run, by a tool whose call is a fact: never refused, and kept while the daemon is away. The run ends only when its spawning worker's agent has agreed (Workers) | ctxloom, from an agent that is quiet; a command, which needs the daemon's answer | The owner, 31 December: "the run would think its finished (its session is finished, but the run makes the decision via llm), it needs to go to orchestrator asynchronously, who can support it and issue the event to confirm" |
 | A turn that runs when the session has finished | May end; then the program is ended, as at a clear | Cut, as at a stop | The claim is made inside a turn, and a quick yes should not cut it |
-| A message that the agent refuses | Offered again when the agent next takes a prompt, at a moment that ctxloom does not promise | Kept for the next run | The agent is alive and could take it a minute later |
+| A message that the agent refuses | Offered again after the end of the agent's next turn, at a moment that ctxloom does not promise | Kept for the next run | The agent is alive and could take it a minute later |
 | An ask that nobody answers in time | Declined and closed | Kept open for a late answer; waiting without end | ctxloom would have to remember answers, which is the program's business. Accepted: no yes in the morning; the agent asks again |
 | Time in which the computer sleeps, while an ask waits | Does not count towards the time that the ask waits (RUN-ASK-008) | It counts, as on the clock on the wall | Nobody could answer meanwhile. The owner, 31 December, of the 5 minutes: time in which the computer sleeps does not count |
 | "For this session" and "always" | Passed to the program | Kept by ctxloom | ctxloom only relays an answer |
@@ -379,9 +488,14 @@ log is no proof: a silent agent may be thinking or running a long command.
 ## Open Questions & Future Decisions
 1. Do ctxloom's own short runs, for a title or a distilled form, keep a record as a one-off request does? Proposed: the same store and the same
    removal by age. They have no session (Sessions).
-2. How large may a finished turn be? It is delivered to the daemon's projectors over gRPC, where the limit is ctxloom's to set.
+2. A hook that calls for guidance and gets it as its answer: no fact is left for its call, since RecordReadyForHandOver is gone. All guidance during a run then goes as a text of its own. RUN-LIFE-001 has two scenarios about a hook's answer, not built, which would lose their subject. Not decided.
+3. After ctxloom's own clear the new session does not know the program's id of the old conversation. If a runner is killed after an answer and before it is recorded, and the worker is then cleared, the answered message is given again in the new conversation, against WORKER-MAIL-001. Not decided.
+4. How large may a finished turn be? It is delivered to the daemon's projectors over gRPC, where the limit is ctxloom's to set.
 
 To be tested with the real programs before it is built:
+- Whether Claude at a terminal says that it is idle after Esc, after a prompt that a hook blocked and after a missing Stop, and for which prompt. If not, asking `claude agents --json` by an alarm would end the hold; it is not built unless the trial shows that it is needed.
+- Whether the hook of a prompt at a terminal names a steer, and whether two wakes at once have a hook each.
+- Whether a message that is written before the program has gone on with a cut turn is answered in that same turn; the end of the turn names both then.
 - From which moment a text that reaches a worker at a terminal through Claude's message socket can be found in Claude Code's conversation file. Until that is known the
   adapter answers "deliver" for it. The same for opencode (Agents has the list for that program).
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a

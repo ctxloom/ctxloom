@@ -207,7 +207,7 @@ mounted: ltk, reprise, taskloom; for taskloom ~/.taskloom/projects/high-tight-gu
 ... the answer ...
 kept: branch ctxloom/swift-otter in ~/.ctxloom-next/trees/swift-otter, 1 commit
 ```
-Everything but the answer goes to standard error. The exit code is that of a one-off request on the host.
+Everything else that the command says goes to standard error; the runner's technical lines go into the run's log (RUN-TERMINAL-005). The exit code is that of a one-off request on the host.
 
 1. **Check.** Before anything is made: the container runtime, the image, the proxy's program, the token, which is taken from the command's environment as on the host, and the role itself. Everything that is missing is
    named at once, with what to do. Nothing is built or fetched; at a terminal the build of the image is offered.

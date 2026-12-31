@@ -826,7 +826,9 @@ impl World {
         if named.is_empty() {
             // A worker that Alice types into has its runner in the process of her terminal, which names no worker: it is the one that
             // holds the worker's lock; failing that, her own terminal's process.
-            let held = lock_holders(&self.d.data.join("workers").join(worker).join("runner.lock"));
+            let held = crate::places::runner_lock(self, worker)
+                .map(|lock| lock_holders(&lock))
+                .unwrap_or_default();
             if !held.is_empty() {
                 return held;
             }

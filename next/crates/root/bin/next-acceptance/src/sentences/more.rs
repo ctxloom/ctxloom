@@ -1042,14 +1042,16 @@ fn refusals(t: &mut Vec<Sentence>) {
             // daemon begins. What the agent was given is what it recorded at its start (its arguments and its environment) and what its
             // home holds.
             let worker = w.cur.clone();
-            let keys = keys_of(&w.d.data.join("daemon").join("runners"), &worker);
+            let keys = keys_of(&w.d.data.join("daemon").join("session-doors"), &worker);
             expect(!keys.is_empty(), || {
                 format!("the daemon made no key for a run of {worker}")
             })?;
             let starts = w.agent(&worker).events_of("start");
             expect(!starts.is_empty(), || "no agent was started".into())?;
             let given = serde_json::to_string(&starts).unwrap_or_default();
-            let home = w.d.data.join("workers").join(&worker).join("home");
+            // The home has files, or a key that is in none of them proves nothing.
+            let home = crate::places::home_dir(w, &worker)?;
+            crate::places::files_under(&home)?;
             for key in &keys {
                 expect(!given.contains(key.as_str()), || {
                     "the key is in the arguments or the environment that the agent was started with"

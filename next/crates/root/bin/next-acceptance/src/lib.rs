@@ -14,6 +14,7 @@ pub mod driver;
 pub mod groups;
 pub mod library_fixture;
 pub mod parser;
+pub mod places;
 pub mod reasons;
 pub mod runner;
 pub mod said;

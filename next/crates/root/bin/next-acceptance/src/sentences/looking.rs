@@ -103,47 +103,6 @@ fn find<'a>(items: &'a [Value], kind: &str, name: &str) -> Option<&'a Value> {
         .find(|i| i["kind"] == kind && i["name"].as_str().is_some_and(|n| n.ends_with(name)))
 }
 
-/// The file that an agent's program was started with after `flag`, as text.
-fn started_with(w: &World, worker: &str, flag: &str) -> String {
-    let starts = w.agent(worker).events_of("start");
-    let args: Vec<String> = starts
-        .last()
-        .and_then(|e| e["args"].as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
-    args.iter()
-        .position(|a| a == flag)
-        .and_then(|i| args.get(i + 1))
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .unwrap_or_default()
-}
-
-/// The files of the home of `worker`, by path under it.
-fn home_of(w: &World, worker: &str) -> Vec<String> {
-    let home = w.d.data.join("workers").join(worker).join("home");
-    let mut found = Vec::new();
-    let mut todo = vec![home.clone()];
-    while let Some(dir) = todo.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            match path.is_dir() {
-                true => todo.push(path),
-                false => found.push(
-                    path.strip_prefix(&home)
-                        .unwrap_or(&path)
-                        .display()
-                        .to_string(),
-                ),
-            }
-        }
-    }
-    found
-}
-
 fn roles(t: &mut Vec<Sentence>) {
     sentence(
         t,
@@ -255,7 +214,7 @@ fn roles_given(t: &mut Vec<Sentence>) {
                 format!("the agent was given the fragments {blocks:?}, the output lists {listed:?}")
             })?;
             // The servers, the hooks, the commands and the skills: what its program's files hold.
-            let servers = started_with(w, &worker, "--mcp-config");
+            let servers = crate::places::started_with(w, &worker, "--mcp-config")?;
             for item in items.iter().filter(|i| i["kind"] == "server") {
                 let name = item["name"].as_str().unwrap_or_default();
                 expect(
@@ -268,7 +227,7 @@ fn roles_given(t: &mut Vec<Sentence>) {
                     },
                 )?;
             }
-            let hooks = started_with(w, &worker, "--settings");
+            let hooks = crate::places::started_with(w, &worker, "--settings")?;
             expect(
                 hooks.contains("acme-check") != given("hook").is_empty(),
                 || {
@@ -278,7 +237,7 @@ fn roles_given(t: &mut Vec<Sentence>) {
                     )
                 },
             )?;
-            let files = home_of(w, &worker);
+            let files = crate::places::home_files(w, &worker)?;
             for (kind, folder, name) in [
                 ("command", "commands/", "plan"),
                 ("skill", "skills/", "review"),
@@ -625,7 +584,7 @@ fn names(t: &mut Vec<Sentence>) {
             expect(text.contains(&super::library::text_of("naming")), || {
                 format!("the agent was not given the bundle {}: {text}", a.get(1))
             })?;
-            let hooks = started_with(w, &worker, "--settings");
+            let hooks = crate::places::started_with(w, &worker, "--settings")?;
             expect(!hooks.contains("kept-hook"), || {
                 format!("the agent was given the hook: {hooks}")
             })

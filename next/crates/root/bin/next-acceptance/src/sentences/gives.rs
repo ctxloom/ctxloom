@@ -3,44 +3,29 @@
 
 use super::library::{alice_trusts_her_project, files_of, start_own, text_of};
 use super::{sentence, Sentence};
-use crate::reasons::{expect, wrong};
+use crate::places::home_files;
+use crate::reasons::{expect, wrong, Failure};
 use crate::world::World;
 
-/// Every file of the home of the worker `name`, by its path under the home.
-fn home_files(w: &World, name: &str) -> Vec<String> {
-    let home = w.d.data.join("workers").join(name).join("home");
-    let mut found = Vec::new();
-    let mut todo = vec![home.clone()];
-    while let Some(dir) = todo.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            match path.is_dir() {
-                true => todo.push(path),
-                false => found.push(
-                    path.strip_prefix(&home)
-                        .unwrap_or(&path)
-                        .display()
-                        .to_string(),
-                ),
-            }
-        }
-    }
-    found
+/// The servers that the agent's program was given, by name: those of the file it was started with.
+fn servers_of(w: &World, name: &str) -> Result<Vec<String>, Failure> {
+    let text = crate::places::started_with(w, name, "--mcp-config")?;
+    let doc = serde_json::from_str::<serde_json::Value>(&text)
+        .map_err(|e| wrong(format!("the agent's servers file is no JSON ({e}): {text}")))?;
+    let servers = doc
+        .get("mcpServers")
+        .and_then(|s| s.as_object())
+        .ok_or_else(|| {
+            wrong(format!(
+                "the agent's servers file has no mcpServers: {text}"
+            ))
+        })?;
+    Ok(servers.keys().cloned().collect())
 }
 
-/// The servers that the agent's program was given, by name.
-fn servers_of(w: &World, name: &str) -> Vec<String> {
-    let file =
-        w.d.data
-            .join("workers")
-            .join(name)
-            .join("home/ctxloom-mcp.json");
-    std::fs::read_to_string(file)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|doc| doc.get("mcpServers").and_then(|s| s.as_object().cloned()))
-        .map(|servers| servers.keys().cloned().collect())
-        .unwrap_or_default()
+/// Whether a file of the home is the command `command`: the commands lie under `commands/`, named by their bundle and the command.
+fn is_command(file: &str, command: &str) -> bool {
+    file.starts_with("commands/") && file.ends_with(&format!("-{command}.md"))
 }
 
 pub fn add(t: &mut Vec<Sentence>) {
@@ -129,7 +114,7 @@ fn what_was_given(t: &mut Vec<Sentence>) {
                     format!("the text of {name} was given {times} times: {given}")
                 })?;
             }
-            let servers = servers_of(w, &w.cur.clone());
+            let servers = servers_of(w, &w.cur.clone())?;
             let times = servers.iter().filter(|s| *s == a.get(4)).count();
             expect(times == 1, || {
                 format!(
@@ -216,27 +201,27 @@ fn commands(t: &mut Vec<Sentence>) {
         t,
         r#"the agent was given the commands @Q, @Q and @Q"#,
         |w, a| {
-            let files = home_files(w, &w.cur.clone());
+            let files = home_files(w, &w.cur.clone())?;
             for command in [a.get(1), a.get(2), a.get(3)] {
-                expect(
-                    files.iter().any(|f| {
-                        f.starts_with("commands/") && f.ends_with(&format!("-{command}.md"))
-                    }),
-                    || format!("the command {command} was not given: {files:?}"),
-                )?;
+                expect(files.iter().any(|f| is_command(f, command)), || {
+                    format!("the command {command} was not given: {files:?}")
+                })?;
             }
             Ok(())
         },
     );
     sentence(t, r#"it was not given the command @Q"#, |w, a| {
-        let files = home_files(w, &w.cur.clone());
+        let files = home_files(w, &w.cur.clone())?;
         let name = a.get(1);
-        expect(
-            !files
-                .iter()
-                .any(|f| f.starts_with("commands/") && f.ends_with(&format!("-{name}.md"))),
-            || format!("the command {name} was given: {files:?}"),
-        )
+        // A home with no command at all would pass for any command that is not given: another one was, or this proves nothing.
+        expect(files.iter().any(|f| f.starts_with("commands/")), || {
+            format!(
+                "the agent was given no command, so that one not given proves nothing: {files:?}"
+            )
+        })?;
+        expect(!files.iter().any(|f| is_command(f, name)), || {
+            format!("the command {name} was given: {files:?}")
+        })
     });
 }
 

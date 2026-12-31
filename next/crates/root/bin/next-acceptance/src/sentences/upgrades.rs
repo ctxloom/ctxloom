@@ -159,10 +159,6 @@ fn daemon(t: &mut Vec<Sentence>) {
 const GARBAGE: &[u8] =
     b"this is not a database, and it is long enough to be taken for the header of one";
 
-fn runs_dir(w: &World, worker: &str) -> std::path::PathBuf {
-    w.d.data.join("workers").join(worker).join("runs")
-}
-
 /// The worker's agent and runner are killed outright, and the daemon with them: a daemon that lived would settle the run at once, and
 /// its settling would open the record before the scenario has spoilt it. The next command starts a daemon, which finds the lost run.
 pub fn kill_agent_and_runner(w: &mut World, worker: &str) -> Check {
@@ -187,7 +183,7 @@ pub fn kill_agent_and_runner(w: &mut World, worker: &str) -> Check {
 /// The newest run record of the worker, whose runner has gone (which is when its record is let go of), is overwritten with bytes that
 /// are no database.
 pub fn spoil(w: &mut World, worker: &str) -> Check {
-    let dir = runs_dir(w, worker);
+    let dir = crate::places::runs_dir(w, worker)?;
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| wrong(format!("{}: {e}", dir.display())))?
         .flatten()
@@ -320,7 +316,7 @@ fn set_aside(t: &mut Vec<Sentence>) {
     sentence(t, r#"its run is on record in a new record"#, |w, _| {
         let worker = w.cur.clone();
         let old = damaged_of_aside(w, &worker)?;
-        let files: Vec<String> = std::fs::read_dir(runs_dir(w, &worker))
+        let files: Vec<String> = std::fs::read_dir(crate::places::runs_dir(w, &worker)?)
             .map_err(|e| wrong(e.to_string()))?
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -340,7 +336,7 @@ fn set_aside(t: &mut Vec<Sentence>) {
         |w, _| {
             let worker = w.cur.clone();
             let old = damaged_of_aside(w, &worker)?;
-            let dir = runs_dir(w, &worker);
+            let dir = crate::places::runs_dir(w, &worker)?;
             let name = old
                 .file
                 .file_name()

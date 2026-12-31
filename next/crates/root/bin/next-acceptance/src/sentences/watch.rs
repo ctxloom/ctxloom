@@ -191,7 +191,7 @@ fn killed(t: &mut Vec<Sentence>) {
         r#"the runner of @Q is killed outright just after it recorded @Q"#,
         |w, a| {
             let (worker, text) = (a.get(1).to_owned(), a.get(2).to_owned());
-            let runs = w.d.data.join("workers").join(&worker).join("runs");
+            let runs = crate::places::runs_dir(w, &worker)?;
             // A watch that follows across a daemon that is started again waits for the daemon, the supervisor and its own tries: a backstop of
             // three times the usual one, which ends as soon as what is waited for is shown.
             let until = Instant::now() + crate::agent_handle::deadline() * 3;

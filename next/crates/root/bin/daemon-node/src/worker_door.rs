@@ -976,12 +976,25 @@ impl Keeper {
         })
     }
 
+    /// [`Keeper::awaited_then_voided`], with the place of the runners' log where the host knows it.
+    fn voided(
+        &self,
+        worker: &str,
+        session: &str,
+        events: &[Caused],
+        sent: &[Uuid],
+    ) -> Option<WorkerFailure> {
+        let log = self.runners.runner_log(session);
+        Self::awaited_then_voided(worker, events, sent, log.as_deref())
+    }
+
     /// A start that this call's resume found the run before still ending, so the session awaits it, and that a stop or a close then
     /// voided: no start comes for it, and its command is answered as for a start that was voided while it was made.
     fn awaited_then_voided(
         worker: &str,
         events: &[Caused],
         sent: &[Uuid],
+        log: Option<&str>,
     ) -> Option<WorkerFailure> {
         let by_id = |belongs: &Option<Uuid>| belongs.as_ref().is_some_and(|b| sent.contains(b));
         // The last of this call's: a repeat awaits again, and a start that the first await had is not the second's.
@@ -1009,23 +1022,25 @@ impl Keeper {
             _ => None,
         }) {
             use session::domain::GiveUpWhy;
+            // Why a runner vanished stands in its log, where the runner says it; the person is told where.
+            let see = log.map_or_else(String::new, |log| format!(" (the reason stands in {log})"));
             let (code, advice) = match given_up.why {
                 GiveUpWhy::OldAgentRuns => (
                     "old-agent-runs",
-                    "resume it again once the old agent is gone",
+                    "resume it again once the old agent is gone".to_owned(),
                 ),
                 GiveUpWhy::RunnerKeptVanishing => (
                     "session-given-up",
-                    "its runner kept vanishing: resume it again to try once more",
+                    format!("its runner kept vanishing{see}: resume it again to try once more"),
                 ),
                 _ => (
                     "session-given-up",
-                    "its agent kept ending: resume it again to try once more",
+                    format!("its agent kept ending{see}: resume it again to try once more"),
                 ),
             };
             return Some(WorkerFailure::Refused(Box::new(WorkerRefusal {
                 code: code.to_owned(),
-                advice: advice.to_owned(),
+                advice,
                 worker: worker.to_owned(),
                 names: Vec::new(),
                 since: 0,
@@ -1295,7 +1310,7 @@ impl Keeper {
             let mine = Self::unless_over(mine, n, &mut remade, &mut sent_for, &mut resent);
             let all_sent: Vec<Uuid> = sent.iter().cloned().chain([first_id.clone()]).collect();
             if mine.is_none() {
-                if let Some(voided) = Self::awaited_then_voided(worker, &events, &all_sent) {
+                if let Some(voided) = self.voided(worker, &session, &events, &all_sent) {
                     return Err(voided);
                 }
             }
@@ -1766,7 +1781,7 @@ mod tests {
             (awaited(), 3, Some(second.clone())),
             (stopped, 4, None),
         ];
-        let told = Keeper::awaited_then_voided("w", &events, &[first, second])
+        let told = Keeper::awaited_then_voided("w", &events, &[first, second], None)
             .expect("the second await was voided by the stop, whatever the first one had");
         let WorkerFailure::Refused(r) = told else {
             panic!("a refusal: {told:?}");
@@ -1779,7 +1794,7 @@ mod tests {
         use session::domain::{Cause, GiveUpWhy, SessionGivenUp, StartAwaited};
         use words_v2::domain::StartWhy;
         let id = Uuid::from_bytes([1; 16]);
-        let advice_of = |why: GiveUpWhy| {
+        let advice_with = |why: GiveUpWhy, log: Option<&str>| {
             let events: Vec<Caused> = vec![
                 (
                     SessionEvent::StartAwaited(StartAwaited {
@@ -1804,12 +1819,21 @@ mod tests {
                 ),
             ];
             let Some(WorkerFailure::Refused(r)) =
-                Keeper::awaited_then_voided("w", &events, std::slice::from_ref(&id))
+                Keeper::awaited_then_voided("w", &events, std::slice::from_ref(&id), log)
             else {
                 panic!("a refusal");
             };
             (r.code, r.advice)
         };
+        let advice_of = |why: GiveUpWhy| advice_with(why, None);
+        // A person who reads that a runner kept vanishing is told where the reason stands, when the host knows the place.
+        let log = "/data/workers/w/runner.log";
+        for why in [GiveUpWhy::RunnerKeptVanishing, GiveUpWhy::KeptCrashing] {
+            let (code, advice) = advice_with(why, Some(log));
+            assert_eq!(code, "session-given-up");
+            assert!(advice.contains(log), "{advice}");
+            assert!(!advice_with(why, None).1.contains("runner.log"));
+        }
         let (code, advice) = advice_of(GiveUpWhy::RunnerKeptVanishing);
         assert_eq!(code, "session-given-up");
         assert!(

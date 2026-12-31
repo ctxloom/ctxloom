@@ -90,6 +90,7 @@ struct Agent {
     stdin_closed: bool,
     screen_ask: Option<(String, Value)>,
     process_file: Option<PathBuf>,
+    key_file: Option<PathBuf>,
     reply_seq: u64,
     started: std::time::Instant,
     transcript: Transcript,
@@ -234,6 +235,7 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
         stdin_closed: false,
         screen_ask: None,
         process_file: None,
+        key_file: None,
         reply_seq: 0,
         started: std::time::Instant::now(),
         config,
@@ -1160,6 +1162,11 @@ impl Agent {
             let _ = std::fs::create_dir_all(parent);
         }
         replace_file(&path, &doc.to_string());
+        // Claude 2.1.358 writes a second file beside it, `<pid>.<64 hex digits>.key`, which holds a secret; a killed claude leaves both.
+        // What it holds here is made up.
+        let key = path.with_file_name(format!("{}.{:0>64x}.key", self.pid, self.pid));
+        replace_file(&key, &format!("test-key-{}", self.pid));
+        self.key_file = Some(key);
         self.process_file = Some(path);
     }
 
@@ -1181,6 +1188,9 @@ impl Agent {
     /// What a program that ends by itself leaves: its file gone, its socket gone.
     fn finish(&self) {
         if let Some(path) = &self.process_file {
+            let _ = std::fs::remove_file(path);
+        }
+        if let Some(path) = &self.key_file {
             let _ = std::fs::remove_file(path);
         }
         if let Some(socket) = &self.socket {

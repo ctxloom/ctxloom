@@ -828,3 +828,15 @@ fn a_resumed_agent_whose_last_turn_ended_goes_on_with_nothing() {
     assert_eq!(second.result()["result"], "re: now the docs");
     assert!(second.handle.events_of("turn-continued").is_empty());
 }
+
+#[test]
+fn the_agent_leaves_a_key_file_beside_its_process_file_as_the_real_one_does() {
+    let mut agent = start("a10k", &json!({}), &[]);
+    agent.user("m1", "check the tests", None);
+    agent.handle.wait_for("ready", 1).expect("ready");
+    let pid = agent.child.id();
+    let name = format!("{pid}.{:0>64x}.key", pid);
+    let text = std::fs::read_to_string(agent.home.join("claude/sessions").join(name))
+        .expect("the key file");
+    assert!(text.starts_with("test-"), "{text}");
+}

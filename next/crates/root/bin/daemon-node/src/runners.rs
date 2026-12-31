@@ -110,6 +110,13 @@ impl Runners for HostRunners {
         Ok(())
     }
 
+    fn runner_log(&self, session: &str) -> Option<String> {
+        self.places
+            .runner_log(&held::place_of(session))
+            .ok()
+            .map(|log| log.display().to_string())
+    }
+
     /// By what the holder of the lock wrote of itself (believed only with the lock held and in the boot it was written in, and only for
     /// the process that has that number and start time), and by what was started for the run. It begins and returns: ending takes the
     /// time that a process is given to go.

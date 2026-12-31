@@ -38,6 +38,11 @@ pub trait Runners: Send + Sync {
     /// A start of `run` is made, and its runner is not begun: a record of `session`'s lock that names `run` while the lock is free was
     /// written early (by a hook) for a run that never began, and is taken away, so that it is not taken for a runner that was lost.
     fn forget_stale_record(&self, _session: &str, _run: &str) {}
+    /// The file where what a runner of `session` says of itself stands (its log), when this host knows it: what a person reads when a
+    /// session has given up because its runners kept vanishing.
+    fn runner_log(&self, _session: &str) -> Option<String> {
+        None
+    }
     /// Blocks until nobody holds the lock of `session`'s runner, which the system lets go of the moment its holder is gone, however it
     /// went (nothing polls). `false`: this host cannot tell, and the loss of a runner is not noticed.
     fn wait_until_free(&self, _session: &str) -> bool {

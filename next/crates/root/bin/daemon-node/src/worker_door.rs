@@ -864,6 +864,48 @@ impl Keeper {
             })
     }
 
+    /// A start that this call's resume found the run before still ending, so the session awaits it, and that a stop or a close then
+    /// voided: no start comes for it, and its command is answered as for a start that was voided while it was made.
+    fn awaited_then_voided(
+        worker: &str,
+        events: &[Caused],
+        sent: &[Uuid],
+    ) -> Option<WorkerFailure> {
+        let by_id = |belongs: &Option<Uuid>| belongs.as_ref().is_some_and(|b| sent.contains(b));
+        let at = events.iter().position(|(e, _, belongs)| {
+            matches!(e, SessionEvent::StartAwaited(_)) && by_id(belongs)
+        })?;
+        let after = &events[at + 1..];
+        if after
+            .iter()
+            .any(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
+        {
+            return None;
+        }
+        if after
+            .iter()
+            .any(|(e, _, _)| matches!(e, SessionEvent::SessionEnded(_) | SessionEvent::EndAsked(_)))
+        {
+            return Some(refusal(
+                "is-closed",
+                "it was closed before it started: open a new worker",
+                worker,
+                vec![],
+            ));
+        }
+        after
+            .iter()
+            .any(|(e, _, _)| matches!(e, SessionEvent::StopAsked(_)))
+            .then(|| {
+                refusal(
+                    "stopped-before-started",
+                    "resume it to start it",
+                    worker,
+                    vec![],
+                )
+            })
+    }
+
     /// What a start that is this call's has come to: her command's run, or why there is none; `None` while it is being made.
     #[allow(clippy::too_many_arguments)]
     async fn answer_of_own(
@@ -999,6 +1041,19 @@ impl Keeper {
         }
     }
 
+    /// Whether the session that the worker has now holds a start that the call with the resume id `first_id` asked for.
+    async fn is_repeat(&self, worker: &str, first_id: &Uuid) -> Result<bool, WorkerFailure> {
+        let first = self.present_session(worker).await?;
+        Ok(first > 0
+            && Self::ours(
+                &self
+                    .session_events_caused(&worker_ports_session(worker, first))
+                    .await?,
+                std::slice::from_ref(first_id),
+            )
+            .is_some())
+    }
+
     async fn start_own(
         &self,
         call: &CallId,
@@ -1010,15 +1065,7 @@ impl Keeper {
         // A start belongs to one call: what this call's resume recorded is what it waits for. A repeat of the call (the daemon was
         // killed between the record and the answer) finds its own start again; any other call finds a start that is not its own.
         let first_id = command(call, "resume");
-        let first = self.present_session(worker).await?;
-        let repeat = first > 0
-            && Self::ours(
-                &self
-                    .session_events_caused(&worker_ports_session(worker, first))
-                    .await?,
-                std::slice::from_ref(&first_id),
-            )
-            .is_some();
+        let repeat = self.is_repeat(worker, &first_id).await?;
         let mut notes = if repeat {
             Vec::new()
         } else {
@@ -1047,6 +1094,12 @@ impl Keeper {
                 // A repeat that has not sent yet: its own id of the first resume is already on record.
                 Self::ours(&events, std::slice::from_ref(&first_id))
             });
+            let all_sent: Vec<Uuid> = sent.iter().cloned().chain([first_id.clone()]).collect();
+            if mine.is_none() {
+                if let Some(voided) = Self::awaited_then_voided(worker, &events, &all_sent) {
+                    return Err(voided);
+                }
+            }
             // A resume that the session refused as in use (its run was still being ended when it came) records nothing: after a moment of
             // seeing no start that it has caused, and no start of another's, the session is asked again, under an id of its own.
             let again = mine.is_none()

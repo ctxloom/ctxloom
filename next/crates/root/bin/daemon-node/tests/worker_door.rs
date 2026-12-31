@@ -874,3 +874,109 @@ async fn a_resume_that_waits_for_the_run_before_says_so_before_it_waits() {
     waiting.abort();
     core.shutdown(Duration::ZERO).await;
 }
+
+/// What the session `session` has recorded.
+async fn session_events(core: &NewCore, session: &str) -> Vec<session::domain::SessionEvent> {
+    use angzarr_embedded::v1::{Cover, Uuid};
+    use angzarr_embedded::Payload as _;
+    let cover = Cover {
+        aggregate: "session".to_owned(),
+        root: Some(Uuid::from_bytes(worker_rules::session_root(session))),
+        edition: None,
+    };
+    core.app()
+        .events(&cover)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter_map(angzarr_embedded::angzarr_router::page_event)
+        .filter_map(|any| session::domain::SessionEvent::from_any(any).ok())
+        .collect()
+}
+
+/// Until the session has recorded what `is` says: the hold that the test then acts in, never a wait for a time.
+async fn recorded(
+    core: &NewCore,
+    session: &str,
+    is: impl Fn(&session::domain::SessionEvent) -> bool,
+) {
+    while !session_events(core, session).await.iter().any(&is) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A resume that came while the run before was being ended is awaited by the session; what ends the run for good (a stop, a close) before
+/// that start is made leaves the command with an answer, not waiting for a start that no longer comes.
+async fn an_awaited_start_that_the_session_drops_answers_the_command(
+    name: &str,
+    then: impl FnOnce(String) -> WorkerCall,
+    code: &str,
+) {
+    use session::domain::SessionEvent;
+    let dir = TestDir::new(name);
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started");
+    let session = format!("{worker}.1");
+    let stopping = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move {
+            keeper
+                .call(CallId::from("stop-first"), WorkerCall::Stop { worker })
+                .await
+        }
+    });
+    recorded(&core, &session, |e| matches!(e, SessionEvent::StopAsked(_))).await;
+    let waiting = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move { keeper.call(CallId::from("second"), resume(&worker)).await }
+    });
+    recorded(&core, &session, |e| {
+        matches!(e, SessionEvent::StartAwaited(_))
+    })
+    .await;
+    let ending = tokio::spawn({
+        let keeper = keeper.clone();
+        let call = then(worker.clone());
+        async move { keeper.call(CallId::from("then"), call).await }
+    });
+    let answer = tokio::time::timeout(Duration::from_secs(10), waiting)
+        .await
+        .expect("the command is answered, not left waiting for a start that does not come")
+        .expect("joined");
+    assert_eq!(
+        refused_code(&answer.expect_err("a start that the session dropped")),
+        code
+    );
+    stopping.abort();
+    ending.abort();
+    core.shutdown(Duration::ZERO).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_crosses_a_resume_awaiting_the_run_before_answers_it_that_it_was_stopped() {
+    an_awaited_start_that_the_session_drops_answers_the_command(
+        "worker-door-awaited-stop",
+        |worker| WorkerCall::Stop { worker },
+        "stopped-before-started",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_that_crosses_a_resume_awaiting_the_run_before_is_refused_with_a_code_and_not_left_waiting(
+) {
+    an_awaited_start_that_the_session_drops_answers_the_command(
+        "worker-door-awaited-close",
+        |worker| WorkerCall::Close {
+            worker,
+            with_children: false,
+        },
+        "is-closed",
+    )
+    .await;
+}

@@ -1892,6 +1892,133 @@ fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_s
     .play(WALKS);
 }
 
+// ---- W1: what the old run answered is not given to the new, empty conversation
+
+/// The ids that a run was posted, handed over or given, whatever order the world played in.
+fn seen_by(world: &World, run: &str) -> BTreeSet<String> {
+    world
+        .r
+        .get(run)
+        .map(|events| {
+            events
+                .iter()
+                .filter_map(|e| match e {
+                    r::RunEvent::MessagePosted(p) if !p.item.id.is_empty() => {
+                        Some(p.item.id.clone())
+                    }
+                    r::RunEvent::MessageHandedOver(h) => Some(h.item.id.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn answered_before_the_clear_is_not_given_again(world: &World, tag: &str) {
+    let second = seen_by(world, &run_name(2, 1));
+    assert!(
+        !second.contains("task"),
+        "{tag}: the old run answered it, and the new conversation knows nothing of it\n{}",
+        dump(world)
+    );
+    assert!(
+        second.contains("m2"),
+        "{tag}: what was owed goes to the new run\n{}",
+        dump(world)
+    );
+    assert_eq!(world.worker().owed(), ["m2"], "{tag}\n{}", dump(world));
+}
+
+#[test]
+fn w1_a_message_that_the_old_run_answered_just_before_a_typed_clear_is_not_given_in_the_new_conversation(
+) {
+    let first = run_name(1, 1);
+    let second = run_name(2, 1);
+    let end = runner_ends("runner:1", &first, x::Ending::Cleared, 0, second.clone());
+    let opening = x::Opening {
+        name: format!("{NAME}.2"),
+        worker: NAME.into(),
+        kind: x::Kind::Child,
+        role: "worker".into(),
+        orchestrator: BOSS.into(),
+        orchestrator_in_container: false,
+        project: "/work".into(),
+        directory: "/work/wt".into(),
+        own_directory: false,
+        branch: String::new(),
+    };
+    let launch = x::Launch {
+        run: second.clone(),
+        model: "m".into(),
+        ..bare_launch(&opening)
+    };
+    let begin = ru("runner:2", &second, move |d| {
+        d.begin(&r::BeginRun {
+            launch: launch.clone(),
+            took_over: r::TookOver {
+                from_run: run_name(1, 1),
+                pid: 7,
+                process_started: "t".into(),
+                conversation: "c2".into(),
+            },
+        })
+        .unwrap_or_default()
+    });
+    Scenario {
+        name: "w1: a typed clear just after an answer",
+        stages: after_up(vec![
+            // "task" is answered, and "m2" waits; the clear is typed, and the new run begins, in either order of the reports.
+            stage(vec![
+                turn_started(&first, &["task"]),
+                turn_ended(&first, x::TurnHow::Completed),
+            ]),
+            stage(vec![send("m2", BOSS)]),
+            stage(vec![end, begin]),
+        ]),
+        check: answered_before_the_clear_is_not_given_again,
+    }
+    .play(WALKS);
+}
+
+// ---- W2: a message that a run that is stopping refuses is not lost, and the child is started for it
+
+fn not_lost_behind_a_stop(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert!(
+        wk.owed().contains(&"m2".to_owned()),
+        "{tag}\n{}",
+        dump(world)
+    );
+    // Some run that does not end holds it: the stopped one refused it, or never had it.
+    let held = world.r.iter().any(|(name, events)| {
+        !DefaultRun::folded(events.clone()).is_over() && seen_by(world, name).contains("m2")
+    });
+    assert!(held, "{tag}: a run that lives has it\n{}", dump(world));
+    // The run that was stopped, if one had begun, is over; a stop that came before any start made none.
+    assert!(
+        world
+            .r
+            .get(&run_name(1, 1))
+            .is_none_or(|events| DefaultRun::folded(events.clone()).is_over()),
+        "{tag}: the stop was carried out\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn w2_a_message_that_comes_when_the_worker_has_been_stopped_before_its_start_was_heard_of_starts_the_next_run_and_is_not_lost(
+) {
+    Scenario {
+        name: "w2: stop, then a message, before the start is heard of",
+        stages: vec![
+            // The child is opened, and at once stopped and written to, with no order between the three.
+            stage(vec![open_child(true), stop_cmd(), send("m2", PERSON)]),
+        ],
+        check: not_lost_behind_a_stop,
+    }
+    .play(WALKS);
+}
+
 // ---- Late: what a daemon that was away tells hours later
 
 fn restarted_after_the_night(world: &World, tag: &str) {

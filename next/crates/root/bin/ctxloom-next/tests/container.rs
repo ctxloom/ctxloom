@@ -336,3 +336,53 @@ fn what_a_check_makes_is_gone_when_it_ends() {
         "{log:?}"
     );
 }
+
+/// A project with the role `boxed`, which runs in a container.
+fn project_with_a_role_in_a_container(place: &Place) {
+    let project = place.project();
+    let bundle = project.join(".ctxloom/content/bundles/v2/project");
+    write(
+        &project.join(".ctxloom/config.yaml"),
+        "schema_version: 10\nagents:\n  boxed:\n    engine: claude-code\n    profiles: [writing]\n    runtime:\n      use: container-rootless\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n",
+    );
+    write(
+        &bundle.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    write(
+        &bundle.join("profiles/writing.yaml"),
+        "bundles: [project]\n",
+    );
+    write(&bundle.join("fragments/tone.md"), "TONE\n");
+}
+
+#[test]
+fn a_one_off_request_in_a_container_names_everything_that_is_missing_at_once_and_makes_nothing() {
+    let place = Place::new("container-one-off-lacks");
+    place.podman(Reaches::OnlyWithoutTheWall);
+    project_with_a_role_in_a_container(&place);
+    let mut command = place.command(&["run", "boxed", "--one-shot", "go"]);
+    // No login in this environment, no image built, no proxy built.
+    command.env_remove("CLAUDE_CODE_OAUTH_TOKEN");
+    let out = command.output().expect("the program runs");
+    let said = text(&out);
+    assert!(!out.status.success(), "{said}");
+    assert!(
+        said.contains("claude-code") && said.contains("container build"),
+        "the image: {said}"
+    );
+    assert!(said.contains("smokescreen"), "the proxy's program: {said}");
+    assert!(
+        said.contains("CLAUDE_CODE_OAUTH_TOKEN"),
+        "the token: {said}"
+    );
+    // Nothing was made: no box, no network, no image, and no daemon was asked.
+    let log = place.logged().join("\n");
+    for made in ["create", "network create", "build", "run "] {
+        assert!(!log.contains(made), "{made} in {log}");
+    }
+    assert!(
+        !place.data().join("daemon").exists(),
+        "a daemon was started"
+    );
+}

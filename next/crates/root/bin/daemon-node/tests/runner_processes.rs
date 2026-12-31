@@ -502,42 +502,27 @@ fn ending_reactor(
     }
 }
 
-/// A runner that is not gone after the end is a failure that may pass: angzarr tries the event again, and the run is not told over until
-/// the process is gone. The second try finds it gone, and the run is then said to be over once.
+/// A process that is not gone after the forced end is told as the runner's loss, as before: the settle time and the three losses lead
+/// to the session's giving up, which the person is told. The reactor does not fail the event: three quick tries and a dead letter would
+/// leave the session "ending" for good, with nothing that tells her.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ending_that_fails_is_a_failure_that_is_tried_again_and_the_run_is_told_over_when_it_has_gone(
-) {
-    use session_app::domain::{PolicyContext, ReactorContext, RunnerProcesses as _};
-    let host = Arc::new(Asked::default());
-    host.end_fails.store(1, std::sync::atomic::Ordering::SeqCst);
-    let reactor = ending_reactor(&host);
-    let wanted = session::domain::RunnerEndWanted {
-        run: "brisk-copper-moth.1.1".to_owned(),
-        why: session::domain::RunnerEndWhy::DidNotStop,
-    };
-    let context = || {
-        ReactorContext::new(
-            PolicyContext::of(
-                EventRef {
-                    stream: Some(Cover::default()),
-                    sequence: Some(angzarr_embedded::v1::Sequence { sequence: 1 }),
-                },
-                EventMeta::default(),
-            ),
-            Uuid::default(),
-        )
-    };
-    let first = reactor.runner_end_wanted(&wanted, &context()).await;
-    let Err(failed) = first else {
-        panic!("the run is not over while its runner is not gone");
-    };
-    assert!(
-        format!("{failed:?}").contains("Unavailable"),
-        "a failure that may pass: {failed:?}"
-    );
-    let second = sent_for(&reactor, &wanted).await;
-    assert!(second.contains("RecordRunnerGone"), "{second}");
-    assert_eq!(host.calls().len(), 2, "{:?}", host.calls());
+async fn an_ending_that_fails_is_told_as_the_loss_of_the_runner_and_not_as_a_failure_of_the_event()
+{
+    for why in [
+        session::domain::RunnerEndWhy::DidNotStop,
+        session::domain::RunnerEndWhy::DidNotStart,
+    ] {
+        let host = Arc::new(Asked::default());
+        host.end_fails.store(1, std::sync::atomic::Ordering::SeqCst);
+        let reactor = ending_reactor(&host);
+        let wanted = session::domain::RunnerEndWanted {
+            run: "brisk-copper-moth.1.1".to_owned(),
+            why,
+        };
+        let sent = sent_for(&reactor, &wanted).await;
+        assert!(sent.contains("RecordRunnerGone"), "{why:?}: {sent}");
+        assert_eq!(host.calls().len(), 1, "{:?}", host.calls());
+    }
 }
 
 /// The daemon is killed while the end of a runner is made: nothing says the run is over. The next daemon is given the wish again, ends

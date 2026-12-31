@@ -3,8 +3,15 @@
 //! that has ended has its key taken back. A start that cannot be made is the end of that run as one that could not start; a runner that
 //! settles and cannot be started is told as the session's giving up, with why.
 //!
-//! It begins an act and returns: what the runner makes of it comes as the runner's own facts, and the loss of one as the daemon's look at
-//! its lock. Asked twice: a second runner for the same run finds the lock taken and leaves; ending twice does nothing; a key that is gone
+//! It begins an act and returns, with one exception: the end of a runner waits until the process is gone, and the defence is this. The
+//! run is over only when its process is, and the wait is what lets a daemon that is killed meanwhile be given the wish again, since
+//! angzarr gives an event again until it is handled. Behind the wait stand only this session's own later events for this reactor
+//! (the loss, the end of the run, the next start), which must wait for that process anyway; a stop goes to the run by another
+//! handler and is not held, and other sessions are held only when all eight instances of the reactor are ending a runner at once.
+//! The wait is bounded: each of at most two processes is given its grace (5 s) and, after the kill, 5 s more, so 20 s at most. A
+//! process that is not gone then is told as the runner's loss, as ever, and the settle time and three losses end in the session's
+//! giving up. What the runner makes of its start comes as the runner's own facts, and the loss of one as the daemon's look at its
+//! lock. Asked twice: a second runner for the same run finds the lock taken and leaves; ending twice does nothing; a key that is gone
 //! is gone, and the session records the end of a run once. A one-off request's runner and a person's own are not started here: they are
 //! the person's own commands.
 
@@ -45,10 +52,6 @@ pub fn never_came(run: &str, when: angzarr_embedded::Timestamp) -> RecordRunEnde
         turn_cut: false,
         when,
     }
-}
-
-fn not_ended(what: &'static str) -> Bug {
-    Bug::new(what).retryable(RetryableStatus::Unavailable)
 }
 
 impl DefaultRunnerProcesses {
@@ -228,9 +231,10 @@ impl RunnerProcesses for DefaultRunnerProcesses {
     ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
         // Whatever lives and holds the lock of the run's session is ended, with all it started, and so is the process that was started for
         // the run; a runner that hangs is ended before the next is started.
-        // The run is over only when the process is gone: the act waits for that, on a thread meant for it, and one that is not gone is a
-        // failure that may pass, which angzarr tries again, and gives again when the daemon has been killed meanwhile.
-        let came = match self.keys.clone() {
+        // The act waits for the process to be gone (see the head comment). One that is not gone is told as the runner's loss, as ever: the
+        // settle time and the three losses lead to the session's giving up, which the person is told. It is not a failure of the event: three
+        // quick tries and a dead letter would leave the session "ending" for good, with nothing that tells her.
+        let ended = match self.keys.clone() {
             Some(keys) => {
                 let (session, run) = (
                     worker_rules::session_of(&event.run).to_owned(),
@@ -238,17 +242,18 @@ impl RunnerProcesses for DefaultRunnerProcesses {
                 );
                 tokio::task::spawn_blocking(move || keys.end(&session, &run))
                     .await
-                    .map_err(|_| not_ended("session-app-runner-end-did-not-return"))?
-                    .map_err(|why| {
-                        eprintln!(
-                            "runner-processes: the runner of {} is not gone: {why}",
-                            event.run
-                        );
-                        not_ended("session-app-runner-not-gone")
-                    })?
+                    .map_err(|_| Bug::new("session-app-runner-end-did-not-return"))?
             }
-            None => false,
+            None => Ok(false),
         };
+        if let Err(why) = &ended {
+            eprintln!(
+                "runner-processes: the runner of {} is not gone: {why}",
+                event.run
+            );
+        }
+        // A runner that could not be ended was there: only an end that found nobody can say that none ever came.
+        let came = ended.unwrap_or(true);
         let session = SessionRoot::of(ctx.source_root().clone());
         Ok(match event.why {
             // A runner that never held the lock and never made a store never came: the run is over, as one that could not start.

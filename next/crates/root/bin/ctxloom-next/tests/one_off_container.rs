@@ -913,7 +913,7 @@ fn in_a_project_in_a_subdirectory_ctxloom_and_the_programs_files_are_protected_w
     std::fs::write(app.join("b.txt"), "b\n").expect("a file");
     git(&top, &["add", "."]);
     git(&top, &["commit", "-q", "-m", "app"]);
-    world.d.project = app;
+    world.d.works_in = Some(app);
     let scripts = [
         "mkdir -p .ctxloom && touch .ctxloom/x".to_owned(),
         "touch .mcp.json".to_owned(),

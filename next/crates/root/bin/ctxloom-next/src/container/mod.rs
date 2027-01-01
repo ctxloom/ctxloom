@@ -9,6 +9,7 @@ mod place;
 mod project;
 mod proxy_watch;
 mod render;
+mod repository;
 mod tree;
 
 use std::io::Write;

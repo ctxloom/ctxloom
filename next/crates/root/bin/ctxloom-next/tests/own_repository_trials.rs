@@ -503,6 +503,10 @@ fn big_project(images: &Path) -> PathBuf {
 
 #[test]
 #[ignore = "needs podman, the base image and the big made-up project: NEXT_REAL_CONTAINERS_HOME"]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one measured sequence, each step timed in turn"
+)]
 fn real_the_quarantine_of_a_bundle_with_the_big_project_costs_less_than_two_seconds() {
     let Some(images) = images() else { return };
     if !has_image(&images) {

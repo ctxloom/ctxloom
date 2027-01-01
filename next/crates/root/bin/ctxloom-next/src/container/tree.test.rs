@@ -72,13 +72,12 @@ impl World {
         }
     }
 
-    /// Git as the box has it: told of the file of what to leave out by the environment the tree names.
+    /// Git as the box has it: in the box's own repository, with the tree as its worktree.
     fn run_inside(&self, tree: &OneOffTree, dir: &Path, args: &[&str]) -> String {
-        let extra: Vec<(std::ffi::OsString, std::ffi::OsString)> = tree
-            .git_environment()
-            .into_iter()
-            .map(|(k, v)| (k.into(), v.into()))
-            .collect();
+        let extra: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
+            ("GIT_DIR".into(), tree.repository().path().into_os_string()),
+            ("GIT_WORK_TREE".into(), tree.folder().as_os_str().to_owned()),
+        ];
         let invocation = Invocation {
             extra_env: &extra,
             ..Invocation::new(Some(dir), args)
@@ -203,34 +202,47 @@ fn nothing_is_said_of_left_out_files_when_everything_is_committed() {
 }
 
 #[test]
-fn the_box_has_its_tree_writable_and_version_control_read_only_but_where_commits_go() {
+fn the_box_has_its_tree_writable_the_project_s_version_control_read_only_as_a_whole_and_a_repository_of_its_own(
+) {
     let w = world();
     let project = w.project();
     let tree = w.make(&project);
     let mounts = tree.mounts();
     let folder = tree.work_dir().to_path_buf();
     let common = w.fs.canonicalize(&project.join(".git")).unwrap();
-    let own = common.join("worktrees/swift-otter");
-    // The same path inside as outside, everywhere.
-    assert!(mounts.iter().all(|m| m.outside == m.inside), "{mounts:#?}");
+    let repository = tree.repository();
+    // The same path inside as outside, but for the file that names the repository.
+    assert!(
+        mounts
+            .iter()
+            .all(|m| m.outside == m.inside || m.inside == folder.join(".git")),
+        "{mounts:#?}"
+    );
     assert!(mount_of(&mounts, &folder).write);
+    // All of the project's version control is read-only: nothing lies in it that is writable, and nothing of the worktree's own.
     assert!(!mount_of(&mounts, &common).write);
-    for part in ["objects", "refs", "logs"] {
-        assert!(mount_of(&mounts, &common.join(part)).write, "{part}");
-    }
-    assert!(mount_of(&mounts, &own).write);
-    for closed in ["commondir", "gitdir", "config.worktree", "modules"] {
-        assert!(!mount_of(&mounts, &own.join(closed)).write, "{closed}");
-    }
-    assert!(!mount_of(&mounts, &folder.join(".git")).write);
+    assert!(
+        mounts
+            .iter()
+            .filter(|m| m.write)
+            .all(|m| !m.inside.starts_with(&common)),
+        "{mounts:#?}"
+    );
+    // The repository is writable; the file that names it lies over the tree's own `.git`, read-only.
+    assert!(mount_of(&mounts, &repository.path()).write);
+    let over = mount_of(&mounts, &folder.join(".git"));
+    assert_eq!(over.outside, repository.gitfile());
+    assert!(!over.write);
+    assert_eq!(
+        w.fs.read_to_string(&repository.gitfile()).unwrap(),
+        format!("gitdir: {}\n", repository.path().display())
+    );
     // A parent is mounted before what lies in it: a later mount lies over an earlier one.
     let at = |p: &Path| mounts.iter().position(|m| m.inside == p).unwrap();
     assert!(at(&folder) < at(&folder.join(".git")));
-    assert!(at(&common) < at(&common.join("objects")));
-    assert!(at(&own) < at(&own.join("gitdir")));
-    // Its own index and HEAD are in the directory that is writable, and the configuration and hooks are not.
-    assert!(w.exists(&own.join("HEAD")));
-    assert!(mounts.iter().all(|m| m.inside != common.join("config")));
+    // The repository does not lie in the tree or in the project.
+    assert!(!repository.path().starts_with(&folder));
+    assert!(!repository.path().starts_with(&project));
 }
 
 #[test]
@@ -319,8 +331,7 @@ fn a_tree_in_which_nothing_changed_goes_with_its_branch_and_its_stand_ins() {
             .count(),
         1
     );
-    // The file of ctxloom's own for it is gone too, and the person's repository has no change.
-    assert!(!w.exists(&w.root.path().join("data/trees/swift-otter.excludes")));
+    // The person's repository has no change.
     assert_eq!(w.run(&project, &["status", "--porcelain"]), "");
 }
 
@@ -375,26 +386,40 @@ fn a_tree_with_an_uncommitted_change_stays_and_says_so() {
 }
 
 #[test]
-fn the_project_s_version_control_directory_is_the_same_after_but_for_what_a_commit_adds() {
+fn the_project_s_version_control_directory_is_the_same_while_the_box_works_and_commits() {
     let w = world();
     let project = w.project();
     // The person's own file of what to leave out, which every tree of the repository shares.
     w.fs.create_dir_all(&project.join(".git/info"), Mode::DIR)
         .unwrap();
     w.put(&project.join(".git/info/exclude"), "# mine\n*.mine\n");
-    let before = w.closed_part(&project);
     let tree = w.make(&project);
     let folder = tree.work_dir().to_path_buf();
-    // Inside, the stand-ins are kept out through the environment alone; the person's own file is not written.
+    let common = project.join(".git");
+    let everything = |w: &World| -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut pending = vec![common.clone()];
+        while let Some(dir) = pending.pop() {
+            for e in w.fs.read_dir(&dir).unwrap() {
+                let path = dir.join(&e.name);
+                if e.kind == Kind::Dir {
+                    pending.push(path);
+                } else {
+                    out.push((path.clone(), w.fs.read(&path).unwrap()));
+                }
+            }
+        }
+        out.sort();
+        out
+    };
+    let before = everything(&w);
+    // Inside, the stand-ins are kept out by the repository's own file; the person's own file is not written.
     w.run_inside(&tree, &folder, &["add", "-A"]);
     assert_eq!(w.run_inside(&tree, &folder, &["status", "--porcelain"]), "");
-    assert_eq!(w.closed_part(&project), before, "while the box is there");
     w.put(&folder.join("b.txt"), "b\n");
     w.run_inside(&tree, &folder, &["add", "-A"]);
-    w.run(&folder, &["commit", "-q", "-m", "second"]);
-    let ended = end(&w, tree);
-    assert!(matches!(ended, Ended::Kept { .. }), "{ended:?}");
-    assert_eq!(w.closed_part(&project), before, "after the end");
+    w.run_inside(&tree, &folder, &["commit", "-q", "-m", "second"]);
+    assert_eq!(everything(&w), before, "not a byte of it changed");
     assert_eq!(w.run(&project, &["status", "--porcelain"]), "");
 }
 

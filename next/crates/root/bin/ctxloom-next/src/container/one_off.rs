@@ -318,13 +318,11 @@ impl OneOffBox {
         &self,
         command: &TurnCommand,
         way_url: &str,
-        git_environment: Vec<(String, String)>,
     ) -> Vec<(String, String)> {
         let mut given: Vec<(String, String)> = Vec::new();
         for name in ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"] {
             given.push((name.to_owned(), way_url.to_owned()));
         }
-        given.extend(git_environment);
         if let Some(name) = self.configured("user.name") {
             given.push(("GIT_AUTHOR_NAME".to_owned(), name.clone()));
             given.push(("GIT_COMMITTER_NAME".to_owned(), name));
@@ -441,14 +439,10 @@ impl OneOffBox {
         *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(way);
         self.moments.reached(WAY_MADE);
         self.unbroken()?;
-        let (mut mounts, work_dir, git_environment) = {
+        let (mut mounts, work_dir) = {
             let state = self.state();
             let tree = state.tree.as_ref().ok_or("the tree is gone")?;
-            (
-                tree.mounts(),
-                tree.work_dir().to_path_buf(),
-                tree.git_environment(),
-            )
+            (tree.mounts(), tree.work_dir().to_path_buf())
         };
         mounts.extend(self.more_mounts());
         mounts.extend(self.plugin_mounts());
@@ -458,7 +452,7 @@ impl OneOffBox {
             network: closed,
             labels: vec![(LABEL_OWNER.to_owned(), self.claim.id.clone())],
             mounts,
-            env: self.environment(command, &url, git_environment),
+            env: self.environment(command, &url),
             work_dir,
             command: std::iter::once(self.program(command))
                 .chain(command.args.iter().cloned())

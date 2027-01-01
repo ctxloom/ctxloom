@@ -154,11 +154,7 @@ fn the_box_is_lent_the_login_and_what_the_role_names_and_nothing_of_the_machine_
     .into();
     person.push(("HOME".to_owned(), "/persons/home".to_owned()));
     rig.start.person_env = person;
-    let env = rig.start.environment(
-        &command(),
-        "http://10.9.0.2:4750",
-        vec![("GIT_CONFIG_COUNT".to_owned(), "1".to_owned())],
-    );
+    let env = rig.start.environment(&command(), "http://10.9.0.2:4750");
     assert_eq!(
         value(&env, "CLAUDE_CODE_OAUTH_TOKEN"),
         Some("token-by-name")
@@ -172,15 +168,17 @@ fn the_box_is_lent_the_login_and_what_the_role_names_and_nothing_of_the_machine_
     // The machine's path and ctxloom's door are not in it.
     assert_eq!(value(&env, "PATH"), None);
     assert_eq!(value(&env, "CTXLOOM_DOOR"), None);
-    assert_eq!(value(&env, "GIT_CONFIG_COUNT"), Some("1"));
+    assert_eq!(
+        value(&env, "GIT_CONFIG_COUNT"),
+        None,
+        "git inside is told nothing by variables"
+    );
 }
 
 #[test]
 fn what_ctxloom_gives_wins_over_the_same_name_and_is_there_once() {
     let rig = rig();
-    let env = rig
-        .start
-        .environment(&command(), "http://10.9.0.2:4750", Vec::new());
+    let env = rig.start.environment(&command(), "http://10.9.0.2:4750");
     for name in ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"] {
         assert_eq!(value(&env, name), Some("http://10.9.0.2:4750"), "{name}");
         assert_eq!(env.iter().filter(|(n, _)| n == name).count(), 1, "{name}");
@@ -190,7 +188,7 @@ fn what_ctxloom_gives_wins_over_the_same_name_and_is_there_once() {
 #[test]
 fn commits_inside_are_made_with_the_name_and_the_e_mail_of_the_project() {
     let rig = rig();
-    let env = rig.start.environment(&command(), "http://p:1", Vec::new());
+    let env = rig.start.environment(&command(), "http://p:1");
     for who in ["GIT_AUTHOR", "GIT_COMMITTER"] {
         assert_eq!(value(&env, &format!("{who}_NAME")), Some("Ada Lovelace"));
         assert_eq!(

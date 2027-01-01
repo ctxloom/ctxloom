@@ -951,7 +951,7 @@ mod reading {
     use session_app::Making as _;
     use words_v2::domain::{Kind, Opening, Setup, StartWhy};
 
-    use super::super::{Reader, WorkerHome};
+    use super::super::{EarlierRuns, Reader, WorkerHome};
     use super::*;
     use crate::real::{libraries_of, FileConfig};
 
@@ -1072,7 +1072,7 @@ mod reading {
             fs: Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap()),
             worker: worker_ports::WorkerName::from("w"),
             home: None,
-            earlier: Vec::new(),
+            earlier: EarlierRuns(Vec::new()),
             at: at(root, bin).0,
             noted: crate::runner::run_life::Noted(Vec::new()),
         }

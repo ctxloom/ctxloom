@@ -454,6 +454,9 @@ impl<S: Served> Served for ActsOnStop<S> {
 /// The folder of the worker's home, as it was given when the reader was made.
 struct WorkerHome(PathBuf);
 
+/// The folders of the run stores of the runs before this one, the nearest first, as they were given when the reader was made.
+struct EarlierRuns(Vec<PathBuf>);
+
 /// What reads the servers and the guards of a launch from the library, as the launch finds it now, and compares them with what was
 /// judged. What it read is kept for the launch itself: the agent is given that, and nothing that was not compared.
 struct Reader {
@@ -461,7 +464,7 @@ struct Reader {
     worker: WorkerName,
     home: Option<WorkerHome>,
     /// The folders of the run stores that hold the runs before this one, the nearest first: where the servers of the start before are read.
-    earlier: Vec<PathBuf>,
+    earlier: EarlierRuns,
     at: crate::asked::Where,
     /// What the person was told already of the start.
     noted: Noted,
@@ -530,7 +533,7 @@ impl Reading for Reader {
             // is cleared when a run ends, since it can hold a secret.
             gone: super::earlier_run::servers_of_last_run_blocking(
                 &self.fs,
-                &self.earlier,
+                &self.earlier.0,
                 &launch.run,
             )
             .unwrap_or_default()
@@ -1100,7 +1103,7 @@ async fn assemble(
             .worker_home(&params.worker())
             .ok()
             .map(WorkerHome),
-        earlier: super::earlier_run::run_dirs(host.places, &params.worker()),
+        earlier: EarlierRuns(super::earlier_run::run_dirs(host.places, &params.worker())),
         noted: Noted(params.noted.clone()),
     };
     let _ = hooks.set(Arc::new(super::body_hooks::BodyHooks(

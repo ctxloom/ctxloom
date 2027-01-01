@@ -940,6 +940,30 @@ fn a_proxy() -> container_ports::ServiceBox {
     }
 }
 
+/// The question whether the runtime can hold a limit on memory is slow, and is asked once by a runtime, not once by each box that it
+/// makes.
+#[test]
+fn whether_a_runtime_can_limit_memory_is_asked_once_for_all_its_boxes() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        "case \"$1\" in info) echo '[cpu memory pids]';; inspect) echo '[\"PATH=/bin\"]';; start) cat >/dev/null;; esac",
+    );
+    let runtime = lab.runtimes().open(Runtime::Podman);
+    for _ in 0..3 {
+        runtime.run_box(&a_box(Duration::from_secs(30))).unwrap();
+        runtime
+            .run_stream(&a_stream(1024, Duration::from_secs(30)), &mut Vec::new())
+            .unwrap();
+    }
+    let asked = lab
+        .logged()
+        .iter()
+        .filter(|l| l.starts_with("info "))
+        .count();
+    assert_eq!(asked, 1);
+}
+
 /// Whether the runtime can hold a limit on memory is asked of it: podman without the memory controller for the user (a system without
 /// the delegation) cannot, and says so; with it, it can. Docker is taken to be able.
 #[test]

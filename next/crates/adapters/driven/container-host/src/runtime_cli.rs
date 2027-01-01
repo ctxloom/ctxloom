@@ -139,6 +139,9 @@ pub struct CliRuntime {
     fs: Arc<dyn Fs>,
     /// Where the folders of builds of text are made, and removed again.
     scratch: PathBuf,
+    /// Whether the runtime can hold a limit on memory, asked of it once: the question is a slow one (podman gathers all it knows of the
+    /// machine to answer it), and every box that is made would otherwise ask it again.
+    can_limit_memory: std::sync::OnceLock<bool>,
 }
 
 impl CliRuntime {
@@ -147,6 +150,7 @@ impl CliRuntime {
             program,
             fs,
             scratch,
+            can_limit_memory: std::sync::OnceLock::new(),
         }
     }
 
@@ -277,22 +281,24 @@ impl ContainerRuntime for CliRuntime {
     }
 
     fn can_limit_memory(&self) -> bool {
-        match self.program.runtime {
-            Runtime::Docker => true,
-            // A rootless podman holds a limit on memory only where its user has the memory controller; what it cannot say is taken to hold.
-            Runtime::Podman => self
-                .program
-                .ok(
-                    &args::cgroup_controllers(),
-                    ASK_WITHIN,
-                    "ask for the controllers",
-                )
-                .map_or(true, |ran| {
-                    ran.stdout
-                        .split(|c: char| !c.is_alphanumeric())
-                        .any(|w| w == "memory")
-                }),
-        }
+        *self
+            .can_limit_memory
+            .get_or_init(|| match self.program.runtime {
+                Runtime::Docker => true,
+                // A rootless podman holds a limit on memory only where its user has the memory controller; what it cannot say is taken to hold.
+                Runtime::Podman => self
+                    .program
+                    .ok(
+                        &args::cgroup_controllers(),
+                        ASK_WITHIN,
+                        "ask for the controllers",
+                    )
+                    .map_or(true, |ran| {
+                        ran.stdout
+                            .split(|c: char| !c.is_alphanumeric())
+                            .any(|w| w == "memory")
+                    }),
+            })
     }
 
     fn build(

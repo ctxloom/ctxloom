@@ -70,7 +70,8 @@ impl Program {
     ) -> Result<Ran, RuntimeError> {
         let spec = Spec::new(&self.bin)
             .args(args)
-            .envs(self.env.iter().map(|(k, v)| (k, v)));
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .current_dir("/");
         let outcome =
             run_within(&spec, &Within::new(deadline)).map_err(|e| RuntimeError::NotStarted {
                 runtime: self.runtime.name().to_owned(),
@@ -97,7 +98,8 @@ impl Program {
     ) -> Result<(run_within::Piped, run_within::Pipes), RuntimeError> {
         let spec = Spec::new(&self.bin)
             .args(args)
-            .envs(self.env.iter().map(|(k, v)| (k, v)));
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .current_dir("/");
         run_within::run_piped(&spec, |_| {}).map_err(|e| RuntimeError::NotStarted {
             runtime: self.runtime.name().to_owned(),
             ext_err_txt: e.to_string(),

@@ -1161,7 +1161,7 @@ fn real_what_the_agent_planted_in_its_repository_runs_nothing_outside_and_its_co
 }
 
 /// A directory that cannot be read, in the repository: the second box skips what it cannot read and brings what it can, and the
-/// repository, which cannot be taken away whole, stays and is named; nothing is left running.
+/// repository goes all the same, its rights given back; nothing is left running.
 #[test]
 #[ignore = "needs podman and the base image: NEXT_REAL_CONTAINERS_HOME"]
 fn real_a_directory_that_cannot_be_read_keeps_the_repository_and_leaves_no_box() {
@@ -1189,22 +1189,15 @@ fn real_a_directory_that_cannot_be_read_keeps_the_repository_and_leaves_no_box()
         limits: Limits::default(),
     }
     .bring_and_settle();
-    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o755));
     assert_eq!(
         rig.branch_tip("ctxloom/swift-otter"),
         tip,
         "what it could read came in"
     );
-    assert!(
-        brought
-            .stays
-            .as_deref()
-            .is_some_and(|s| s.contains("could not be taken away")),
-        "{brought:?}"
-    );
-    // What is left of it is named, and no later start takes it for a repository to bring in.
-    assert!(rig.tree.repository().dir().exists());
-    assert!(!rig.tree.repository().dir().join("record.json").exists());
+    // The rights were given back and the repository went.
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert!(!rig.tree.repository().dir().exists());
     assert_eq!(real_boxes_left(&images, "leaf-real-c"), "");
 }
 

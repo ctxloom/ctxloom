@@ -124,3 +124,17 @@ fn what_is_said_beyond_what_a_call_keeps_is_marked_as_cut() {
         .unwrap();
     assert!(!small.truncated);
 }
+
+/// A runtime's program runs in the root directory and not in the directory of whoever asked: a runtime may leave a file in the directory
+/// that it runs in (podman's conmon leaves `oom` where a box ran out of memory), and that is no place of ours.
+#[test]
+fn a_runtimes_program_runs_in_the_root_directory() {
+    let program = program("pwd", &[("PATH", "/bin")]);
+    let ran = program.run(&[], Duration::from_secs(30), "x").unwrap();
+    assert_eq!(ran.stdout.trim(), "/");
+    let (piped, mut pipes) = program.piped(&[]).unwrap();
+    let mut said = String::new();
+    std::io::Read::read_to_string(&mut pipes.stdout, &mut said).unwrap();
+    let _ = piped.wait();
+    assert_eq!(said.trim(), "/");
+}

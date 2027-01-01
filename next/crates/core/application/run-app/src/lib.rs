@@ -9,8 +9,10 @@ pub mod default_to_daemon;
 mod desk;
 mod driving;
 mod facts;
+mod stamped;
 
 pub use desk::{Desk, Settled, Unasked};
 pub use driving::{way_of, Driving, Held, Judged, Reading, Setting};
 pub use facts::{timestamp, Facts};
+pub use stamped::Stamped;
 pub use worker_rules::session_of;

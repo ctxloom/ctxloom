@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
+angzarr-embedded-host.workspace = true
 run-v2.workspace = true
 session.workspace = true
 words-v2.workspace = true
@@ -20,7 +21,6 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 uuid.workspace = true
 
 [dev-dependencies]
-angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
 test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

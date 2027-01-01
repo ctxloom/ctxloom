@@ -160,13 +160,20 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             .expect("the projector");
     }
     let app = Arc::new(
-        App::builder(Arc::clone(&store), registry, TokioTime::new())
-            .spawn_on(Arc::new(TokioSpawn::current()))
-            .retry_on(held())
-            .exposed(Exposure::new([("run", Reach::Loopback)]))
-            .start()
-            .await
-            .expect("the runner's app"),
+        // As the runner has it: the run's events are stamped by the clock that the home's deadlines are read from, not the machine's.
+        App::builder(
+            Arc::clone(&store),
+            registry,
+            run_app::Stamped::new(Arc::new(
+                worker_test_support::SharedClock::open(dir.path()).expect("the clock"),
+            )),
+        )
+        .spawn_on(Arc::new(TokioSpawn::current()))
+        .retry_on(held())
+        .exposed(Exposure::new([("run", Reach::Loopback)]))
+        .start()
+        .await
+        .expect("the runner's app"),
     );
     let spawn: Arc<dyn Spawn> = Arc::new(TokioSpawn::current());
     let time: Arc<dyn Time> = Arc::new(TokioTime::new());

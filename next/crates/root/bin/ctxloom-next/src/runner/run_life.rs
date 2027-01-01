@@ -664,14 +664,19 @@ pub(super) async fn open_store(
             .map_err(|e| failed("a projector", e))?;
     }
     let alert = log.alert();
-    let app = App::builder(Arc::clone(&sqlite), registry, TokioTime::new())
-        .spawn_on(Arc::new(TokioSpawn::current()))
-        .exposed(Exposure::new([("run", Reach::Loopback)]))
-        .retry_on(super::record::held_retry())
-        .on_serve_report(alerts::listener(move |line| alert(line)))
-        .start()
-        .await
-        .map_err(|e| failed("the run's application", e))?;
+    let app = App::builder(
+        Arc::clone(&sqlite),
+        registry,
+        // The one clock that ctxloom reads stamps the run's events, as it does the daemon's: the deadlines that the run is given are its.
+        run_app::Stamped::new(Arc::clone(&host.seams.clock)),
+    )
+    .spawn_on(Arc::new(TokioSpawn::current()))
+    .exposed(Exposure::new([("run", Reach::Loopback)]))
+    .retry_on(super::record::held_retry())
+    .on_serve_report(alerts::listener(move |line| alert(line)))
+    .start()
+    .await
+    .map_err(|e| failed("the run's application", e))?;
     Ok(Opened {
         #[cfg(test)]
         fails_reading_when_agent_is_up: params.fails_reading_when_agent_is_up,

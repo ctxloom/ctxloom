@@ -69,7 +69,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 |---|---|---|---|
 | **RecordStartMade** | reactor `start-maker` | the run it is for, and everything of StartMade that comes from the files | StartMade; nothing if that start is no longer wanted |
 | **RecordStartRefused** | reactor `start-maker` | the run, why, what to do, and what the person's yes would allow | StartRefused; for a one-off request also SessionEnded |
-| **RecordRunTakenOver** | run (policy), after a typed clear | run, the program's id, the guidance that the run holds, by content id; what SessionOpened says | SessionOpened if it is not open, RunTakenOver |
+| **RecordRunTakenOver** | run (policy), after a typed clear | run, the program's id; what SessionOpened says | SessionOpened if it is not open, RunTakenOver |
 | **RecordRunStarted** | run (policy) | run, the program's id for the conversation, whether it started empty because the conversation was gone or unreadable | RunStarted, also for a run that was lost meanwhile: then only the id counts |
 | **RecordRunEnded** | run (policy); the runner itself, when its store takes nothing or cannot be read; reactor `runner-processes` when no process could be started | run, how and with what code or signal, the run that goes on after a typed clear, whether the store is damaged and what cannot be read, until when a limit holds, which server differs, whether something is left with it, whether a turn was completed in it and whether one was cut, when | RunEnded, then one of: StartWanted, SessionGivenUp, StartRefused, SessionEnded, nothing |
 | **RecordNotSettled** | the runner that settles | run, why: the old agent still runs and cannot be ended, and where | SessionGivenUp |
@@ -89,7 +89,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **StartAwaited** | why, and whether it is for a message that a run did not take; the yes; whether it may start without what is missing | keeps them; starts as soon as the run has ended; sleeps no more | |
 | **StartMade** | run, the launch (below), until when the run has to be started, which a worker at a terminal has not: it has no time limit until its program has started, since she may be sitting before a login or a dialog | phase "starting"; keeps the waiting times, whether titles are asked for, and program, model and effort if it had none; **not** the text, and that of a one-off request goes | `runner-processes` for a child; run; worker, all three the first time; alarm `runner` |
 | **StartRefused** | run, why, what to do, what a yes would allow | phase "resting"; sleeps; no ends in a row | worker |
-| **RunTakenOver** | run, the program's id; for the reactor: role, kind, spawned by, project, directory, and the guidance the run holds, by content id | phase "running" with that run; a start that was being made is void | worker; `start-maker` |
+| **RunTakenOver** | run, the program's id | phase "running" with that run; a start that was being made is void | worker |
 | **RunStarted** | run, the program's id for the conversation; for the policy: whether it started empty because the conversation was gone or unreadable | keeps the id, which is a new one then, to go on with; from "starting": phase "running", and the time for the start is no longer counted, but one set by a stop still is | |
 | **ModelChosen** | model, effort; for the policy: run | takes the place of the one of the first start | worker |
 | **StopAsked** | run, or none if none lives; until when | sleeps; the yes and "without what is missing" are over; nothing is planned or awaited any more; no turn counts as cut; a start that is being made is void; phase "resting" without a run | run; alarms |
@@ -135,7 +135,7 @@ The one large event, and on purpose: it is the launch itself, and the run that i
 | run, why, and all that the session was opened with; **no message**: the worker passes them on when it hears that the run is there | the session |
 | the program's id to go on with, or none | the session |
 | of a one-off request its text | the session |
-| guidance, commands, skills, hooks and denied tools, whole, each with its content id, those of companions like all others; what a child is told | `start-maker` |
+| guidance, commands, skills, hooks and denied tools, whole, each with its content id, one piece for each block, those of companions like all others; what a child is told | `start-maker` |
 | program, model and effort; the permissions, and which of them a project gave, from the role as it is now; whether it goes on with a cut turn | `start-maker` |
 | whether the program makes titles by itself, and whether a model is set for them | `start-maker` |
 | where it runs: on the host, or in which image, with which directories, ports and sites; which kind of login, never the login | `start-maker` |
@@ -204,7 +204,7 @@ another reason, such as a daemon that was busy, only gives more time. The timer 
 ## Its reactors
 | Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
 |---|---|---|---|---|
-| `start-maker` | StartWanted; RunTakenOver: the present guidance that the run lacks, sent straight to the run, and always with an answer | reads library, settings and trust, asks the companions; judges the role; puts the text together | both see no files | reads again; the first result counts |
+| `start-maker` | StartWanted | reads library, settings and trust, asks the companions; judges the role; puts the text together | both see no files | reads again; the first result counts |
 | `runner-processes` | StartMade of a child, RunnerLost, RunnerEndWanted, RunEnded, SessionEnded | starts one process, or ends one; when a run or its session has ended, takes back the key with which its runner attached `[inferred]` | a run lives inside its runner: it cannot start itself, and one that hangs cannot end itself; the key is a file | a second process for the same run finds the runner's lock taken and leaves; one for a later run waits for the lock until its time is over; which run and which process hold it stands in that lock `[inferred]`; ending twice does nothing |
 | `titles` | TitleWanted | runs the short run that asks a model for a title | it costs a call to a model | TitleCalled is on record before the model is asked; if that has come already, it is not asked again |
 
@@ -412,10 +412,10 @@ policy ToDaemon, of each run; in either order:
     policy ToSession     SessionWanted         -> session 2  SessionOpened, if it is not open
   RunBegun                                     -> session 2  SessionOpened?, RunTakenOver
     policy ToWorker      RunTakenOver          -> worker     WorkerSetUp?          kept, if it comes before SessionEnded
-    reactor start-maker  RunTakenOver          -> run 2.1    MessageHandedOver     the guidance
 the worker, with the later of SessionEnded and 2.1's word  -> worker  MessagesPassedOn    all that is owed, to 2.1
-policy MessagesToRun     MessagesPassedOn      -> run 2.1    MessagePosted         waits for the guidance
+policy MessagesToRun     MessagesPassedOn      -> run 2.1    MessageHandedOver     if no turn runs
 ```
+The first prompt of the new conversation brings guidance that changed since the program was started (Runs); no message waits for it.
 What 1.1 had answered is crossed off by then: its reports come before its end.
 
 **A close**
@@ -477,7 +477,6 @@ It joins the flows that end a run, and has no way of its own:
 ## Open Questions & Future Decisions
 1. How often a snapshot is taken: a command reads the events since the last one, and with a start of 65 KB each a night of crashes holds close to 300 starts.
 2. How large a start may be. A single text is limited to 512 KiB today, and what crosses to the runner to 64 MiB.
-3. How guidance that changes while a run lives is noticed, and by whom it is put together; after a typed clear it is `start-maker`.
-4. How the sender learns that its message was given in a less urgent way than asked for.
-5. What a short run is recorded as that only asks a model for a title: it has no session, and TitleCalled stands for it.
-6. `[inferred]` For a run that is over the daemon's side answers a fact with "nothing recorded". To be built and tried with Finished.
+3. How the sender learns that its message was given in a less urgent way than asked for.
+4. What a short run is recorded as that only asks a model for a title: it has no session, and TitleCalled stands for it.
+5. `[inferred]` For a run that is over the daemon's side answers a fact with "nothing recorded". To be built and tried with Finished.

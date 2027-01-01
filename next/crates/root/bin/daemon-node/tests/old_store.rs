@@ -2,6 +2,9 @@
 //! the new one (`6666e464`: 0028 to 0031 more). The store is made up here, from the old pin's own migration files (`tests/old-store/`, the
 //! bytes they shipped with) and one row of an event: nothing of a real store, and no program of the old pin.
 //!
+//! The pin after that (`5f4d4140`) changed nothing of the store: angzarr's `angzarr-store-sqlite` and `angzarr-store-sql` are the same files
+//! in both (no migration, no SQL), so what `6666e464` left is a store at 0031, which the third test opens again and finds as it was.
+//!
 //! What it shows: the open migrates it and keeps what it held; and a store whose applied migration is not the one this build has is
 //! refused with a code of angzarr's, and left as it was.
 
@@ -111,4 +114,33 @@ async fn a_store_whose_applied_migration_is_not_the_one_of_this_build_is_refused
         "{said}"
     );
     assert_eq!(counts(&file).await, (27, 1), "nothing was changed");
+}
+
+/// A store as `6666e464` left it (all 31 migrations applied) is opened by `5f4d4140`, whose store crates are the same files: no migration
+/// is added, none is refused, and the event is as it was. The made-up store of that pin is the old one, migrated by the open.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_of_the_previous_pin_opens_again_as_it_was() {
+    let dir = TestDir::new("old-store-reopened");
+    let file = dir.path().join("daemon.db");
+    old_store(&file).await;
+    drop(
+        connect::to_write(&file, &connect::Settings::default())
+            .await
+            .expect("the first open migrates it"),
+    );
+    assert_eq!(
+        counts(&file).await,
+        (31, 1),
+        "the store of the previous pin"
+    );
+    drop(
+        connect::to_write(&file, &connect::Settings::default())
+            .await
+            .expect("the next open goes on"),
+    );
+    assert_eq!(
+        counts(&file).await,
+        (31, 1),
+        "nothing is added and nothing is lost"
+    );
 }

@@ -94,14 +94,14 @@ fn at(s: i64) -> Timestamp {
     Timestamp::constant(s, 0)
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test's App on a store of its own, in its own directory"
-)]
 async fn app(dir: &TestDir, making: Result<Admission, Refused>) -> Arc<App<Arc<SqliteStore>>> {
     app_with(dir, Arc::new(Fake(making))).await
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's App on a store of its own, in its own directory"
+)]
 async fn app_with(dir: &TestDir, making: Arc<dyn Making>) -> Arc<App<Arc<SqliteStore>>> {
     let store = Arc::new(SqliteStore::over(
         connect::to_write(&dir.path().join("daemon.db"), &connect::Settings::default())

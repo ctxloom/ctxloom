@@ -1283,6 +1283,117 @@ async fn a_message_that_the_conversation_holds_without_a_turn_to_go_on_with_is_n
     ));
 }
 
+/// A run that took over after a typed clear: the agent is there, in the new conversation, and m1, that the old run was passed and
+/// that its failed turn had taken, is posted to it. The reading knows which conversation holds m1.
+async fn after_a_typed_clear(name: &str, held: bool, answered: bool) -> Rig {
+    let rig = rig_reading(
+        name,
+        true,
+        Some(Arc::new(Looking {
+            held,
+            answered,
+            only: Some("conv-old"),
+        })),
+    )
+    .await;
+    rig.body.there.store(true, Ordering::SeqCst);
+    rig.client()
+        .begin_run(root())
+        .launch(Launch {
+            opening: Opening {
+                kind: Kind::Child,
+                ..opening()
+            },
+            request: String::new(),
+            ..launch()
+        })
+        .took_over(run_v2::domain::TookOver {
+            from_run: "call-1.0".to_owned(),
+            pid: 41,
+            process_started: "t".to_owned(),
+            conversation: "conv-new".to_owned(),
+            old_conversation: "conv-old".to_owned(),
+        })
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
+        .await
+        .expect("begun");
+    rig.client()
+        .post_message(root())
+        .items(vec![words_v2::domain::Item {
+            id: "m1".to_owned(),
+            text: "words of m1".to_owned(),
+            urgency: words_v2::domain::Urgency::Wake,
+            guidance: false,
+            from: "boss".to_owned(),
+            accepted: angzarr_embedded::Timestamp::constant(2, 0),
+            passed_before: true,
+        }])
+        .run(RUN.to_owned())
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
+        .await
+        .expect("posted");
+    rig
+}
+
+/// m1 was given, its turn failed, she typed /clear: the old conversation holds m1 and nothing answered it, and the new one has none of
+/// it. m1 is given to the new agent; her own next completed turn does not name it and does not cross it off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_a_turn_before_a_typed_clear_took_and_failed_is_given_to_the_new_agent_and_owed_after_her_own_turn(
+) {
+    let rig = after_a_typed_clear("driver-clear-owed", true, false).await;
+    rig.body.wait("m1 is given to the new agent", |b| {
+        b.handed.lock().unwrap().len() == 1
+    });
+    let events = rig.until(|events| count(events, "MessageGiven") == 1).await;
+    assert!(matches!(
+        events.iter().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
+        Some(g) if !g.held && !g.answered
+    ));
+    // Her own turn, which names nothing, is over: m1 is still owed.
+    rig.body
+        .said(Seen::TurnStarted {
+            names: vec![],
+            prompt: "p1".to_owned(),
+            joins: false,
+        })
+        .await;
+    rig.body
+        .said(Seen::TurnEnded {
+            names: vec![],
+            prompt: "p1".to_owned(),
+            how: TurnEnd::Answered,
+            text: String::new(),
+            during_execution: false,
+        })
+        .await;
+    let events = rig.until(|events| count(events, "TurnEnded") == 1).await;
+    let ended = events
+        .iter()
+        .find_map(|e| match e {
+            RunEvent::TurnEnded(t) => Some(t),
+            _ => None,
+        })
+        .expect("her turn ended");
+    assert!(
+        !ended.settles.iter().any(|id| id == "m1"),
+        "m1 was crossed off by a turn that never had it: {:?}",
+        ended.settles
+    );
+}
+
+/// What the old conversation holds and has answered is answered: it is not given again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_before_a_typed_clear_answered_is_reported_answered_and_not_given(
+) {
+    let rig = after_a_typed_clear("driver-clear-answered", true, true).await;
+    let events = rig.until(|events| count(events, "MessageGiven") == 1).await;
+    assert_eq!(rig.body.handed.lock().unwrap().len(), 0);
+    assert!(matches!(
+        events.iter().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
+        Some(g) if g.held && g.answered && g.id == "m1"
+    ));
+}
+
 /// An interrupt that waits for a running turn is written as the cut, once, in its place among the writes; the turn's end, which is the
 /// program's word, hands the message over.
 #[tokio::test(flavor = "multi_thread")]

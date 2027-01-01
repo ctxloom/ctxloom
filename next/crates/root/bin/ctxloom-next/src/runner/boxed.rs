@@ -147,16 +147,10 @@ impl Whereabouts {
             &registered,
             &self.at.path,
             &launch.opening.project,
+            &self.at.passed,
         );
         let asks = asks_of(&registered, &asked);
-        let companions: Vec<(String, PathBuf)> = registered
-            .into_iter()
-            .filter_map(|r| {
-                // The program as the box runs it: a companion that ships with ctxloom by its own name, any other as `ctxloom-companion-NAME`.
-                let name = library::companion::program(&r.name);
-                found(&*self.fs, &self.at.path, &name).map(|program| (name, program))
-            })
-            .collect();
+        let (companions, programs_missing) = self.programs_of(registered);
         let needs = self.needs_of(launch, &project)?;
         let mut start = crate::container::OneOffBox::new(
             Arc::new(containers),
@@ -174,6 +168,8 @@ impl Whereabouts {
         start.moments.reached(crate::container::CLAIMED);
         start.needs = needs;
         start.asks = asks;
+        start.programs_missing = programs_missing;
+        start.engine_reserved = crate::programs::chosen().reserved_variables().to_vec();
         start.own_directories = self.own_directories(launch);
         let person: Vec<(String, String)> = self
             .env
@@ -202,6 +198,28 @@ impl Whereabouts {
         start.record = Some(self.record.clone());
         start.user_home = self.env.home().map(PathBuf::from);
         Ok(Arc::new(start))
+    }
+
+    /// The programs of the registered companions as this machine finds them, each under the name the box runs it by, and the companions
+    /// whose program is not found.
+    fn programs_of(
+        &self,
+        registered: Vec<crate::companions::Registered>,
+    ) -> (Vec<(String, PathBuf)>, Vec<String>) {
+        let mut missing = Vec::new();
+        let found = registered
+            .into_iter()
+            .filter_map(|r| {
+                // A companion that ships with ctxloom by its own name, any other as `ctxloom-companion-NAME`.
+                let name = library::companion::program(&r.name);
+                let program = found(&*self.fs, &self.at.path, &name);
+                if program.is_none() {
+                    missing.push(r.name);
+                }
+                program.map(|program| (name, program))
+            })
+            .collect();
+        (found, missing)
     }
 
     /// ctxloom's own directories: this program's data directory and today's, wherever the settings, the variables and the launch put them.

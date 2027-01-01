@@ -10,7 +10,7 @@
 //! cannot say it. A project registers a companion only once it is trusted, and can never turn off one of hers. A program that is only
 //! installed, and not registered, is never run.
 //!
-//! The program is asked with an environment of nothing but `PATH`, which only finds it: none of the runner's own variables (the child's
+//! The program is asked with an environment of `PATH`, which finds it, and what `ASKED_WITH` names for it, if the person set it: none of the runner's own variables (the child's
 //! login among them) is handed through. What a companion printed is never put into a message, a record or a log: only the word that says
 //! how it failed.
 
@@ -128,6 +128,23 @@ pub(crate) fn probe(
     ProcessProbe::new(within, fs, os::host().flavor()).strict(MOST_ANSWERED)
 }
 
+/// The variables of the person's own environment that a companion is asked with, named one by one for the companion: what decides where
+/// its data lies, so that the agent works on the list that the person does. No login, and never the whole environment. A companion
+/// cannot say this itself yet, so it stands here by its name. `[inferred]`
+const ASKED_WITH: [(&str, &[&str]); 1] = [("taskloom", &["TASKLOOM_HOME"])];
+
+/// What the person's environment holds of the variables that some companion is asked with.
+pub(crate) fn passed_from(env: &process_env::EnvSnapshot) -> Vec<(String, String)> {
+    ASKED_WITH
+        .iter()
+        .flat_map(|(_, names)| names.iter())
+        .filter_map(|name| {
+            let value = env.utf8(name).filter(|v| !v.is_empty())?;
+            Some(((*name).to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
 /// Asks every companion of `registered` for its loadout, all at the same time, and answers in their order. `path` is the `PATH` that finds
 /// a program, and the whole of its environment; `folder` is the folder it runs in.
 pub(crate) fn ask<P: CompanionProbe + Sync>(
@@ -135,17 +152,35 @@ pub(crate) fn ask<P: CompanionProbe + Sync>(
     registered: &[Registered],
     path: &str,
     folder: &str,
+    person: &[(String, String)],
 ) -> Asked {
-    let site = ProbeSite {
-        env: vec![("PATH".to_owned(), path.to_owned())],
-        cwd: folder.to_owned(),
-    };
+    // Each is given `PATH`, and the variables that it is named for and the person has set.
+    let sites: Vec<ProbeSite> = registered
+        .iter()
+        .map(|r| {
+            let mut env = vec![("PATH".to_owned(), path.to_owned())];
+            let names = ASKED_WITH
+                .iter()
+                .find(|(companion, _)| *companion == r.name)
+                .map_or(&[][..], |(_, names)| names);
+            env.extend(
+                person
+                    .iter()
+                    .filter(|(n, _)| names.contains(&n.as_str()))
+                    .cloned(),
+            );
+            ProbeSite {
+                env,
+                cwd: folder.to_owned(),
+            }
+        })
+        .collect();
     let answers: Vec<CompanionLoadout> = std::thread::scope(|scope| {
         let asking: Vec<_> = registered
             .iter()
-            .map(|r| {
+            .zip(&sites)
+            .map(|(r, site)| {
                 let program = library::companion::program(&r.name);
-                let site = &site;
                 scope.spawn(move || probe.loadout(&program, site))
             })
             .collect();

@@ -31,6 +31,8 @@ pub(crate) struct Where {
     pub temp: std::path::PathBuf,
     /// The data directory, where her settings are.
     pub root: std::path::PathBuf,
+    /// The variables of the person's environment that some companion is asked with (`companions::passed_from`).
+    pub passed: Vec<(String, String)>,
 }
 
 impl Where {
@@ -45,6 +47,7 @@ impl Where {
             user_home: env.var("HOME").map(std::path::PathBuf::from),
             temp: env.temp_dir().to_path_buf(),
             root: root.to_owned(),
+            passed: companions::passed_from(env),
         }
     }
 
@@ -115,6 +118,7 @@ pub(crate) fn gather(at: &Where, wants: &Wants<'_>) -> Result<Gathered, String> 
         &registered,
         &at.path,
         &folder,
+        &at.passed,
     );
     asked.said.extend(said);
     let notes = asked.notes();

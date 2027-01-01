@@ -1581,15 +1581,18 @@ fn acme_world(images: &Path, container: String) -> World {
     world
 }
 
+/// The places of a test's companions: in the target directory of the tests, for the box has a temporary directory of its own where the
+/// test's home is, and a directory there is left out.
+fn acme_base(world: &World) -> PathBuf {
+    let test = world.d.data.parent().expect("the test").file_name();
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("companions")
+        .join(test.expect("a name"))
+}
+
 /// Where a companion's directories of a test are: beside the test's home, data directory and project, and holding none of them.
 fn acme_dir(world: &World, name: &str) -> PathBuf {
-    let dir = world
-        .d
-        .data
-        .parent()
-        .expect("the test")
-        .join("acme")
-        .join(name);
+    let dir = acme_base(world).join(name);
     std::fs::create_dir_all(&dir).expect("a directory of the companion");
     dir
 }
@@ -1726,7 +1729,8 @@ fn a_link_in_the_path_that_leads_into_ctxloom_s_own_directory_is_refused_and_one
     let mut world = acme_world(&images, String::new());
     let real = acme_dir(&world, "real");
     std::fs::write(real.join("note"), "planted").unwrap();
-    let base = world.d.data.parent().expect("the test").join("acme");
+    let base = acme_base(&world);
+    std::fs::create_dir_all(&base).unwrap();
     let (fine, bad) = (base.join("fine-link"), base.join("bad-link"));
     std::os::unix::fs::symlink(&real, &fine).unwrap();
     std::os::unix::fs::symlink(world.d.data.join("container"), &bad).unwrap();
@@ -1796,7 +1800,7 @@ fn a_directory_that_does_not_exist_is_named_and_the_request_is_answered() {
     let Some(images) = images() else { return };
     let _alone = alone(&images);
     let mut world = acme_world(&images, String::new());
-    let gone = world.d.data.parent().expect("the test").join("acme/gone");
+    let gone = acme_base(&world).join("gone");
     let relative = "~/.acme/projects/beta";
     world.d.companions[0].container = format!(
         "container:\n  directories:\n    - path: {}\n    - path: {relative}\n",
@@ -1971,30 +1975,21 @@ fn real_program(variable: &str) -> Option<PathBuf> {
 fn real_companions_world(images: &Path, taskloom: &Path, ltk: &Path) -> (World, PathBuf) {
     let mut world = world(images);
     let bin = world.d.bin.clone();
-    let kept = world
-        .d
-        .data
-        .parent()
-        .expect("the test")
-        .join("taskloom-data");
-    std::fs::copy(taskloom, bin.join("taskloom.real")).expect("the real taskloom");
-    let wrapper = format!(
-        "#!/bin/sh\n[ -n \"$TASKLOOM_HOME\" ] || TASKLOOM_HOME='{}'\nexport TASKLOOM_HOME\nexec '{}' \"$@\"\n",
-        kept.display(),
-        bin.join("taskloom.real").display()
-    );
-    std::fs::write(bin.join("taskloom"), wrapper).expect("taskloom's program");
-    std::os::unix::fs::symlink(ltk, bin.join("ltk")).expect("ltk's program");
+    let kept = acme_base(&world).join("taskloom-data");
+    std::fs::create_dir_all(&kept).expect("taskloom's data");
+    // The real program, with no program of the test's in front of it: the person's own variable says where her list is, and taskloom is
+    // asked with it.
+    std::fs::copy(taskloom, bin.join("taskloom")).expect("the real taskloom");
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(bin.join("taskloom"), std::fs::Permissions::from_mode(0o755))
             .expect("executable");
-        std::fs::set_permissions(
-            bin.join("taskloom.real"),
-            std::fs::Permissions::from_mode(0o755),
-        )
-        .expect("executable");
     }
+    world
+        .d
+        .extra_env
+        .push(("TASKLOOM_HOME".to_owned(), kept.display().to_string()));
+    std::os::unix::fs::symlink(ltk, bin.join("ltk")).expect("ltk's program");
     for name in ["taskloom", "ltk"] {
         // Their programs are the real ones: no fake stands in for them.
         let mut companion = Companion::new(name);
@@ -2017,17 +2012,24 @@ fn real_companions_world(images: &Path, taskloom: &Path, ltk: &Path) -> (World, 
 
 /// A taskloom call outside, as the person's own: the test's home and nothing else of the environment.
 fn taskloom_outside(world: &World, args: &[&str]) -> (bool, String) {
-    outside_of(&world.d.bin, &world.d.project, &world.d.home, args)
+    let kept = acme_base(world).join("taskloom-data");
+    outside_of(&world.d.bin, &world.d.project, (&world.d.home, &kept), args)
 }
 
 /// The same from the places alone, which a thread can hold.
-fn outside_of(bin: &Path, project: &Path, home: &Path, args: &[&str]) -> (bool, String) {
+fn outside_of(
+    bin: &Path,
+    project: &Path,
+    (home, kept): (&Path, &Path),
+    args: &[&str],
+) -> (bool, String) {
     let out = Command::new(bin.join("taskloom"))
         .args(args)
         .current_dir(project)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", home)
+        .env("TASKLOOM_HOME", kept)
         .output()
         .expect("taskloom");
     (
@@ -2087,6 +2089,7 @@ fn taskloom_adds_a_task_inside_that_is_seen_outside_and_the_reverse_while_both_h
         world.d.project.clone(),
         world.d.home.clone(),
     );
+    let place = acme_base(&world).join("taskloom-data");
     let outside = std::thread::scope(|scope| {
         let outside = scope.spawn(|| {
             (0..25)
@@ -2094,7 +2097,7 @@ fn taskloom_adds_a_task_inside_that_is_seen_outside_and_the_reverse_while_both_h
                     outside_of(
                         &bin,
                         &project,
-                        &home,
+                        (&home, &place),
                         &["tasks", "add", &format!("out-{i:02}")],
                     )
                 })
@@ -2198,11 +2201,6 @@ fn a_request_to_the_real_claude_code_whose_wish_adds_a_task_has_the_task_in_the_
         .d
         .extra_env
         .push(("CTXLOOM_NEXT_TEST_REAL_AGENT".to_owned(), "1".to_owned()));
-    // The real program in the box has no stand-in's directory mounted, and taskloom's program here finds the real one beside it.
-    world.d.extra_env.push((
-        "CTXLOOM_NEXT_TEST_BOX_READ_ONLY".to_owned(),
-        world.d.bin.display().to_string(),
-    ));
     world
         .cmd(r#"ctxloom run --one-shot "Use the Bash tool to run exactly this command: taskloom tasks add 'the parser needs a test from the agent' . Then say DONE and nothing else.""#)
         .expect("ran");

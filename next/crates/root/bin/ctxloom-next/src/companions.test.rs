@@ -42,6 +42,7 @@ fn asked_in(dir: &Path, names: &[&str], within: Duration) -> Asked {
         &registered(names),
         &format!("{}:/usr/bin:/bin", dir.join("bin").display()),
         &dir.display().to_string(),
+        &[],
     )
 }
 
@@ -267,4 +268,51 @@ fn the_names_that_are_kept_are_those_that_begin_with_bin_companion() {
     assert!(is_kept("bin-companion-acme"));
     assert!(!is_kept("house"));
     assert_eq!(bundle_name("ltk"), "bin-companion-ltk");
+}
+
+/// taskloom is asked with the variable that decides where its data lies, when the person set it, so that the agent works on the list that
+/// the person does; a login and every other variable of hers stay out, and another companion is given none of them.
+#[test]
+fn a_companion_is_asked_with_the_variables_named_for_it_and_nothing_else_of_the_persons() {
+    let dir = TestDir::new("companions-passed");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (program, seen) in [
+        ("taskloom", "taskloom.env"),
+        ("ctxloom-companion-acme", "acme.env"),
+    ] {
+        let file = bin.join(program);
+        std::fs::write(
+            &file,
+            format!(
+                "#!/bin/sh\nenv > '{}'\nprintf 'run:\\n  version: 1.0.0\\n'\n",
+                dir.path().join(seen).display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let person = [
+        ("TASKLOOM_HOME".to_owned(), "/the/persons/list".to_owned()),
+        ("ANTHROPIC_API_KEY".to_owned(), "a-login".to_owned()),
+    ];
+    let asked = ask(
+        &probe(Duration::from_secs(10), fs()),
+        &registered(&["acme", "taskloom"]),
+        &format!("{}:/usr/bin:/bin", bin.display()),
+        &dir.path().display().to_string(),
+        &person,
+    );
+    assert!(asked.said.is_empty(), "{asked:?}");
+    let taskloom = std::fs::read_to_string(dir.path().join("taskloom.env")).unwrap();
+    assert!(
+        taskloom.contains("TASKLOOM_HOME=/the/persons/list"),
+        "{taskloom}"
+    );
+    assert!(!taskloom.contains("ANTHROPIC") && !taskloom.contains("a-login"));
+    let acme = std::fs::read_to_string(dir.path().join("acme.env")).unwrap();
+    assert!(
+        !acme.contains("TASKLOOM_HOME") && !acme.contains("a-login"),
+        "{acme}"
+    );
 }

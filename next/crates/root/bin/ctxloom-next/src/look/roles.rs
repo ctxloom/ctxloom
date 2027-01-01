@@ -371,7 +371,7 @@ impl Roles<'_> {
             self.settings.companions_within,
             std::sync::Arc::clone(self.ctx.fs),
         );
-        let mut asked = companions::ask(&probe, &registered, &path, &at);
+        let mut asked = companions::ask(&probe, &registered, &path, &at, &[]);
         asked.said.extend(said);
         notes.extend(asked.notes());
         Some((asked, self.settings.leave_out_for(role).to_vec()))

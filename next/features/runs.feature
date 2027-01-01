@@ -1102,6 +1102,38 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | the first prompt                                                         |
         | the wake "now the docs", which had reached the program before the clear |
 
+  @RUN-TERMINAL-004
+  Rule: A message to an agent at a terminal reaches it while the agent waits at its prompt and while it works, at the moment its way of delivery says.
+
+    Not through hooks: a hook cannot wake a program that waits. The program's own way in is used,
+    and the sender is told if the program has none for the way asked.
+
+    # pending: a scenario tagged @probe needs a real program; the stand-in cannot show what her program does with each way of delivery, and the sender of the rows is a child, whose tool that opens one is not built (F2).
+    @pending
+    @probe @every-agent
+    Scenario Outline: The agent is at its prompt, or in a turn
+      # new: from the owner's answer. One row for each way and each state.
+      Given Alice's own worker "amber-quiet-heron" at her terminal, <in this state>
+      When "brisk-copper-moth" sends it "now the docs" by the way <the way>
+      Then its agent has <what it has> "now the docs"
+
+      Examples:
+        | in this state         | the way   | what it has                                              |
+        | waiting at its prompt | wake      | begun a turn with                                        |
+        | in a turn             | wake      | been given, after that turn,                             |
+        | in a turn             | steer     | been given, at its next step,                            |
+        | in a turn             | urgent    | been given, at once, ending that turn at its next point, |
+        | in a turn             | interrupt | been given, at once, with that turn cut,                 |
+
+    # pending: a steer is given as a wake (the launch lists only the wake, the session's `compose`), so it is not read inside the turn that runs; and the sender of the scenario is a child, whose tool that opens one is not built (F2).
+    @pending
+    Scenario: A steer comes while the word that the message before was given is still on its way
+      # new: the turn has begun, so the steer need not wait for that word.
+      Given Alice's own worker "amber-quiet-heron" has been given "check the tests", and the word of it is held on its way
+      And its agent is held in a turn on "check the tests"
+      When "brisk-copper-moth" sends it "now the docs" by the way steer
+      Then its agent has been given "now the docs" in that turn, before that word is let go
+
   @RUN-TERMINAL-006
   Rule: A wake for an agent that is in a turn at a terminal waits in ctxloom until that turn is over, and shows as waiting until then.
 
@@ -1969,7 +2001,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     reached the program or still waited in it, or the disk was full at that
     moment.
 
-    # pending: no moment of the run's report to hold: what is held "on its way" is the word of a turn's end and of a run's beginning, and the program has no named moment for either.
+    # pending: no moment of the run's report to hold: what is held "on its way" is the word of a turn's end and of a run's beginning, and the program has no named moment for either. One put before the body tells the record would hold the program's own hook too, for the word is told on the hook's thread and the program waits for the hook's answer: the turn would not end, and the clear could not be typed.
     @pending
     Scenario Outline: Alice types a clear just after an answer, and the word of the answer comes late
       # new: the new conversation is known before the old one has told what it answered. The program goes on through a clear that is typed.
@@ -2005,8 +2037,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     She stopped the work, not the message. What a turn had taken when it was
     cut is not given again: whoever stopped it had a reason (RUN-FEED-002).
 
-    # pending: a steer is given as a wake (the launch lists only the wake), so it is never read inside a turn and the row "the conversation holds it" cannot come about; and a message that the conversation holds with no turn begun on it needs a program that writes it before its turn is told, which the stand-in does not do.
-    @pending
     Scenario Outline: Alice stops the worker just after her message
       # new: from the owner's answer. The program has the message, and no turn has begun on it.
       Given Alice's own worker "amber-quiet-heron", whose agent has been given "now the docs"
@@ -2017,6 +2047,11 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | holds it or not  | how often |
         | does not hold it | 1 times   |
+
+      # pending: a steer is given as a wake (the launch lists only the wake), so it is never read inside a turn and the row "the conversation holds it" cannot come about; and a message that the conversation holds with no turn begun on it needs a program that writes it before its turn is told, which the stand-in does not do.
+      @pending
+      Examples:
+        | holds it or not  | how often |
         | holds it         | 0 times   |
 
   @WORKER-GOON-001
@@ -2025,8 +2060,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     A permission that was tightened should reach a worker that is open; a model
     is the one that the person chose.
 
-    # pending: no step yet: the words of a role edited after a worker was opened, and what its resumed agent was given, are not written.
-    @pending
     Scenario: The role changed meanwhile
       # new: from the owner's answer. Permissions, model and effort each in one row.
       Given a worker in the role "developer", opened with the model "sonnet" and the effort "low"
@@ -2035,7 +2068,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then its agent has the model "sonnet" and the effort "low"
       And its agent has the permission that was added
 
-    # pending: no step yet: the words of a role edited after a worker was opened, and what its resumed agent was given, are not written.
+    # pending: no step yet: the library edited after a worker was opened (a fragment's text, a server taken out), and what a resumed agent is told of it (the pieces of a changed block and the sentence of a server that is gone, by the hook of its first prompt) are not read from the agent's start and hooks.
     @pending
     Scenario: The guidance changed meanwhile
       # new: from the owner's answer. Guidance, skills and servers as they are now, and what changed is said.
@@ -2043,3 +2076,25 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When the worker is resumed
       Then its agent is given the fragment "naming" as it is now, and has no server "search"
       And it is told that "naming" changed and that "search" is gone
+
+  @SESSION-START-002
+  Rule: No agent is started with a server whose entry is not the one that was judged; the start is made anew, and if the entry differs each time it is refused, naming that server.
+
+    Between the judging and the start the entry can change, and it says what is run
+    on the machine. Three starts at most `[inferred]`. An entry can hold a secret, so
+    nothing of it is shown.
+
+    # pending: the agent that is started is a child's, whose tool that opens one is not built (F2); and no moment of the runner is there between the judging and the runner's own read of the entry, at which a test could change it.
+    @pending
+    Scenario Outline: A server's entry changes between the judging and the start
+      # new: a change that is over by the next start, and one that never ends.
+      Given the role of "brisk-copper-moth" brings the server "search", whose entry holds "made-up" as a secret
+      When "brisk-copper-moth" is started, and the entry of "search" is changed after the judging <how often>
+      Then <what follows>
+      And no agent was started with an entry that had not been judged
+      And "made-up" stands in nothing that Alice reads of it
+
+      Examples:
+        | how often           | what follows                                                                  |
+        | once                | its agent is started with the entry as it is now                              |
+        | at each of 3 starts | the start is refused, and the inbox says that the server "search" had changed |

@@ -8,6 +8,9 @@ use super::{facts, sentence, Sentence};
 use crate::reasons::{expect, wrong, Check, Failure};
 use crate::world::{Run, World};
 
+/// The permission that a role is edited to deny after a worker was opened.
+const ADDED: &str = "Bash(curl:*)";
+
 fn own_in_turn(w: &mut World, name: &str, task: &str) -> Check {
     let clause = facts::parse(&format!(
         "Alice's own worker \"{name}\" whose agent is held in a turn on \"{task}\""
@@ -461,6 +464,81 @@ pub fn add(t: &mut Vec<Sentence>) {
             format!("{:?} was received {all} times in all", a.get(1))
         })
     });
+    // A worker that goes on: what it is given is its role as it is now, and its model and effort as they were when it was opened.
+    sentence(
+        t,
+        r#"a worker in the role @Q, opened with the model @Q and the effort @Q"#,
+        |w, a| {
+            let role = a.get(1).to_string();
+            let spec = w.role(&role);
+            spec.model = a.get(2).to_owned();
+            spec.effort = Some(a.get(3).to_owned());
+            spec.permissions = Some(json!({"deny": ["Bash(rm:*)"]}));
+            w.d.write_files();
+            w.start_own("amber-quiet-heron", &role)?;
+            w.cur = "amber-quiet-heron".to_owned();
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"the role is then edited to give the model @Q, the effort @Q and one more permission to deny"#,
+        |w, a| {
+            let role = w
+                .workers
+                .get(&w.cur)
+                .map(|s| s.role.clone())
+                .unwrap_or_default();
+            let spec = w.role(&role);
+            spec.model = a.get(1).to_owned();
+            spec.effort = Some(a.get(2).to_owned());
+            spec.permissions = Some(json!({"deny": ["Bash(rm:*)", ADDED]}));
+            w.d.write_files();
+            Ok(())
+        },
+    );
+    sentence(t, r#"the worker is resumed"#, |w, _| {
+        let name = w.cur.clone();
+        w.cmd(&format!("ctxloom worker stop {name}"))?;
+        waits_until_stopped(w, &name)?;
+        super::when::resume(w, &name)
+    });
+    sentence(
+        t,
+        r#"its agent has the model @Q and the effort @Q"#,
+        |w, a| {
+            let name = w.cur.clone();
+            let run = last_run(w, &name)?;
+            let arg = |flag: &str, value: &str| {
+                run.args
+                    .windows(2)
+                    .any(|pair| pair[0] == flag && pair[1] == value)
+            };
+            expect(arg("--model", a.get(1)), || {
+                format!("the agent was started with {:?}", run.args)
+            })?;
+            expect(arg("--effort", a.get(2)), || {
+                format!("the agent was started with {:?}", run.args)
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"its agent has the permission that was added"#,
+        |w, _| {
+            let name = w.cur.clone();
+            let start = w
+                .agent(&name)
+                .events_of("start")
+                .last()
+                .cloned()
+                .ok_or_else(|| wrong("no agent was started"))?;
+            let denied = start["home_settings"]["permissions"]["deny"].to_string();
+            expect(denied.contains(ADDED), || {
+                format!("the permissions were: {denied}")
+            })
+        },
+    );
     // Guidance that changed, and a clear that is typed with no daemon.
     sentence(
         t,

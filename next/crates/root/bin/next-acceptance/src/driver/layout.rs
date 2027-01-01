@@ -21,6 +21,8 @@ pub struct RoleSpec {
     /// The program that is the agent. `None`: a path that is not there (the scenario "the program that a child runs cannot be found").
     pub program: Option<PathBuf>,
     pub model: String,
+    /// The effort that the role gives its program, when it gives one.
+    pub effort: Option<String>,
     /// Texts the role loads; each is a guidance fragment.
     pub guidance: Vec<String>,
     pub container: bool,
@@ -38,6 +40,7 @@ impl RoleSpec {
             name: name.into(),
             program: Some(program.to_owned()),
             model: format!("model-of-{name}"),
+            effort: None,
             guidance: Vec::new(),
             container: false,
             no_place: false,
@@ -77,6 +80,9 @@ impl RoleSpec {
             "    engines:\n      claude-code:\n        model: {}\n",
             self.model
         ));
+        if let Some(effort) = &self.effort {
+            entry.push_str(&format!("        effort: {effort}\n"));
+        }
         let permissions = self.settings();
         if !permissions.is_null() {
             entry.push_str(&format!("        permissions: {permissions}\n"));

@@ -1,6 +1,7 @@
 //! The person's calls on the workers of the new core: each is a command of the page's `worker`, from the person, and the answer is the
 //! aggregate's, whole. A call repeated under the same id is the same answer; a refusal has its code and what to do.
 
+use angzarr_embedded::Payload as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,6 +24,7 @@ impl Making for Fake {
             });
         }
         Ok(Admission {
+            ways: Vec::new(),
             program: "claude".into(),
             model: "haiku".into(),
             effort: String::new(),
@@ -373,6 +375,75 @@ async fn a_refusal_is_whole_with_its_code_and_what_to_do() {
         panic!("refused");
     };
     assert_eq!(closed.code, "is-closed", "{closed:?}");
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// WORKER-MAIL-005: a message of more than 512 KiB is refused at once, before anything is recorded, with its size, the limit, and the word
+/// to put the text into a file; one of exactly that size is taken, and how many wait for a worker has no limit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_of_more_than_the_limit_is_refused_at_once_and_none_waits_for_the_worker() {
+    let dir = TestDir::new("worker-door-too-large");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = keeper
+        .call(CallId::from("call-1"), open())
+        .await
+        .expect("opened")
+        .worker;
+    let Err(WorkerFailure::Refused(large)) = keeper
+        .call(
+            CallId::from("call-2"),
+            WorkerCall::Send {
+                worker: worker.clone(),
+                text: "x".repeat(600 * 1024),
+                way: String::new(),
+            },
+        )
+        .await
+    else {
+        panic!("refused");
+    };
+    assert_eq!(large.code, "message-too-large");
+    assert!(
+        large.advice.contains("600 KiB")
+            && large.advice.contains("512 KiB")
+            && large.advice.contains("file"),
+        "{}",
+        large.advice
+    );
+    let owed = |core: &NewCore| {
+        let cover = angzarr_embedded::v1::Cover {
+            aggregate: "worker".to_owned(),
+            root: Some(angzarr_embedded::v1::Uuid::from_bytes(
+                worker_rules::worker_root(&worker),
+            )),
+            edition: None,
+        };
+        let app = core.app();
+        async move {
+            app.events(&cover)
+                .await
+                .unwrap_or_default()
+                .iter()
+                .filter_map(angzarr_embedded::angzarr_router::page_event)
+                .filter_map(|any| worker_v2::domain::WorkerEvent::from_any(any).ok())
+                .filter(|e| matches!(e, worker_v2::domain::WorkerEvent::MessageAccepted(_)))
+                .count()
+        }
+    };
+    let before = owed(&core).await;
+    keeper
+        .call(
+            CallId::from("call-3"),
+            WorkerCall::Send {
+                worker: worker.clone(),
+                text: "x".repeat(512 * 1024),
+                way: String::new(),
+            },
+        )
+        .await
+        .expect("the most that one message may hold is taken");
+    assert_eq!(owed(&core).await, before + 1, "the large one recorded none");
     core.shutdown(Duration::ZERO).await;
 }
 
@@ -1083,8 +1154,7 @@ async fn record_settled_with(core: &NewCore, session: &str, run: &str, damaged: 
         .problem(String::new())
         .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
         .differs(Vec::new())
-        .unanswered(Vec::new())
-        .cut_on_purpose(false)
+        .left(false)
         .turn_completed(false)
         .turn_cut(false)
         .when(angzarr_embedded::Timestamp::UNIX_EPOCH)
@@ -1152,12 +1222,15 @@ async fn a_stop_gives_its_run_the_time_that_the_setting_says() {
         .call(CallId::from("first"), resume(&worker))
         .await
         .expect("started");
-    // The door reads the time from ctxloom's clock, which stands still in a test home: the time given is measured on it.
-    let asked_at = std::time::UNIX_EPOCH
-        + worker_ports::Clock::now(
-            &worker_test_support::SharedClock::open(dir.path()).expect("a clock"),
-        )
-        .since_epoch();
+    // The time of the stop is the clock that ctxloom reads, which stands still here: the moment it was asked at is that clock's, and not
+    // the machine's, which runs on while the test sets itself up (a slow machine then gave the run less than two seconds).
+    let asked_at = {
+        use worker_ports::Clock as _;
+        worker_test_support::SharedClock::open(dir.path())
+            .expect("the clock of the home")
+            .now()
+            .since_epoch()
+    };
     keeper
         .call(
             CallId::from("stop"),
@@ -1175,10 +1248,8 @@ async fn a_stop_gives_its_run_the_time_that_the_setting_says() {
             _ => None,
         })
         .expect("the stop is on record with its time");
-    let given = std::time::UNIX_EPOCH
-        + Duration::from_millis(u64::try_from(until.as_millisecond()).unwrap_or(0));
-    let given = given
-        .duration_since(asked_at)
+    let given = Duration::from_millis(u64::try_from(until.as_millisecond()).unwrap_or(0))
+        .checked_sub(asked_at)
         .expect("the time is after the ask");
     assert!(
         given > Duration::from_secs(2) && given <= Duration::from_secs(4),
@@ -1886,25 +1957,20 @@ async fn a_worker_whose_record_cannot_be_read_is_one_line_that_says_so_and_the_o
             .await
             .expect("started");
     }
-    // The list is a projection: both are waited for to be in it before one page is spoiled.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let lines = keeper
-                .call(CallId::from("before"), WorkerCall::List)
-                .await
-                .expect("the list")
-                .lines;
-            if [&spoiled, &whole]
+    // The list is a projection, and it reads a worker's session page only for a row that knows its session: the row is made by
+    // WorkerOpened and the session number comes with SessionWanted, a later event. Spoiled between the two, the line would say "stopped"
+    // (the interleaving that failed once under load). So both are waited for to have their session before a page is spoiled.
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        core.views().until_workers(|rows| {
+            [&spoiled, &whole]
                 .iter()
-                .all(|w| lines.iter().any(|l| &l.name == *w))
-            {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
+                .all(|w| rows.iter().any(|r| &r.name == *w && r.session > 0))
+        }),
+    )
     .await
-    .expect("both are in the list");
+    .expect("both have their session in the list")
+    .expect("the workers");
     spoil_page(
         &dir,
         "session",

@@ -1739,3 +1739,89 @@ fn a_shallow_project_has_its_agents_commits_brought_in() {
     );
     assert_eq!(w.run(&project, &["fsck", "--no-dangling"]), "");
 }
+
+impl Rig {
+    /// The whole of what the end does: the bring-in and the repository's going, under the lock.
+    fn settle_all(&self) -> Brought {
+        let site = self.site();
+        Bring {
+            fs: &self.w.fs,
+            git: &self.w.git,
+            runtime: &*self.fake,
+            image: "sha256:image",
+            owner: "o1",
+            site: &site,
+            repository: self.tree.repository(),
+            folder: self.tree.folder(),
+            branch: self.tree.branch(),
+            base: self.tree.base(),
+            limits: Limits::default(),
+        }
+        .bring_and_settle()
+    }
+}
+
+/// A directory whose rights were taken away does not keep the repository: the rights are given back, without following a link, and it
+/// goes; a link in it is taken away as a link.
+#[test]
+fn a_directory_whose_rights_were_taken_away_goes_with_the_repository_and_a_link_is_not_followed() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let rig = rig(&[]);
+    rig.commit("c1");
+    let secret = rig.tree.repository().path().join("refs/heads/secret");
+    std::fs::create_dir_all(&secret).unwrap();
+    std::fs::write(secret.join("x"), "y").unwrap();
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let victim = rig.w.root.path().join("victim");
+    std::fs::create_dir_all(&victim).unwrap();
+    std::fs::write(victim.join("keep"), "keep").unwrap();
+    std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o500)).unwrap();
+    std::os::unix::fs::symlink(&victim, rig.tree.repository().path().join("logs-link")).unwrap();
+    let brought = rig.settle_all();
+    let victim_mode = std::fs::metadata(&victim).unwrap().permissions().mode() & 0o777;
+    std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert!(!rig.tree.repository().dir().exists(), "{brought:?}");
+    assert_eq!(victim_mode, 0o500, "the link was not followed");
+    assert!(victim.join("keep").exists());
+}
+
+/// When the work is in and only the deleting failed, the command says that, names the directory, does not say that the work is not in,
+/// and keeps the record so that the next start tries the deleting again.
+#[test]
+fn work_that_is_in_and_a_deleting_that_failed_is_said_as_that_and_tried_again_at_the_next_start() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let rig = rig(&[]);
+    rig.commit("c1");
+    rig.tree
+        .repository()
+        .write_record(&rig.w.fs, &rig.tree.record("o1", "sha256:image"))
+        .unwrap();
+    let boxes = rig.tree.repository().dir().parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&boxes, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let brought = rig.settle_all();
+    std::fs::set_permissions(&boxes, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(brought.stays, None, "the work is in: {brought:?}");
+    let text = said(&brought);
+    assert!(
+        text.contains("is in the project")
+            && text.contains(&rig.tree.repository().dir().display().to_string()),
+        "{text}"
+    );
+    assert!(rig.tree.repository().dir().join("record.json").exists());
+    assert_eq!(
+        rig.branch_tip("ctxloom/swift-otter"),
+        rig.inside_branch_tip_is_in_project()
+    );
+    // The next start tries the deleting again, and it goes.
+    let again = rig.settle_all();
+    assert_eq!(again.stays, None, "{again:?}");
+    assert!(!rig.tree.repository().dir().exists());
+}
+
+impl Rig {
+    /// The tip of the request's branch as the project has it now (for a test that the work stays where it came in).
+    fn inside_branch_tip_is_in_project(&self) -> String {
+        self.branch_tip("ctxloom/swift-otter")
+    }
+}

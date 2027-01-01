@@ -163,7 +163,16 @@ impl Bring<'_> {
     /// lost by that.
     pub(crate) fn bring_and_settle(&self) -> Brought {
         if !self.repository.exists(self.fs) {
-            return Brought::default();
+            // What an earlier start could not take away is tried again: the record is there, and nothing is left to bring in.
+            let mut brought = Brought::default();
+            if self
+                .fs
+                .symlink_metadata(&self.repository.dir().join("record.json"))
+                .is_ok()
+            {
+                self.take_away(&mut brought);
+            }
+            return brought;
         }
         let lock = match self.lock() {
             Ok(lock) => lock,
@@ -176,10 +185,38 @@ impl Bring<'_> {
         };
         let mut brought = self.run();
         if brought.stays.is_none() {
-            brought.stays = self.settle().map(|why| visible(&why, 2000));
+            self.take_away(&mut brought);
         }
         drop(lock);
         brought
+    }
+
+    /// The repository goes. What is in the project is in it whatever comes of that: a deleting that failed is said as that, with the
+    /// directory named, and the record stays so that the next start tries it again.
+    fn take_away(&self, brought: &mut Brought) {
+        if let Some(why) = self.settle() {
+            brought.lines.push(visible(
+                &format!(
+                    "all that it committed is in the project; only its repository could not be taken away, and stays in {}: {why}; the next start tries again",
+                    self.repository.dir().display()
+                ),
+                2000,
+            ));
+        }
+    }
+
+    /// Gives back the rights that the agent took away from what lies in `dir`, a directory at a time and without following a link: a
+    /// link is a link, whatever it leads to.
+    fn give_back_rights(&self, dir: &Path) {
+        let _ = self.fs.set_permissions(dir, Mode::DIR);
+        let Ok(entries) = self.fs.read_dir(dir) else {
+            return;
+        };
+        for entry in entries {
+            if entry.kind == file_system::Kind::Dir {
+                self.give_back_rights(&dir.join(&entry.name));
+            }
+        }
     }
 
     /// The lock of this repository, taken without waiting.
@@ -196,24 +233,34 @@ impl Bring<'_> {
         }
     }
 
-    /// The ref of ours goes, and the repository with it: what was brought in is on the branch.
+    /// The refs of ours go, and the repository with them: what was brought in is on the branch. The word is why the repository could not be
+    /// taken away, if it could not; its record is then made again, for the next start.
     fn settle(&self) -> Option<String> {
-        let _ = self.git_text(
-            &self.site.orchestrator_dir,
-            &["update-ref", "-d", &BoxRepository::in_ref(self.site)],
-        );
-        let _ = self.git_text(
-            &self.site.orchestrator_dir,
-            &["update-ref", "-d", &BoxRepository::at_ref(self.site)],
-        );
-        // The record goes first: what is left of a repository that could not be taken away whole is no repository to bring in again.
-        let _ = self
-            .fs
-            .remove_file(&self.repository.dir().join("record.json"));
-        self.fs
-            .remove_dir_all(self.repository.dir())
-            .err()
-            .map(|e| format!("its repository could not be taken away: {e}"))
+        for name in [
+            BoxRepository::in_ref(self.site),
+            BoxRepository::at_ref(self.site),
+        ] {
+            let _ = self.git_text(&self.site.orchestrator_dir, &["update-ref", "-d", &name]);
+        }
+        self.give_back_rights(self.repository.dir());
+        let gone = self.fs.remove_dir_all(self.repository.dir());
+        let Err(e) = gone else {
+            return None;
+        };
+        // Whatever is left is not a repository to bring in: the record is there for the deleting alone.
+        let record = super::repository::Record {
+            owner: self.owner.to_owned(),
+            image: self.image.to_owned(),
+            project: self.site.orchestrator_dir.clone(),
+            worker: self.site.worker.clone(),
+            branch: self.branch.to_owned(),
+            base: self.base.to_owned(),
+            folder: self.folder.to_path_buf(),
+            common: self.repository.common().to_path_buf(),
+            trees_dir: self.site.trees_dir.clone(),
+        };
+        let _ = self.repository.write_record(self.fs, &record);
+        Some(e.to_string())
     }
 
     /// Brings in what the box committed. What the person is told is in the lines, and a reason that the repository has to stay in

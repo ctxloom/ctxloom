@@ -97,6 +97,11 @@ impl BoxRepository {
         }
     }
 
+    /// The project's version control directory.
+    pub(crate) fn common(&self) -> &Path {
+        &self.common
+    }
+
     /// The directory of the request's boxes: the repository, the file that names it and the record of what it is.
     #[allow(
         dead_code,

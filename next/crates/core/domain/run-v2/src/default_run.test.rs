@@ -1796,6 +1796,7 @@ fn the_end_after_a_typed_clear_names_the_run_that_goes_on() {
         code: 0,
         signal: 0,
         goes_on_as: "x.2.1".into(),
+        reason: String::new(),
     };
     assert!(
         matches!(&run(idle()).run_over(&fact)[..], [RunEvent::RunEnded(e)] if e.goes_on_as == "x.2.1")

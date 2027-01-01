@@ -2718,8 +2718,26 @@ fn a_turn_that_names_a_message_before_it_came_makes_the_message_known_when_it_co
     // After a clear, a turn of the new conversation names the message by its uuid before the run has it (measured 3/3).
     let start = vec![begun(session_launch()), prepared(), started()];
     let e = play(start, &[F::StartedNamed(&[], "m9")]);
-    let after = last_of(e, &[F::Post("m9", Urgency::Wake)]);
-    assert_eq!(after, vec![], "taken already: not posted, not written");
+    let after = last_of(e.clone(), &[F::Post("m9", Urgency::Wake)]);
+    assert!(
+        matches!(&after[..], [RunEvent::MessagePosted(p)] if p.item.id == "m9"),
+        "noted, so that the turn's end settles it under its own id: {after:?}"
+    );
+    // Taken already: it is not written, and not waiting; the turn's end, which names the uuid, settles m9.
+    let e = play(e, &[F::Post("m9", Urgency::Wake)]);
+    assert_eq!(run(e.clone()).where_is("m9"), Some(Where::Taken));
+    assert_eq!(
+        last_of(e.clone(), &[F::Post("m9", Urgency::Wake)]),
+        vec![],
+        "a repeat changes nothing"
+    );
+    let end = last_of(e.clone(), &[F::EndedNamed("m9")]);
+    assert!(
+        matches!(&end[0], RunEvent::TurnEnded(t) if t.settles == ["m9"]),
+        "{end:?}"
+    );
+    let e = play(e, &[F::EndedNamed("m9")]);
+    assert!(run(e).unanswered().is_empty());
 }
 
 #[test]

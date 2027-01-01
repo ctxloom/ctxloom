@@ -343,8 +343,28 @@ impl DefaultRun {
         }
     }
 
-    /// Posted: it waits.
+    /// Whether a turn that runs has taken the message by the uuid that the program names it by, and the run has not had it by its id.
+    fn named_by_uuid_only(&self, id: &str) -> bool {
+        let uuid = worker_rules::program_id(&self.worker, id);
+        !self.seen.contains(id) && self.running.iter().any(|r| r.took.contains(&uuid))
+    }
+
+    /// Posted: it waits; one that a turn that runs has taken already, by its uuid, is taken under its real id and waits for nothing.
     fn fold_posted(&mut self, e: &MessagePosted) {
+        if self.named_by_uuid_only(&e.item.id) {
+            let uuid = worker_rules::program_id(&self.worker, &e.item.id);
+            self.seen.insert(e.item.id.clone());
+            self.begin
+                .insert(e.item.id.clone(), beginning(&e.item.text));
+            for turn in &mut self.running {
+                for taken in &mut turn.took {
+                    if *taken == uuid {
+                        taken.clone_from(&e.item.id);
+                    }
+                }
+            }
+            return;
+        }
         self.accept(&e.item);
     }
 
@@ -832,7 +852,15 @@ impl DefaultRun {
         for item in &cmd.items {
             // Guidance is no message, and is not posted: the door asks for it. A message whose id the run knows, also because a turn has
             // named it, records nothing.
-            if item.guidance || tx.state.knows(&item.id) {
+            if item.guidance {
+                continue;
+            }
+            if tx.state.knows(&item.id) {
+                // A turn that runs has named it by its uuid, before it came: it is noted under its real id, so that the turn's end settles
+                // it. Else (a repeat) nothing is recorded.
+                if tx.state.named_by_uuid_only(&item.id) {
+                    tx.push(MessagePosted { item: item.clone() });
+                }
                 continue;
             }
             // Would it go at once? Ask a copy in which it waits.

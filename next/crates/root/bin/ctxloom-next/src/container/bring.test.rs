@@ -1765,6 +1765,81 @@ fn a_tree_that_holds_a_billion_paths_is_refused_before_the_branch_moves() {
     assert_eq!(rig.project_state(), before);
 }
 
+/// A project whose base commit already holds forty thousand paths: two levels of a tree, each of two hundred entries, the lower one shared.
+fn big_project(w: &World) -> PathBuf {
+    let project = w.project(&[]);
+    let id_bytes = |id: &str| -> Vec<u8> {
+        (0..id.len() / 2)
+            .map(|i| u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    };
+    let hash = |args: &[&str], stdin: &[u8]| -> String {
+        let ran = w
+            .git
+            .run(&Invocation {
+                stdin: Some(stdin),
+                ..Invocation::new(Some(&project), args)
+            })
+            .unwrap();
+        String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+    };
+    let blob = hash(&["hash-object", "-w", "--stdin"], b"x");
+    let entries = |mode: &str, prefix: &str, id: &str| -> Vec<u8> {
+        let mut tree = Vec::new();
+        for n in 0..200 {
+            tree.extend(format!("{mode} {prefix}{n:04}\0").into_bytes());
+            tree.extend(id_bytes(id));
+        }
+        tree
+    };
+    let lower = hash(
+        &["hash-object", "-w", "-t", "tree", "--literally", "--stdin"],
+        &entries("100644", "e", &blob),
+    );
+    let top = hash(
+        &["hash-object", "-w", "-t", "tree", "--literally", "--stdin"],
+        &entries("40000", "d", &lower),
+    );
+    let parent = w.run(&project, &["rev-parse", "main"]);
+    let commit = w.run(
+        &project,
+        &["commit-tree", &top, "-p", &parent, "-m", "big base"],
+    );
+    w.run(&project, &["update-ref", "refs/heads/main", &commit]);
+    w.run(&project, &["read-tree", "HEAD"]);
+    project
+}
+
+/// What the limit on the paths of a tree is measured against: the base of the request has forty thousand paths of its own, and a commit
+/// that adds one file is no bomb, though its tree lists more than the small margin that the test gives.
+#[test]
+fn a_project_whose_base_is_big_has_the_agents_commit_counted_above_the_base() {
+    let w = world();
+    let project = big_project(&w);
+    let tree = w.make(&project);
+    let fake = Arc::new(FakeRuntime::new(Runtime::Podman));
+    let says: Overrides = Arc::default();
+    host_second_box(&fake, w.root.path().join("scratch"), says);
+    let rig = Rig {
+        w,
+        project,
+        tree,
+        fake,
+        says: Arc::default(),
+        real: None,
+    };
+    rig.commit("one-more");
+    let brought = rig.bring_with(Limits {
+        tree_margin: 4096,
+        ..Limits::default()
+    });
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        rig.project_git(&["rev-list", "--count", "main..ctxloom/swift-otter"]),
+        "1"
+    );
+}
+
 /// A tree of an ordinary size is counted and passes.
 #[test]
 fn an_ordinary_tree_passes_the_count() {

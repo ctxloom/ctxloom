@@ -29,9 +29,9 @@ pub(crate) struct Limits {
     pub second_box: Duration,
     pub git: Duration,
     /// The count of the paths of a tree that is to be spread over the tree outside: how long it has, and how many bytes of paths it may
-    /// list at most.
+    /// list beyond what the request's base tree (the project's own) lists.
     pub tree_within: Duration,
-    pub tree_bytes: usize,
+    pub tree_margin: usize,
     /// The address space that each git of the bring-in that reads what the box wrote may take. Measured with git 2.47: a blob of 500 MB
     /// comes in with a project of 200 MB of packs in under 600 MB, a change of such a blob in about one gigabyte; a delta that expands
     /// into gigabytes from a few kilobytes, which no setting of git's bounds, is ended by the hold.
@@ -45,7 +45,7 @@ impl Default for Limits {
             second_box: Duration::from_secs(60),
             git: Duration::from_secs(120),
             tree_within: Duration::from_secs(20),
-            tree_bytes: 32 << 20,
+            tree_margin: 32 << 20,
             memory: 2 << 30,
         }
     }
@@ -124,6 +124,8 @@ const HEAD_MAX: usize = 1 << 20;
 const NAMES_MAX: usize = 50;
 /// How many other branches are brought in, at most.
 const OTHERS_MAX: usize = 100;
+/// How many bytes of names of the request's base tree are read to measure it, at most.
+const BASE_TREE_MAX: usize = 256 << 20;
 /// How long one name of the box's own may be in a line.
 const NAME_MAX: usize = 200;
 
@@ -516,24 +518,37 @@ impl Bring<'_> {
     }
 
     /// The paths of the tree of `reference` in the quarantine, counted by a read that is bounded in bytes and in time: a few objects can
-    /// name a billion paths (one tree below a thousand entries, three deep), and `read-tree` would write them all. Above the limit the
-    /// bring-in is refused.
+    /// name a billion paths (one tree below a thousand entries, three deep), and `read-tree` would write them all. The bound is what the
+    /// request's base tree lists (it is the project's own, and the box started from it) and the margin on top of it. Above it the bring-in
+    /// is refused.
     fn count_paths(&self, quarantine: &Path, reference: &str) -> Result<(), String> {
         let too_many = || {
             format!(
-                "its tree holds more paths than are taken ({} MiB of names, or what is read in {} s); its repository stays",
-                self.limits.tree_bytes >> 20,
+                "its tree holds more paths than are taken (more than the project's own tree at its start and {} MiB of names, or what is read in {} s); its repository stays",
+                self.limits.tree_margin >> 20,
                 self.limits.tree_within.as_secs()
             )
         };
-        match self
-            .git()
-            .output_capped(self.limits.tree_bytes)
-            .limited(self.limits.tree_within)
-            .run(&Invocation::new(
-                Some(quarantine),
-                &bounded(&["ls-tree", "-r", "-t", "-z", "--name-only", reference]),
-            )) {
+        let list = |dir: &Path, reference: &str, cap: usize| {
+            self.git()
+                .output_capped(cap)
+                .limited(self.limits.tree_within)
+                .run(&Invocation::new(
+                    Some(dir),
+                    &bounded(&["ls-tree", "-r", "-t", "-z", "--name-only", reference]),
+                ))
+        };
+        // The base is measured with a cap of its own: a project with more names than that is measured as that.
+        let base = match list(&self.site.orchestrator_dir, self.base, BASE_TREE_MAX) {
+            Ok(ran) => ran.stdout.len(),
+            Err(Failure::TimedOut(_)) => return Err(too_many()),
+            Err(e) => return Err(failure(&e, self.limits.tree_within)),
+        };
+        match list(
+            quarantine,
+            reference,
+            base.saturating_add(self.limits.tree_margin),
+        ) {
             Ok(ran) if ran.truncated => Err(too_many()),
             Ok(_) => Ok(()),
             Err(Failure::TimedOut(_)) => Err(too_many()),

@@ -2960,3 +2960,28 @@ fn esc_at_her_terminal_ends_the_turn_and_the_wake_that_waits_is_given_and_nothin
     assert_eq!(handed(&world, "check the tests"), 1);
     assert_eq!(handed(&world, "now the docs"), 1);
 }
+
+/// An urgent message ends the turn at its next point and is the next turn, and an interrupt is given as the urgent one at a terminal, which
+/// cannot cut a running tool: each is one write, and neither waits for the turn's end like a wake.
+#[test]
+fn an_urgent_message_and_an_interrupt_at_her_terminal_end_the_turn_and_begin_the_next() {
+    for way in ["urgent", "interrupt"] {
+        let mut world = world();
+        let (_terminal, _agent) = running(&mut world);
+        world
+            .cmd(&format!(
+                "ctxloom worker send {WORKER} wake \"check the tests\""
+            ))
+            .expect("sent");
+        world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+        world
+            .cmd(&format!(
+                "ctxloom worker send {WORKER} {way} \"now the docs\""
+            ))
+            .expect("sent");
+        world
+            .wait_event(PLACE, "turn-begun", 2)
+            .unwrap_or_else(|e| panic!("{way}: {e:?}: waited for the turn's end like a wake"));
+        assert_eq!(handed(&world, "now the docs"), 1, "{way}");
+    }
+}

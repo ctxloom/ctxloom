@@ -37,8 +37,8 @@ pub use session::{OpenSession, SessionKeeper, SessionOpened, SessionRefusal, Ses
 pub use tag::{ids_in, message_tag};
 pub use time::{Clock, Moment, Moments, NoMoments};
 pub use worker_door::{
-    RunPlace, RunSummary, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerLine,
-    WorkerRefusal, WorkerShown,
+    RunPlace, RunSummary, WaitingMessage, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper,
+    WorkerLine, WorkerRefusal, WorkerShown,
 };
 pub use worker_rules::{run_root, At, MessageId, Way};
 

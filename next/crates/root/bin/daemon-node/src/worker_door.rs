@@ -665,11 +665,23 @@ impl Keeper {
                 "working".clone_into(&mut run.how);
             }
         }
+        let waiting =
+            worker_v2::default_worker::DefaultWorker::folded(self.worker_events(worker).await?)
+                .waiting()
+                .into_iter()
+                .map(|m| worker_ports::WaitingMessage {
+                    from: m.from.clone(),
+                    at: m.accepted.as_second(),
+                    line: m.text.lines().next().unwrap_or_default().to_owned(),
+                    way: format!("{:?}", m.urgency).to_lowercase(),
+                })
+                .collect();
         Ok(worker_ports::WorkerShown {
             line,
             runs,
             folder,
             children: Vec::new(),
+            waiting,
         })
     }
 

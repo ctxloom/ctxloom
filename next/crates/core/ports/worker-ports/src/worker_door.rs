@@ -105,6 +105,20 @@ pub struct WorkerShown {
     pub runs: Vec<RunSummary>,
     pub folder: String,
     pub children: Vec<String>,
+    /// What is owed to the worker and not done with: accepted, and neither answered nor taken off.
+    pub waiting: Vec<WaitingMessage>,
+}
+
+/// A message that waits for a worker.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WaitingMessage {
+    pub from: String,
+    /// When it was accepted (seconds since the epoch).
+    pub at: i64,
+    /// The first line of its text.
+    pub line: String,
+    /// `wake`, `steer`, `urgent` or `interrupt`.
+    pub way: String,
 }
 
 /// The run that the person's own command serves: its session and name, the record of its door (which holds the key; the key is in no

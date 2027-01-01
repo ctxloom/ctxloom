@@ -561,6 +561,16 @@ async fn show_new(ctx: &Context<'_>, worker: &str) -> Result<wire::Shown, CliErr
         folder: shown.folder,
         runs,
         children: shown.children,
+        waiting: shown
+            .waiting
+            .iter()
+            .map(|m| wire::WaitingLine {
+                from: m.from.clone(),
+                at: Some(stamp(m.at)),
+                line: m.line.clone(),
+                way: m.way.clone(),
+            })
+            .collect(),
         ..Default::default()
     })
 }

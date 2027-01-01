@@ -1066,6 +1066,11 @@ impl DefaultWorker {
         tx.done()
     }
 
+    /// What is owed and not done with, in the order that it was accepted: what the person is shown as waiting.
+    pub fn waiting(&self) -> Vec<Message> {
+        self.owed.iter().map(|o| o.message.clone()).collect()
+    }
+
     /// All that is owed, passed to `run`: the most urgent first, then the oldest, each with whether it was passed to a run before.
     fn passed_on(&self, run: &str) -> MessagesPassedOn {
         let mut owed: Vec<&Owed> = self.owed.iter().collect();

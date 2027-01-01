@@ -1105,8 +1105,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     What is still in ctxloom's hands is not lost with the program. If ctxloom
     misses the end of a turn, the wake waits longer; that is accepted.
 
-    # pending: `ctxloom worker show` lists no message that waits for the worker (the list's `waits` is read by nobody): the product does not show it yet.
-    @pending
     Scenario Outline: The turn ends, or the program does
       # new: from the owner's answer. Both ways in which the wait ends.
       Given the agent of Alice's own worker "amber-quiet-heron" is held in a turn on "check the tests"

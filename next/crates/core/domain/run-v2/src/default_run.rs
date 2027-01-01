@@ -725,6 +725,7 @@ impl DefaultRun {
             differs,
             goes_on_as: goes_on_as.to_owned(),
             left: self.owes(),
+            reason: String::new(),
             turn_completed: self.turn_completed,
             // The turn that a stop or an interrupt cut is no cut turn for the session: whoever asked had a reason. One that is still
             // running is recorded as cut first, so it is counted here.
@@ -1333,6 +1334,8 @@ impl DefaultRun {
             &fact.goes_on_as,
             Vec::new(),
         );
+        let mut ended = ended;
+        ended.reason.clone_from(&fact.reason);
         tx.push(ended);
         tx.done()
     }

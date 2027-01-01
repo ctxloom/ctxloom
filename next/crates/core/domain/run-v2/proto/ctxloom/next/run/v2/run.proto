@@ -297,6 +297,8 @@ message RecordRunEnded {
   string goes_on_as = 4;
   // The run that ends: a run that never began has no name of its own.
   string run = 5;
+  // What the program said of why it could not start or has gone, in its own words: the run's end is told to whoever waits by this.
+  string reason = 6;
 }
 
 // ---- events
@@ -475,6 +477,8 @@ message RunEnded {
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 12;
   bool left = 13;
+  // What the program said of why it could not start or has gone: for whoever waits for the end, who sees no standard error.
+  string reason = 14;
 }
 
 // ---- refusals

@@ -246,13 +246,25 @@ impl Facts {
 
     /// The run has ended: one fact, and the run records the turn that was cut first if one ran.
     async fn ended(&self, how: Ending, code: i32, signal: i32) -> Result<(), RecordError> {
-        self.ended_going_on(how, code, signal, "").await
+        self.ended_going_on(how, code, signal, "", "").await
+    }
+
+    /// As [`Facts::ended`], with what the program said of why: the words stay in the fact, for whoever waits for the end.
+    async fn ended_because(
+        &self,
+        how: Ending,
+        code: i32,
+        signal: i32,
+        reason: &str,
+    ) -> Result<(), RecordError> {
+        self.ended_going_on(how, code, signal, "", reason).await
     }
 
     /// The person typed a clear: this run ends as cleared, and `goes_on_as` is the run that goes on in the same process. The agent is not
     /// ended.
     pub async fn cleared(&self, goes_on_as: &str) -> Result<(), RecordError> {
-        self.ended_going_on(Ending::Cleared, 0, 0, goes_on_as).await
+        self.ended_going_on(Ending::Cleared, 0, 0, goes_on_as, "")
+            .await
     }
 
     async fn ended_going_on(
@@ -261,6 +273,7 @@ impl Facts {
         code: i32,
         signal: i32,
         goes_on_as: &str,
+        reason: &str,
     ) -> Result<(), RecordError> {
         let id = format!("{}/ended", self.own.run);
         self.until_taken(|| async {
@@ -270,6 +283,7 @@ impl Facts {
                 .code(code)
                 .signal(signal)
                 .goes_on_as(goes_on_as)
+                .reason(reason)
                 .run(self.own.run.clone())
                 .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
@@ -408,9 +422,8 @@ impl RunRecord for Facts {
                     .await
                 }
                 Seen::CouldNotStart { why } => {
-                    eprintln!("ctxloom: the agent could not be started: {why}");
                     // A start that a stop or an end overtook did not fail: the run says it was ended.
-                    self.ended(Ending::CouldNotStart, 0, 0).await
+                    self.ended_because(Ending::CouldNotStart, 0, 0, &why).await
                 }
                 Seen::TurnStarted {
                     names,
@@ -453,12 +466,19 @@ impl RunRecord for Facts {
                     signal,
                     detail,
                 } => {
-                    if !detail.is_empty() && (code != Some(0) || signal.is_some()) {
-                        eprintln!("ctxloom: the agent has gone: {detail}");
-                    }
                     let how = self.how_it_exited(code, signal);
-                    self.ended(how, code.unwrap_or_default(), signal.unwrap_or_default())
-                        .await
+                    let said = if code == Some(0) && signal.is_none() {
+                        ""
+                    } else {
+                        detail.as_str()
+                    };
+                    self.ended_because(
+                        how,
+                        code.unwrap_or_default(),
+                        signal.unwrap_or_default(),
+                        said,
+                    )
+                    .await
                 }
             }
         })

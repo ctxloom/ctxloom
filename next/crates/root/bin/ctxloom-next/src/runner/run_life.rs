@@ -269,6 +269,17 @@ impl Done {
         })
     }
 
+    /// What the program said of why it could not start or has gone, as the run's end holds it.
+    pub fn reason(&self) -> String {
+        self.events
+            .iter()
+            .find_map(|e| match e {
+                RunEvent::RunEnded(ended) => Some(ended.reason.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     /// How the run ended.
     pub fn ending(&self) -> Option<Ending> {
         self.events.iter().find_map(|e| match e {

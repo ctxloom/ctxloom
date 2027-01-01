@@ -33,8 +33,14 @@ pub fn end_of(worker: &str, done: &Done) -> OwnEnd {
         };
     }
     let (code, signal) = exit_of(done);
-    // What the program said of why it went was said on the error output when it arose: the words here are the end's.
-    let with = |text: &str| text.to_owned();
+    let reasons = done.reason();
+    let with = |text: &str| {
+        if reasons.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{text} ({reasons})")
+        }
+    };
     if let Some(signal) = done.signalled {
         return OwnEnd {
             code: clamp(128 + signal),

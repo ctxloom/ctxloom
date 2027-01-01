@@ -113,6 +113,7 @@ fn over_ev() -> RunEvent {
         turn_completed: false,
         turn_cut: false,
         left: false,
+        reason: String::new(),
     }
     .into()
 }
@@ -288,6 +289,7 @@ fn run_ended_fact(how: Ending) -> RecordRunEnded {
         code: 0,
         signal: 0,
         goes_on_as: String::new(),
+        reason: String::new(),
     }
 }
 
@@ -3012,4 +3014,14 @@ fn an_agent_that_started_empty_says_so_for_the_policy() {
     assert!(matches!(&events[0], RunEvent::AgentStarted(a) if a.empty));
     let events = run(vec![begun(launch()), prepared()]).agent_started(&agent_fact());
     assert!(matches!(&events[0], RunEvent::AgentStarted(a) if !a.empty));
+}
+
+#[test]
+fn what_the_program_said_of_why_it_went_is_in_the_end_of_the_run() {
+    let fact = RecordRunEnded {
+        reason: "no such program".into(),
+        ..run_ended_fact(Ending::CouldNotStart)
+    };
+    let ended = run(idle()).run_over(&fact);
+    assert!(matches!(&ended[..], [.., RunEvent::RunEnded(e)] if e.reason == "no such program"));
 }

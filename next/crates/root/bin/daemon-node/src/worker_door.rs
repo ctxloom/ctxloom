@@ -1943,6 +1943,7 @@ mod tests {
                 conversation: String::new(),
                 resumes_cut_turn: false,
                 until: Default::default(),
+                for_message: false,
             })
         };
         let first = wanted(false, "w.1.1");
@@ -2132,6 +2133,7 @@ mod tests {
             conversation: String::new(),
             resumes_cut_turn: false,
             until: Default::default(),
+            for_message: false,
         });
         let ended = |run: &str, damaged: bool| {
             SessionEvent::RunEnded(RunEnded {
@@ -2144,8 +2146,6 @@ mod tests {
                 turn_cut: false,
                 plans: false,
                 next_try: Timestamp::UNIX_EPOCH,
-                settled: Vec::new(),
-                owed_again: Vec::new(),
                 store_damaged: damaged,
                 unreadable: String::new(),
                 turn_completed: false,

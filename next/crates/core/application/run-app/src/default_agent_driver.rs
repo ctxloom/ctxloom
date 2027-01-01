@@ -62,8 +62,8 @@ impl AgentDriver for DefaultAgentDriver {
         let Some(driving) = self.active() else {
             return Ok(nothing());
         };
-        // The entries are read, and compared with those that were judged, apart from this event: the library is a file, and the run is
-        // told what was found.
+        // What the start says is missing is said, and what hears the agent's hooks is made; the library is read by the start itself, once,
+        // and compared there with what was judged.
         let (reading, facts, launch) = (
             Arc::clone(&driving.reading),
             Arc::clone(&driving.facts),
@@ -71,13 +71,9 @@ impl AgentDriver for DefaultAgentDriver {
         );
         drop(driving.runtime.spawn(async move {
             let servers = launch.servers.clone();
-            let differs = tokio::task::spawn_blocking(move || reading.differs(&launch))
-                .await
-                // A comparison that fails (a panic) refuses the start: a guard never fails open.
-                .unwrap_or_else(
-                    |_| vec!["the comparison of the start's servers failed".to_owned()],
-                );
-            facts.prepared(servers, differs).await
+            // A panic of the reading ends no run: the start reads again.
+            let _ = tokio::task::spawn_blocking(move || reading.begun(&launch)).await;
+            facts.prepared(servers, Vec::new()).await
         }));
         Ok(nothing())
     }
@@ -96,7 +92,29 @@ impl AgentDriver for DefaultAgentDriver {
         let Some(driving) = self.active() else {
             return Ok(nothing());
         };
-        let (body, order) = (Arc::clone(&driving.body), driving.order(&event.launch));
+        // Read once and compared in this step, with the content ids that the event carries: a library that changed since it was judged
+        // starts nothing, and the run is told.
+        // A reading that fails (a panic) refuses the start: a guard never fails open.
+        let reading = Arc::clone(&driving.reading);
+        let launch = event.launch.clone();
+        let readout =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || reading.read(&launch)))
+                .unwrap_or_else(|_| crate::Readout {
+                    differs: vec!["the comparison of the start's servers failed".to_owned()],
+                    read: None,
+                });
+        if !readout.differs.is_empty() {
+            let (facts, names) = (Arc::clone(&driving.facts), readout.differs);
+            drop(
+                driving
+                    .runtime
+                    .spawn(async move { facts.server_differs(&names).await }),
+            );
+            return Ok(nothing());
+        }
+        let mut order = driving.order(&event.launch);
+        order.read = readout.read;
+        let body = Arc::clone(&driving.body);
         let _ = driving
             .runtime
             .spawn_blocking(move || body.start(order))

@@ -133,6 +133,7 @@ async fn world_at(name: &str, at: WorkerAt) -> World {
         trusted: true,
         started_empty: false,
         waits_out_limit: true,
+        read: None,
     };
     let made = WorkerHomes::new(places, fs())
         .make(&Claude::calling(PROGRAM), &order, dir.path())

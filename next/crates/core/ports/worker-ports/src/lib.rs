@@ -18,7 +18,7 @@ mod time;
 mod worker_door;
 
 pub use body::{
-    AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, StartError, StartOrder,
+    AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Read, Role, StartError, StartOrder,
     WorkerAt, Written, PROTOCOL,
 };
 pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, RunDoor, Tool, ToolAnswer, WorkerInfo};

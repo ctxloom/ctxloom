@@ -38,6 +38,25 @@ pub struct Role {
     pub place: Place,
 }
 
+/// What the reactor read for the start, handed to the body in the order and used in that one step: the host's surroundings know its type, and
+/// nothing of it is kept between the events. Not a secret in a Debug.
+#[derive(Clone)]
+pub struct Read(pub std::sync::Arc<dyn std::any::Any + Send + Sync>);
+
+impl fmt::Debug for Read {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Read(..)")
+    }
+}
+
+impl PartialEq for Read {
+    fn eq(&self, other: &Read) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Read {}
+
 /// Everything the body needs to bring one agent up.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartOrder {
@@ -65,6 +84,9 @@ pub struct StartOrder {
     pub started_empty: bool,
     /// A child's program waits out a usage limit by itself: not a one-off request's, whose turn ends at the limit.
     pub waits_out_limit: bool,
+    /// What the reactor read of the library for this start and compared with what was judged, for the surroundings to make the agent's home
+    /// from exactly that; none where the order has no library.
+    pub read: Option<Read>,
 }
 
 /// One message to write to the agent, in the given way. The run decided it and recorded it.

@@ -39,9 +39,6 @@ pub struct HostSurroundings {
     pub user_home: PathBuf,
     /// More for the agent's environment, when a test names it.
     pub more: BTreeMap<String, String>,
-    /// What the role brings besides its guidance, made from the library's files at the moment of the launch; none where the order has
-    /// no library.
-    pub brought: Option<Arc<std::sync::OnceLock<super::brought::Brought>>>,
 }
 
 impl Surroundings for HostSurroundings {
@@ -51,7 +48,13 @@ impl Surroundings for HostSurroundings {
         if let Ok(home) = self.places.worker_home(&order.worker) {
             clear_secret_files(&*self.fs, &home);
         }
-        let surfaces = match self.brought.as_ref().and_then(|brought| brought.get()) {
+        // What the role brings besides its guidance is what the start read and compared, which its order carries; none where the order
+        // has no library.
+        let surfaces = match order
+            .read
+            .as_ref()
+            .and_then(|read| read.0.downcast_ref::<super::brought::Brought>())
+        {
             Some(brought) => brought.surfaces().map_err(|e| failed(&e))?,
             None => engine_ports::LaunchSurfaces::default(),
         };

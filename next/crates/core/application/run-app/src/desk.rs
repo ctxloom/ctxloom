@@ -52,6 +52,9 @@ pub trait AskTime: Send + Sync {
     fn of_the_start(&self) -> futures::future::BoxFuture<'_, Option<Duration>>;
 }
 
+/// What an ask waits when the record of the start says nothing, given when the desk is made.
+struct AskWait(Duration);
+
 /// The asks of one run that this process holds.
 pub struct Desk {
     client: RunClient,
@@ -61,7 +64,7 @@ pub struct Desk {
     facts: Arc<Facts>,
     clock: Arc<dyn Clock>,
     /// What an ask waits when the record of the start says nothing: given when the desk is made.
-    wait: Duration,
+    wait: AskWait,
     times: Arc<dyn AskTime>,
     runtime: Handle,
     waiting: Mutex<OpenCalls>,
@@ -83,7 +86,7 @@ impl Desk {
             run: facts.run().to_owned(),
             facts,
             clock,
-            wait,
+            wait: AskWait(wait),
             times,
             runtime,
             waiting: Mutex::new(OpenCalls::new()),
@@ -146,7 +149,7 @@ impl Desk {
     ) -> Result<Settled, Unasked> {
         let mut told = self.channel(call);
         let now = self.clock.now();
-        let wait = self.times.of_the_start().await.unwrap_or(self.wait);
+        let wait = self.times.of_the_start().await.unwrap_or(self.wait.0);
         let until = now.checked_add(wait).unwrap_or(now);
         let recorded = self
             .client

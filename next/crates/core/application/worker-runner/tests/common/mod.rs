@@ -202,6 +202,7 @@ pub fn order(dir: &Path, at: WorkerAt, program: &str) -> StartOrder {
         trusted: true,
         started_empty: false,
         waits_out_limit: true,
+        read: None,
     }
 }
 

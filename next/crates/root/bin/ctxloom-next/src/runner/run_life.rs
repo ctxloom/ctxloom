@@ -31,7 +31,7 @@ use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
-use run_app::{Desk, Driving, DrivingSetting, Facts, Held, Reading};
+use run_app::{Desk, Driving, DrivingSetting, Facts, Held, Readout, Reading};
 use run_v2::default_run::DefaultRun;
 use session::domain::{SessionClient, SessionRoot};
 use run_v2::domain::{
@@ -462,7 +462,6 @@ struct Reader {
     at: crate::asked::Where,
     /// The agent's body, which hears what the agent's hooks report, and the cell where the door finds what hears them.
     hooks: Option<(Arc<worker_runner::RunnerBody>, super::door::HookCell)>,
-    brought: Arc<OnceLock<Brought>>,
     /// What the person was told already of the start.
     noted: Vec<String>,
 }
@@ -513,12 +512,16 @@ impl Reader {
 }
 
 impl Reading for Reader {
-    fn differs(&self, launch: &Launch) -> Vec<String> {
+    fn begun(&self, launch: &Launch) {
         // What the start says is missing, and the person was not told when the session was opened (what the companions could not bring):
         // said here, on the standard error that the person's process shares.
         for note in launch.missing.iter().filter(|n| !self.noted.contains(n)) {
             eprintln!("{}", worker_cli::plain::line(note));
         }
+        self.hear_hooks(launch);
+    }
+
+    fn read(&self, launch: &Launch) -> Readout {
         // The entries of the servers are read from the place the start was judged from, and with what her settings left out of the role.
         let libraries = self.at.libraries(&launch.library_home);
         let mut brought = Brought::of_launch(libraries, launch);
@@ -537,9 +540,11 @@ impl Reading for Reader {
                 differs = Self::compare(&brought);
             }
         }
-        let _ = self.brought.set(brought);
-        self.hear_hooks(launch);
-        differs
+        // What was read goes with the start, in its order, and is used in that one step.
+        Readout {
+            differs,
+            read: Some(worker_ports::Read(Arc::new(brought))),
+        }
     }
 
     fn resumable(&self, launch: &Launch) -> bool {
@@ -977,7 +982,7 @@ async fn assemble(
         Arc::clone(&host.seams.clock),
         params.ask_wait,
         Arc::new(RecordedAskTime {
-            opened: Arc::clone(&opened),
+            opened: Arc::clone(opened),
             run: params.run.clone(),
         }),
         runtime.clone(),
@@ -996,8 +1001,6 @@ async fn assemble(
     let address: DoorAddress = door.address();
     let door = Arc::new(door);
 
-    // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
-    let brought = Arc::new(OnceLock::new());
     let current = Arc::new(Current::new(Arc::clone(facts)));
     let handover = Arc::new(Handover::of(host));
     let body = make_body(
@@ -1006,7 +1009,6 @@ async fn assemble(
         !params.lives_on(),
         current.clone(),
         &door,
-        Some(Arc::clone(&brought)),
     );
     // A clear that she types at the terminal is the take-over of a new run. It is on record in the run that is cleared where the program
     // reports it, before the hook is answered, and what the body hears from then on is kept for the run that goes on; the loop that
@@ -1032,7 +1034,6 @@ async fn assemble(
             .worker_home(&params.worker())
             .ok()
             .map(WorkerHome),
-        brought,
         noted: params.noted.clone(),
     };
     let driving = Arc::new(

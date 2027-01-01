@@ -922,8 +922,11 @@ async fn a_late_give_that_the_run_ignored_does_not_use_up_the_id_of_the_real_one
 struct Differing;
 
 impl run_app::Reading for Differing {
-    fn differs(&self, _: &Launch) -> Vec<String> {
-        vec!["server search has changed".to_owned()]
+    fn read(&self, _: &Launch) -> run_app::Readout {
+        run_app::Readout {
+            differs: vec!["server search has changed".to_owned()],
+            read: None,
+        }
     }
 }
 
@@ -936,8 +939,8 @@ async fn a_server_that_is_not_the_one_judged_ends_the_run_before_any_agent_is_st
         panic!("not ended")
     };
     assert_eq!(ended.how, Ending::ServerDiffers, "{events:?}");
-    assert_eq!(ended.differs, ["server search has changed"]);
-    assert_eq!(count(&events, "RunPrepared"), 0);
+    assert_eq!(ended.reason, "server search has changed");
+    // It was judged and prepared; the start read it again, and it differed, so nothing was started.
     assert_eq!(rig.body.started(), 0);
 }
 
@@ -945,7 +948,7 @@ async fn a_server_that_is_not_the_one_judged_ends_the_run_before_any_agent_is_st
 struct Panicking;
 
 impl run_app::Reading for Panicking {
-    fn differs(&self, _: &Launch) -> Vec<String> {
+    fn read(&self, _: &Launch) -> run_app::Readout {
         panic!("the comparison failed")
     }
 }
@@ -1164,8 +1167,11 @@ struct Looking {
 }
 
 impl run_app::Reading for Looking {
-    fn differs(&self, _: &Launch) -> Vec<String> {
-        Vec::new()
+    fn read(&self, _: &Launch) -> run_app::Readout {
+        run_app::Readout {
+            differs: Vec::new(),
+            read: None,
+        }
     }
     fn holds(&self, _: &str, _: &str, _: &str) -> run_app::Held {
         run_app::Held {

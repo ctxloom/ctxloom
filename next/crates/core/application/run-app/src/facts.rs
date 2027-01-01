@@ -182,6 +182,12 @@ impl Facts {
         .await
     }
 
+    /// The library is not the one that was judged: nothing is started, and the run ends, with the names of what changed as its reason.
+    pub async fn server_differs(&self, names: &[String]) -> Result<(), RecordError> {
+        self.ended_because(Ending::ServerDiffers, 0, 0, &names.join("; "))
+            .await
+    }
+
     /// The agent has the message: it is given. Each telling is a fact of its own, under an id of its own: a late one that follows an
     /// interrupt does not use up the id of the next.
     pub async fn given(&self, id: &str) -> Result<(), RecordError> {

@@ -123,6 +123,7 @@ fn order(at: WorkerAt, directory: &Path) -> StartOrder {
         trusted: true,
         started_empty: false,
         waits_out_limit: true,
+        read: None,
     }
 }
 

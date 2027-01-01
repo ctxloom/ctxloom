@@ -18,8 +18,11 @@ use crate::{Desk, Facts};
 /// What the runner reads of the launch before the program is started: the entries of servers, which are not in the event since one can hold
 /// a secret, compared with those that were judged by the content id. What is read is read again by the start: nothing of it is kept.
 pub trait Reading: Send + Sync {
-    /// The names of the servers whose entry is not the one that was judged; none if all are, and also where there is no server.
-    fn differs(&self, launch: &Launch) -> Vec<String>;
+    /// What the run began with is noted where the person is told (what the start says is missing) and what hears the agent's hooks is made.
+    fn begun(&self, _launch: &Launch) {}
+    /// Reads the library once for the start and compares it with what was judged, in the same step: the names of the servers whose entry
+    /// is not the one that was judged (none if all are, and also where there is no server), and what was read, which the start uses.
+    fn read(&self, launch: &Launch) -> Readout;
     /// Whether the conversation `conversation`, which the run looks in, holds the message `id` (in `directory`, where the agent works),
     /// and has answered it. The agent that is resumed knows what its conversation holds: it is not given it again. Nothing held where
     /// nothing can be said: then it is given again, under the same id.
@@ -37,6 +40,13 @@ pub trait Reading: Send + Sync {
     }
 }
 
+/// What a reading of the library for a start came to.
+#[derive(Clone, Debug, Default)]
+pub struct Readout {
+    pub differs: Vec<String>,
+    pub read: Option<worker_ports::Read>,
+}
+
 /// What the conversation holds of one message that an earlier run was passed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Held {
@@ -48,8 +58,8 @@ pub struct Held {
 pub struct Judged;
 
 impl Reading for Judged {
-    fn differs(&self, _: &Launch) -> Vec<String> {
-        Vec::new()
+    fn read(&self, _: &Launch) -> Readout {
+        Readout::default()
     }
 }
 
@@ -172,6 +182,7 @@ impl Driving {
                     Duration::from_secs(u64::from(ask))
                 }),
             trusted: launch.trusted,
+            read: None,
             started_empty: !launch.conversation.is_empty() && !resumable,
             waits_out_limit: !self.facts.one_off(),
         }

@@ -1029,7 +1029,6 @@ mod reading {
             home: None,
             at: at(root, bin).0,
             hooks: None,
-            brought: Arc::new(std::sync::OnceLock::new()),
             noted: Vec::new(),
         }
     }
@@ -1081,7 +1080,7 @@ mod reading {
             launch.servers
         );
         // The runner's own home has no library: the companion that brought the server is registered in the one that was named.
-        let differs = reader(dir.path(), &bin).differs(&launch);
+        let differs = reader(dir.path(), &bin).read(&launch).differs;
         assert!(differs.is_empty(), "{differs:?}");
     }
 
@@ -1109,7 +1108,7 @@ mod reading {
         let launch = launch(dir.path(), &project, &bin);
         assert!(launch.servers.iter().all(|s| s.name != "search"));
         assert_eq!(launch.leave_out, ["project#mcp/search"]);
-        let differs = reader(dir.path(), &bin).differs(&launch);
+        let differs = reader(dir.path(), &bin).read(&launch).differs;
         assert!(differs.is_empty(), "{differs:?}");
     }
 }

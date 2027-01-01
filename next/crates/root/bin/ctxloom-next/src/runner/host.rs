@@ -11,7 +11,6 @@ use worker_host::{HostEnding, Places, WorkerHomes};
 use worker_ports::WorkerAt;
 use worker_runner::{ChildEnv, Equipment, Leftovers, RunnerBody};
 
-use super::brought::Brought;
 use super::surroundings::HostSurroundings;
 use crate::error::{boxed, Failure, NextError};
 use crate::programs;
@@ -82,7 +81,6 @@ pub(super) fn make_body(
     one_off: bool,
     record: Arc<dyn worker_ports::RunRecord>,
     door: &Arc<door_grpc::RunningDoor>,
-    brought: Option<Arc<std::sync::OnceLock<Brought>>>,
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let adapter = adapter_here(host);
@@ -102,7 +100,6 @@ pub(super) fn make_body(
             door: Arc::clone(door),
             user_home,
             more: host.agent_env.clone(),
-            brought,
         }),
         record,
         moments: Arc::clone(&host.seams.moments),

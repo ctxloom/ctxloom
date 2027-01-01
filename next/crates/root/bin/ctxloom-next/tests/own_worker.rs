@@ -1856,6 +1856,24 @@ fn a_record_spoiled_while_everything_was_killed_is_said_to_be_damaged_and_set_as
     let _second = resume_for(&mut world, 2);
 }
 
+/// Starts a stop or a clear of the person's and waits until it is on the session's record. The command returns from `start_cmd` before the
+/// daemon has the ask, and the time that it gives the run is read from ctxloom's clock when the daemon takes it: a clock that is moved
+/// before that is moved before the time is set, and what the test moves it to never comes. The call is let go at once; what is asked of
+/// the test is that the record is there.
+fn start_and_wait_until_recorded(world: &mut World, line: &str) {
+    world.d.moments.hold("door-recorded-ask").expect("held");
+    world.start_cmd(line).expect("started");
+    world
+        .d
+        .wait_held("door-recorded-ask", 1)
+        .expect("the ask is on record");
+    world
+        .d
+        .moments
+        .release("door-recorded-ask")
+        .expect("released");
+}
+
 /// A runner that does not react at all (frozen) cannot end its agent when she stops the worker: when the time of the stop is over, the
 /// daemon ends the runner by force, and the agent goes with it.
 #[test]
@@ -1865,9 +1883,7 @@ fn a_frozen_runner_is_ended_by_force_when_the_time_of_a_stop_is_over_and_its_age
     // Her command is the runner of the run.
     let runner = vec![terminal.child.id()];
     World::signal(&runner, libc::SIGSTOP);
-    world
-        .start_cmd(&format!("ctxloom worker stop {WORKER}"))
-        .expect("started");
+    start_and_wait_until_recorded(&mut world, &format!("ctxloom worker stop {WORKER}"));
     world
         .pass_asleep(std::time::Duration::from_secs(35))
         .expect("the time of the stop passes");

@@ -150,6 +150,10 @@ pub fn parse_duration(text: &str) -> Option<Duration> {
 /// The moments of the program, by name: where a scenario holds or kills a process. `[inferred]` (A7 and the daemon's units take
 /// these names or say theirs). A moment of one worker's runner has the worker's name in it, so two workers do not meet at one.
 pub mod moments {
+    /// The runner has decided to hand a message over and has not written it.
+    pub fn handover_before_write() -> String {
+        "hand-over-before-write".to_owned()
+    }
     /// The runner has recorded that it will hand a message over, and has not handed it.
     pub fn handover_recorded(worker: &str) -> String {
         format!("runner-{worker}-handover-recorded")

@@ -1036,3 +1036,78 @@ fn the_queue_of_a_terminal_agent_survives_a_typed_clear_and_the_message_begins_a
     let cleared = agent.handle.events_of("cleared");
     assert_eq!(began[1]["session"], cleared[0]["session"]);
 }
+
+/// A terminal program that the test tells to end a turn without its word (the hook `Stop` is lost), to end it and die before it takes up
+/// what waits in its queue (the queue is gone with it), and whose failed turn says `StopFailure` with the kind of the error.
+#[test]
+fn a_terminal_agent_can_lose_the_word_of_an_end_die_before_its_queue_and_say_why_a_turn_failed() {
+    let home = TestDir::new("hooks-words");
+    let log = home.path().join("hooks.log");
+    let settings = home.path().join("settings.json");
+    let mut hooks = serde_json::Map::new();
+    for event in ["Stop", "StopFailure"] {
+        hooks.extend(
+            json!({event: [{"hooks": [{"type":"command",
+                "command": format!("cat >> {}; echo >> {}", log.display(), log.display())}]}]})
+            .as_object()
+            .expect("object")
+            .clone(),
+        );
+    }
+    std::fs::write(&settings, json!({"hooks": hooks}).to_string()).expect("settings");
+    let extra = ["--settings", settings.to_str().expect("utf8")];
+    let calls = || -> Vec<Value> {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(|l| serde_json::from_str(l).expect("a payload"))
+            .collect()
+    };
+    // The end is lost: the turn is over, and no word of it is said.
+    let (agent, mut stream) = start_terminal_with("w1", &json!({"held": true}), &extra);
+    post(&mut stream, "check the tests", "later");
+    agent.handle.wait_for("turn-begun", 1).expect("begins");
+    agent
+        .handle
+        .order(&json!({"op":"end-quietly"}))
+        .expect("order");
+    agent.handle.wait_for("turn-ended", 1).expect("ended");
+    assert!(
+        calls().is_empty(),
+        "a word of the end was said: {:?}",
+        calls()
+    );
+    // A failed turn says why.
+    post(&mut stream, "now the docs", "later");
+    agent.handle.wait_for("turn-begun", 2).expect("begins");
+    agent
+        .handle
+        .order(&json!({"op":"fail","status":429}))
+        .expect("order");
+    agent
+        .handle
+        .wait("the hook", |e| {
+            e.iter().any(|x| x["event"] == "StopFailure")
+        })
+        .expect("the failure hook");
+    let told = calls();
+    assert_eq!(told[0]["hook_event_name"], "StopFailure");
+    assert_eq!(told[0]["error"], "rate_limit");
+    // Ended, it dies before it takes up what waits in its queue.
+    post(&mut stream, "and the notes", "later");
+    agent.handle.wait_for("turn-begun", 3).expect("begins");
+    post(&mut stream, "then the plan", "later");
+    agent.handle.wait_for("received", 4).expect("queued");
+    agent
+        .handle
+        .order(&json!({"op":"end-and-die"}))
+        .expect("order");
+    agent.handle.wait_for("exiting", 1).expect("dies");
+    assert_eq!(
+        agent.handle.events_of("turn-begun").len(),
+        3,
+        "it took up what waited"
+    );
+    assert!(calls().iter().any(|c| c["hook_event_name"] == "Stop"));
+}

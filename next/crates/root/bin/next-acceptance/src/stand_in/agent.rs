@@ -707,6 +707,17 @@ impl Agent {
                 self.event(
                     json!({"ev":"turn-ended","text":turn.written,"how":"failed","status":status}),
                 );
+                // A terminal is told by the hook, with the kind of the error (a usage limit is `rate_limit`).
+                let kind = if status == 429 {
+                    "rate_limit"
+                } else {
+                    "server_error"
+                };
+                let _ = self.hook(
+                    "StopFailure",
+                    None,
+                    &json!({"error":kind,"error_details":text}),
+                );
             }
             Ending::Interrupted { in_tool } => {
                 self.transcript.interrupted();
@@ -714,6 +725,10 @@ impl Agent {
                     self.emit(&line);
                 }
                 self.event(json!({"ev":"turn-ended","text":turn.written,"how":"interrupted"}));
+            }
+            Ending::Quiet => {
+                self.transcript.ended_turn(&turn.written);
+                self.event(json!({"ev":"turn-ended","text":turn.written,"how":"done"}));
             }
             Ending::Escaped => {
                 self.transcript.interrupted();
@@ -1005,7 +1020,11 @@ impl Agent {
                 self.config.blocks_prompts =
                     order.get("on").and_then(Value::as_bool).unwrap_or(true);
             }
-            "hold" => self.config.held = order.get("on").and_then(Value::as_bool).unwrap_or(true),
+            "hold" => {
+                self.config.held = order.get("on").and_then(Value::as_bool).unwrap_or(true);
+                // Orders are taken by a thread of their own: whoever orders this and then acts waits for this word.
+                self.event(json!({"ev":"holding","on":self.config.held}));
+            }
             "deaf" => self.config.deaf = order.get("on").and_then(Value::as_bool).unwrap_or(true),
             "ignore" => {
                 for signal in order
@@ -1037,6 +1056,8 @@ impl Agent {
             }
             "compact" => self.compact(),
             "esc" => self.esc(),
+            "end-quietly" => self.end_turn(Ending::Quiet),
+            "end-and-die" => self.end_and_die(),
             "idle" => self.idle_prompt(),
             "exit" => {
                 let code = order
@@ -1061,6 +1082,15 @@ impl Agent {
             other => self.event(json!({"ev":"order-not-understood","op":other})),
         }
         None
+    }
+
+    /// The turn ends and the program dies before it takes up what waits in its queue, which dies with it (measured).
+    fn end_and_die(&mut self) {
+        self.queue.clear();
+        self.end_turn(Ending::Done);
+        self.event(json!({"ev":"exiting","code":1,"why":"ordered after a turn"}));
+        self.finish();
+        std::process::exit(1);
     }
 
     /// Esc at a terminal: the turn that runs is ended, its tool's command killed.
@@ -1340,6 +1370,8 @@ enum Ending {
     },
     /// Esc at a terminal: the turn ends with the hook `Interrupt` of its prompt, and no `Stop` (measured 5 of 5).
     Escaped,
+    /// The turn is over and the word of it is lost: no `Stop` is said.
+    Quiet,
 }
 
 /// One connection to the messaging socket: an optional `auth` line, then `user` lines, each a message. The reply to a message

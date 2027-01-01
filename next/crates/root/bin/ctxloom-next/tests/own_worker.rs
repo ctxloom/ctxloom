@@ -2875,3 +2875,29 @@ fn a_message_sent_to_a_run_that_is_over_while_the_daemon_is_killed_is_owed_and_n
         .unwrap_or_else(|e| panic!("{e:?}: it was not given; {}", second.screen()));
     assert_eq!(handed(&world, "check the tests"), 1);
 }
+
+/// A steer goes into the turn that runs: the program reads it inside that turn, at her terminal as in a child.
+#[test]
+#[ignore = "pending: the run lowers every way to what its launch lists, and the launch lists only the wake (session-app making.rs: `ways: vec![Urgency::Wake]`), so a steer waits for the turn's end like a wake"]
+fn a_steer_sent_to_her_worker_in_a_turn_is_given_to_the_agent_in_that_turn() {
+    let mut world = world();
+    let (_terminal, _agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"read the plan\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} steer \"and the docs\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "joined", 1).unwrap_or_else(|e| {
+        panic!(
+            "{e:?}: the run said: {:?}; the list: {:?}",
+            run_logs(&world),
+            world.worker_row(WORKER)
+        )
+    });
+}

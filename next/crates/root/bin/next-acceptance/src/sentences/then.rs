@@ -10,7 +10,7 @@ use crate::reasons::{expect, no_daemon, wrong, Check, Failure};
 use crate::world::{Run, World};
 
 /// Which life of an agent a sentence means.
-fn which(world: &World, worker: &str, wording: &str) -> Result<Run, Failure> {
+pub(super) fn which(world: &World, worker: &str, wording: &str) -> Result<Run, Failure> {
     let mut runs = world.runs_of(worker);
     // A new run follows the time that was to pass, and its agent starts a moment later: it is waited for, unless nothing runs in this home.
     let new = matches!(
@@ -39,7 +39,7 @@ fn which(world: &World, worker: &str, wording: &str) -> Result<Run, Failure> {
         .ok_or_else(|| wrong(format!("no agent of {worker} was started")))
 }
 
-fn count(run: &Run, text: &str) -> usize {
+pub(super) fn count(run: &Run, text: &str) -> usize {
     run.received.iter().filter(|r| *r == text).count()
 }
 
@@ -333,7 +333,7 @@ fn expected_receipts(wording: &str) -> Vec<(String, usize)> {
 /// `"a" and "b", each exactly once` / `"a" once, and "b" once after it` / `"a" 2 times, and "b" once after them` /
 /// `"five", "four" ... in that order, each once` / `"a" once, and nothing else`: every text counted, the order where the words
 /// say one, and nothing more where they say so.
-fn words_received(world: &mut World, worker: &str, run: &Run, wording: &str) -> Check {
+pub(super) fn words_received(world: &mut World, worker: &str, run: &Run, wording: &str) -> Check {
     let wanted = expected_receipts(wording);
     // What is to arrive is waited for: the agent is given a message when its runner has handed it over, which a step that let the
     // agent go does not wait for. What is to be absent is not waited for, and a message that never comes is the check's to say.

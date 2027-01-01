@@ -1802,6 +1802,51 @@ async fn a_resume_awaited_while_the_settling_runner_finds_the_store_damaged_is_t
     core.shutdown(Duration::ZERO).await;
 }
 
+/// A resume that comes after the session has recorded the end of a run whose store cannot be read, and before the worker has heard of it
+/// (the policy that tells it is held at its moment), is answered at once that the store is damaged: the session refuses the start by
+/// its own record, and the door says so without waiting for the worker. Nothing is started, and a second resume is told the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_before_the_worker_has_heard_of_the_damage_is_told_so_by_the_session_and_starts_nothing(
+) {
+    use session::domain::SessionEvent;
+    let dir = TestDir::new("worker-door-damage-unheard");
+    let gate = Gate::at("session-told-worker-damage");
+    let core = core_with(&dir, true, Some(gate.clone())).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let first = keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    record_settled_with(&core, &first.session, &first.run, true).await;
+    gate.arrived(1).await;
+    for call in ["second", "third"] {
+        let told = tokio::time::timeout(
+            Duration::from_secs(8),
+            keeper.call(CallId::from(call), resume(&worker)),
+        )
+        .await
+        .expect(
+            "her command is answered by the session's refusal, and does not wait for the worker",
+        )
+        .expect_err("a refusal");
+        assert_eq!(refused_code(&told), "store-is-damaged", "{call}");
+    }
+    let starts = session_events(&core, &first.session)
+        .await
+        .iter()
+        .filter(|e| matches!(e, SessionEvent::StartWanted(w) if !w.again))
+        .count();
+    assert_eq!(
+        starts, 1,
+        "no start beside the run whose store cannot be read"
+    );
+    gate.open();
+    core.shutdown(Duration::ZERO).await;
+}
+
 /// A worker whose record cannot be read is listed as damaged also after a stop of it: the stop does not mend the record, and only
 /// setting it aside does.
 #[tokio::test(flavor = "multi_thread")]

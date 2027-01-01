@@ -472,20 +472,19 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
             });
             world.do_worker(events)
         })],
+        // The policy `ToSession` tells the session always, with the run and whether the worker rests all the same.
         E::StoreSetAside(a) => {
             let mut out = vec![told("store-set-aside")];
-            if a.session > 0 && !a.still_waits {
-                out.push(se("ToSession:worker", a.session, |d, now| {
-                    d.start(
-                        &s::StartSession {
-                            why: x::StartWhy::StoreAside,
-                            yes: false,
-                            may_miss: false,
-                            over_run: String::new(),
+            if a.session > 0 {
+                let (run, still_waits) = (a.run.clone(), a.still_waits);
+                out.push(se("ToSession:worker", a.session, move |d, now| {
+                    d.store_set_aside(
+                        &s::RecordStoreSetAside {
+                            run: run.clone(),
+                            still_waits,
                         },
                         now,
                     )
-                    .unwrap_or_default()
                 }));
             }
             out
@@ -3136,6 +3135,238 @@ fn a_repair_starts_the_session_that_waited_even_if_the_worker_kept_no_message() 
             ]),
         ],
         check: store_repaired_by_itself,
+    }
+    .play(WALKS);
+}
+
+/// A resume that comes while the worker has not yet heard of the damage: the session refuses it by its own record, so whatever the order
+/// of the deliveries between the streams, no run begins beside the one whose store cannot be read, and the person's words are kept.
+fn nothing_began_beside_the_damage(world: &World, tag: &str) {
+    assert!(
+        world.r.keys().all(|k| k == &run_name(1, 1)),
+        "{tag}: a run began beside the damage\n{}",
+        dump(world)
+    );
+    let se = world.session();
+    assert_eq!(se.phase_name(), "resting", "{tag}\n{}", dump(world));
+    assert!(
+        se.damaged_store().is_some(),
+        "{tag}: the session knows\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::StoreDamaged(_))),
+        1,
+        "{tag}: the worker heard once\n{}",
+        dump(world)
+    );
+    assert!(
+        world.worker().owed().contains(&"m2".to_owned()),
+        "{tag}\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_resume_before_the_worker_has_heard_of_the_damage_starts_nothing_in_any_order() {
+    Scenario {
+        name: "resume before the worker has heard",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true), send("m2", BOSS), resume_cmd()]),
+        ],
+        check: nothing_began_beside_the_damage,
+    }
+    .play(WALKS);
+}
+
+#[test]
+fn a_resume_before_the_worker_has_heard_is_refused_again_after_it_has_and_a_set_aside_then_starts_a_new_run(
+) {
+    let second = run_name(1, 2);
+    Scenario {
+        name: "resume before the worker has heard, and again, then set aside",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true), send("m2", BOSS), resume_cmd()]),
+            stage(vec![resume_cmd(), resume_cmd()]).then(nothing_began_beside_the_damage),
+            stage(vec![set_store_aside_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task", "m2"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: store_repaired,
+    }
+    .play(WALKS);
+}
+
+/// The fact of the set aside, sent again by hand at the end, changes nothing: the session has its run, and records nothing twice.
+fn the_fact_again(n: u32, run: String) -> Msg {
+    se("ToSession:worker:again", n, move |d, now| {
+        d.store_set_aside(
+            &s::RecordStoreSetAside {
+                run: run.clone(),
+                still_waits: false,
+            },
+            now,
+        )
+    })
+}
+
+#[test]
+fn the_fact_that_the_store_was_set_aside_sent_again_starts_and_records_nothing_more() {
+    let second = run_name(1, 2);
+    Scenario {
+        name: "set aside, the fact again",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true), resume_cmd()]),
+            stage(vec![set_store_aside_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+            late(7200, vec![the_fact_again(1, run_name(1, 1))]),
+        ],
+        check: |world, tag| {
+            store_repaired_by_itself(world, tag);
+            assert_eq!(
+                world.count_s(1, |e| matches!(e, s::SessionEvent::StoreSetAside(_))),
+                1,
+                "{tag}: recorded once\n{}",
+                dump(world)
+            );
+            assert_eq!(
+                world.starts(1).len(),
+                2,
+                "{tag}: two starts, no third\n{}",
+                dump(world)
+            );
+        },
+    }
+    .play(WALKS);
+}
+
+/// A worker of her own: a set aside starts nothing, and her next resume does, in a new run; before it the refusal stands, from whoever.
+#[test]
+fn a_worker_of_her_own_is_refused_until_the_store_is_set_aside_and_then_starts_by_her_resume_only()
+{
+    let second = run_name(1, 2);
+    Scenario {
+        name: "own worker, damaged",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_own()]),
+            stage(vec![resume_cmd(), resume_cmd()]),
+            stage(vec![resume_cmd()]),
+            stage(vec![set_store_aside_cmd()]).then(|world, tag| {
+                assert!(
+                    world.r.keys().all(|k| k == &run_name(1, 1)),
+                    "{tag}: nothing starts by itself\n{}",
+                    dump(world)
+                );
+                assert_eq!(world.session().phase_name(), "resting", "{tag}");
+                assert!(world.session().damaged_store().is_none(), "{tag}");
+            }),
+            stage(vec![resume_cmd()]),
+            stage(vec![
+                turn_started(&second, &[]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: |world, tag| {
+            assert_eq!(
+                world.session().run(),
+                run_name(1, 2),
+                "{tag}\n{}",
+                dump(world)
+            );
+            assert!(world.session().damaged_store().is_none(), "{tag}");
+        },
+    }
+    .play(WALKS);
+}
+
+/// A worker that is stopped when the store is set aside: the session records it, and starts nothing; the resume does.
+#[test]
+fn a_stopped_worker_whose_store_is_set_aside_is_not_started_by_it_and_its_resume_starts_it() {
+    let second = run_name(1, 2);
+    Scenario {
+        name: "stopped, damaged, set aside",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true), resume_cmd()]),
+            stage(vec![stop_cmd()]),
+            stage(vec![set_store_aside_cmd()]).then(|world, tag| {
+                assert!(world.session().damaged_store().is_none(), "{tag}: recorded");
+                assert!(
+                    world.r.keys().all(|k| k == &run_name(1, 1)),
+                    "{tag}: the stop holds\n{}",
+                    dump(world)
+                );
+            }),
+            stage(vec![resume_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: |world, tag| {
+            assert_eq!(
+                world.session().run(),
+                run_name(1, 2),
+                "{tag}\n{}",
+                dump(world)
+            );
+        },
+    }
+    .play(WALKS);
+}
+
+/// A clear between the damage and the set aside: the next session opens with a store of its own, which is not damaged, and runs; the
+/// set aside that comes later is for the run of the session before, which this one does not know: it records and starts nothing.
+#[test]
+fn a_clear_between_the_damage_and_the_set_aside_leaves_the_next_session_as_it_is() {
+    Scenario {
+        name: "damaged, cleared, set aside",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true)]),
+            stage(vec![m("outside", |world| {
+                world.store_broken = false;
+                Vec::new()
+            })]),
+            stage(vec![clear_cmd()]),
+            stage(vec![set_store_aside_cmd()]),
+        ],
+        check: |world, tag| {
+            let wk = world.worker();
+            assert!(!wk.rests(), "{tag}\n{}", dump(world));
+            assert!(
+                wk.session() > 1,
+                "{tag}: a session after the clear\n{}",
+                dump(world)
+            );
+            let next = world.session_of(wk.session());
+            assert!(next.damaged_store().is_none(), "{tag}\n{}", dump(world));
+            assert_eq!(next.phase_name(), "running", "{tag}\n{}", dump(world));
+            assert_eq!(
+                world.count_s(wk.session(), |e| matches!(
+                    e,
+                    s::SessionEvent::StoreSetAside(_)
+                )),
+                0,
+                "{tag}: not its run\n{}",
+                dump(world)
+            );
+            assert_eq!(
+                world.starts(wk.session()).len(),
+                1,
+                "{tag}\n{}",
+                dump(world)
+            );
+        },
     }
     .play(WALKS);
 }

@@ -24,6 +24,7 @@ fn wait_run_ended(w: &mut World, worker: &str) -> Check {
 
 pub fn add(t: &mut Vec<Sentence>) {
     records(t);
+    unheard_damage(t);
     set_aside(t);
     daemon(t);
     disk(t);
@@ -288,7 +289,8 @@ fn records(t: &mut Vec<Sentence>) {
     );
 }
 
-fn set_aside(t: &mut Vec<Sentence>) {
+/// A worker that has not yet heard that its record is damaged (the policy that tells it is held), and what her command says then.
+fn unheard_damage(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the worker @Q is held from hearing that its run record is damaged"#,
@@ -310,17 +312,15 @@ fn set_aside(t: &mut Vec<Sentence>) {
             w.d.moments
                 .release(&moment)
                 .map_err(|e| wrong(e.to_string()))?;
-            // The worker has heard once its notice is in her inbox: what she does next finds the worker holding the damage itself.
+            // The worker has heard once the list shows it damaged: what she does next finds the worker holding the damage itself.
             let worker = w.cur.clone();
             let until = std::time::Instant::now() + w.list_wait;
             loop {
-                let told = w
-                    .inbox_of(KIND_NOTICE, &worker)?
-                    .iter()
-                    .any(|e| e.what.contains("cannot be opened"));
-                if told || std::time::Instant::now() >= until {
-                    return expect(told, || {
-                        format!("the worker {worker} has not heard of the damage")
+                let row = w.worker_row(&worker)?;
+                let heard = row.kind == "damaged" || row.state.contains("damaged");
+                if heard || std::time::Instant::now() >= until {
+                    return expect(heard, || {
+                        format!("the worker {worker} has not heard of the damage: {row:?}")
                     });
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -343,6 +343,9 @@ fn set_aside(t: &mut Vec<Sentence>) {
             })
         },
     );
+}
+
+fn set_aside(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the damaged record is unchanged and in its place"#,

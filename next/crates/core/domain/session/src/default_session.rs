@@ -161,6 +161,8 @@ pub struct DefaultSession {
     cut_turn: bool,
     deadline: Option<(DeadlineKind, Timestamp)>,
     lost_count: u32,
+    /// The last run ended with a store that cannot be read, and it has not been set aside: the run, and the file.
+    damaged: Option<(String, String)>,
     unsettled: bool,
     server_differs: u32,
     upgrades: u32,
@@ -270,6 +272,11 @@ impl DefaultSession {
                     self.unsettled = true;
                 } else {
                     self.run.clear();
+                }
+            }
+            SessionEvent::StoreSetAside(e) => {
+                if self.damaged.as_ref().is_some_and(|(run, _)| *run == e.run) {
+                    self.damaged = None;
                 }
             }
             SessionEvent::SessionEnded(_) => self.over = true,
@@ -437,6 +444,9 @@ impl DefaultSession {
             self.upgrades += 1;
         } else if e.cause != Cause::Server {
             self.upgrades = 0;
+        }
+        if e.store_damaged {
+            self.damaged = Some((e.run.clone(), e.unreadable.clone()));
         }
         self.run.clear();
         self.run_stopping = false;
@@ -685,6 +695,14 @@ impl DefaultSession {
         if self.over || !self.opened {
             return Err(SessionIsOver {}.into());
         }
+        // By its own record: the last run ended with a store that cannot be read, and the worker may not have heard of it yet.
+        if let Some((run, unreadable)) = &self.damaged {
+            return Err(StoreIsDamaged {
+                run: run.clone(),
+                unreadable: unreadable.clone(),
+            }
+            .into());
+        }
         let message = cmd.why == StartWhy::Message;
         if message && !cmd.over_run.is_empty() {
             let later = run_number(&cmd.over_run) < self.runs_made;
@@ -705,11 +723,6 @@ impl DefaultSession {
         let busy = matches!(self.phase, Phase::Making | Phase::Starting | Phase::Running);
         if busy && !(self.lives() && self.run_ends()) && !unheard {
             return Err(InUse {}.into());
-        }
-        // A record that is set aside lets a worker go on by itself; one that the person types into has no command to run in until she
-        // resumes it.
-        if cmd.why == StartWhy::StoreAside && self.kind() == Some(Kind::Own) {
-            return Ok(Vec::new());
         }
         let yes = cmd.yes || self.yes;
         let may_miss = cmd.may_miss || self.may_miss;
@@ -754,6 +767,50 @@ impl DefaultSession {
             }
         }
         Ok(tx.done())
+    }
+
+    /// The run and the file of a store that cannot be read and has not been set aside: a start is refused while there is one.
+    pub fn damaged_store(&self) -> Option<(&str, &str)> {
+        self.damaged
+            .as_ref()
+            .map(|(run, file)| (run.as_str(), file.as_str()))
+    }
+
+    /// RecordStoreSetAside. The store of this session's last run stands in the way no more: recorded once, and for that run only. A
+    /// worker that is not the person's own, and does not rest all the same, is started in the same step when no run lives or is being
+    /// started, also in a session that a clear began and that has had no run of its own: a worker of the person's has no command to run
+    /// in until she resumes it.
+    pub fn store_set_aside(&self, fact: &RecordStoreSetAside, now: Timestamp) -> Vec<SessionEvent> {
+        if self.over {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        let recorded = self
+            .damaged
+            .as_ref()
+            .is_some_and(|(run, _)| *run == fact.run);
+        if recorded {
+            tx.push(StoreSetAside {
+                run: fact.run.clone(),
+            });
+        }
+        // A repeat that comes late, for a session that has had runs since, starts nothing: only a set-aside that is recorded here, or a
+        // session that has had no run of its own, is a start.
+        let goes_by_itself = self
+            .kind()
+            .is_some_and(|k| k != Kind::Own && k != Kind::OneOff)
+            && (recorded || self.runs_made == 0)
+            && !fact.still_waits
+            && tx.state.phase == Phase::Resting
+            && !tx.state.unsettled
+            && tx.state.damaged.is_none();
+        if goes_by_itself {
+            let w = tx
+                .state
+                .start_wanted(StartWhy::StoreAside, now, self.yes, self.may_miss);
+            tx.push(w);
+        }
+        tx.done()
     }
 
     /// StopSession.
@@ -1412,6 +1469,18 @@ impl Session for DefaultSession {
                 .map_err(Failed::from)
             })
     }
+    fn record_store_set_aside(
+        &self,
+        f: &RecordStoreSetAside,
+        ctx: &Context,
+    ) -> Result<RecordStoreSetAsideEmits, Bug> {
+        emits!(
+            SessionEvent,
+            RecordStoreSetAsideEmits,
+            StoreSetAside,
+            StartWanted
+        )(self.store_set_aside(f, ctx.recorded_at()))
+    }
     fn stop_session(
         &self,
         c: &StopSession,
@@ -1607,6 +1676,7 @@ impl Session for DefaultSession {
         apply_title_called(TitleCalled),
         apply_title_set(TitleSet),
         apply_title_failed(TitleFailed),
+        apply_store_set_aside(StoreSetAside),
     );
 }
 
@@ -1621,6 +1691,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn angzarr_embedded::coded_diagnostic::D
     vec![
         Box::new(SessionIsOver {}),
         Box::new(InUse {}),
+        Box::new(StoreIsDamaged::default()),
         Box::new(NoModelForTitles {}),
     ]
 }

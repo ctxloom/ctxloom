@@ -998,6 +998,7 @@ impl DefaultWorker {
         let still_waits = self.stopped.is_some() || self.halted.is_some() || self.host.is_some();
         tx.push(StoreSetAside {
             r#where: f.r#where.clone(),
+            run: self.damaged.0.clone(),
             session: self.present_session(),
             name: self.name.clone(),
             orchestrator: self.orchestrator.clone(),

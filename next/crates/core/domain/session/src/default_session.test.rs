@@ -225,6 +225,7 @@ fn names(events: &[SessionEvent]) -> Vec<&'static str> {
             SessionEvent::TitleCalled(_) => "TitleCalled",
             SessionEvent::TitleSet(_) => "TitleSet",
             SessionEvent::TitleFailed(_) => "TitleFailed",
+            SessionEvent::StoreSetAside(_) => "StoreSetAside",
         })
         .collect()
 }
@@ -830,32 +831,125 @@ fn a_start_with_no_time_records_no_moment_and_no_alarm_can_end_it() {
     assert_eq!(made.alarm("runner", Timestamp::UNIX_EPOCH, at(10)), vec![]);
 }
 
-/// A record that is set aside lets a worker go on by itself, with a new run; a worker of her own has no command to run it in, so it waits
-/// for her resume.
+fn damaged_fact(n: u32) -> RecordRunEnded {
+    let mut f = ended_fact(n, Ending::CouldNotStart, 100);
+    f.store_damaged = true;
+    f.unreadable = "run.db".into();
+    f
+}
+
+fn set_aside_fact(n: u32, still_waits: bool) -> RecordStoreSetAside {
+    RecordStoreSetAside {
+        run: run_name(n),
+        still_waits,
+    }
+}
+
+fn damaged_state(kind: Kind) -> (Vec<SessionEvent>, DefaultSession) {
+    let given = vec![
+        opened_ev(kind, false),
+        wanted_ev(1, StartWhy::First),
+        made_ev(1),
+        started_ev(1, "c1"),
+    ];
+    let (events, state) = after(given.clone(), damaged_fact(1));
+    (then(given, events), state)
+}
+
+/// A session whose last run ended with a store that cannot be read refuses a start, by its own record, whoever asks and for whatever
+/// reason, and says the run and the file; a plain end refuses nothing.
 #[test]
-fn a_record_set_aside_starts_a_child_by_itself_and_a_worker_of_her_own_not_at_all() {
-    let child = s(resting());
+fn a_start_is_refused_after_a_run_whose_store_cannot_be_read_until_it_is_set_aside() {
+    for kind in [Kind::Own, Kind::Child] {
+        let (_, state) = damaged_state(kind);
+        for why in [StartWhy::Resume, StartWhy::Message, StartWhy::Yes] {
+            assert_eq!(
+                state.start(&start_cmd(why), at(200)),
+                Err(StoreIsDamaged {
+                    run: run_name(1),
+                    unreadable: "run.db".into()
+                }
+                .into()),
+                "{kind:?} {why:?}"
+            );
+        }
+    }
+    let (_, plain) = after(running(), ended_fact(1, Ending::Killed, 100));
+    assert!(plain.start(&start_cmd(StartWhy::Resume), at(200)).is_ok());
+}
+
+/// The fact records that the store stands in the way no more, and a start is taken again. A repeat, or a run that is not the last,
+/// records nothing.
+#[test]
+fn a_store_set_aside_is_recorded_once_and_for_the_last_run_only() {
+    let (given, state) = damaged_state(Kind::Own);
+    let events = state.store_set_aside(&set_aside_fact(1, false), at(300));
+    assert_eq!(
+        names(&events),
+        ["StoreSetAside"],
+        "a worker of her own: no start"
+    );
+    let after_aside = s(then(given.clone(), events.clone()));
     assert_eq!(
         names(
-            &child
-                .start(&start_cmd(StartWhy::StoreAside), at(5))
+            &after_aside
+                .start(&start_cmd(StartWhy::Resume), at(400))
                 .expect("a start")
         ),
         ["StartWanted"]
+    );
+    assert_eq!(
+        after_aside.store_set_aside(&set_aside_fact(1, false), at(301)),
+        vec![]
+    );
+    assert_eq!(
+        state.store_set_aside(&set_aside_fact(2, false), at(300)),
+        vec![],
+        "not this session's last run"
+    );
+}
+
+/// A child does not wait for a resume: the same step that records it starts it, unless its worker rests all the same or a run lives.
+#[test]
+fn a_store_set_aside_starts_a_child_by_itself_and_not_a_worker_that_rests_or_one_of_hers() {
+    let (_, child) = damaged_state(Kind::Child);
+    assert_eq!(
+        names(&child.store_set_aside(&set_aside_fact(1, false), at(300))),
+        ["StoreSetAside", "StartWanted"]
+    );
+    assert_eq!(
+        names(&child.store_set_aside(&set_aside_fact(1, true), at(300))),
+        ["StoreSetAside"],
+        "its worker rests: stopped, or waits for a yes"
+    );
+    // A session that a clear began has had no run, and the worker's damage is of the session before: it starts, and records nothing.
+    let fresh = s(resting());
+    assert_eq!(
+        names(&fresh.store_set_aside(&set_aside_fact(0, false), at(300))),
+        ["StartWanted"]
+    );
+    assert_eq!(
+        fresh.store_set_aside(&set_aside_fact(0, true), at(300)),
+        vec![]
+    );
+    // A repeat that is late, for a session that has had runs since and rested, starts nothing.
+    let rested = s(then(
+        damaged_state(Kind::Child).0,
+        vec![StoreSetAside { run: run_name(1) }.into()],
+    ));
+    assert_eq!(
+        rested.store_set_aside(&set_aside_fact(1, false), at(900)),
+        vec![]
+    );
+    // A run lives: nothing is started beside it.
+    assert_eq!(
+        s(running()).store_set_aside(&set_aside_fact(1, false), at(300)),
+        vec![]
     );
     let own = s(vec![opened_ev(Kind::Own, false)]);
     assert_eq!(
-        own.start(&start_cmd(StartWhy::StoreAside), at(5))
-            .expect("no refusal"),
+        own.store_set_aside(&set_aside_fact(0, false), at(300)),
         vec![]
-    );
-    // Her resume is her own: it starts.
-    assert_eq!(
-        names(
-            &own.start(&start_cmd(StartWhy::Resume), at(5))
-                .expect("a start")
-        ),
-        ["StartWanted"]
     );
 }
 

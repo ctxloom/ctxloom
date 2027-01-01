@@ -33,6 +33,7 @@ message ToSession {
     ctxloom.next.session.v1.StartSession start_session = 4;
     ctxloom.next.session.v1.ClearSession clear_session = 5;
     ctxloom.next.session.v1.EndSession end_session = 6;
+    ctxloom.next.session.v1.RecordStoreSetAside record_store_set_aside = 7;
   }
 }
 

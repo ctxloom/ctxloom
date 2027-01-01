@@ -1330,6 +1330,8 @@ fn a_damaged_store_is_told_once_and_set_aside_the_next_run_is_passed_what_it_hel
         why: String::new(),
     });
     assert_eq!(names(&events), ["StoreSetAside"]);
+    // For the policy: the run whose store it was, which the session compares with its last run.
+    assert!(matches!(&events[0], WorkerEvent::StoreSetAside(a) if a.run == "r"));
     assert_eq!(
         w(ready()).store_set_aside(&RecordStoreSetAside {
             r#where: "/old".into(),

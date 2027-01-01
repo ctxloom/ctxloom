@@ -4,7 +4,8 @@
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use session::domain::{
-    ClearSession, EndSession, OpenSession, OpensAs, SessionRoot, StartSession, StopSession,
+    ClearSession, EndSession, OpenSession, OpensAs, RecordStoreSetAside, SessionRoot, StartSession,
+    StopSession,
 };
 use words_v2::domain::StartWhy;
 use worker_v2::domain::{
@@ -39,6 +40,15 @@ pub fn opens_as(starts: Starts) -> OpensAs {
         Starts::Sleeps => OpensAs::Sleeping,
         _ => OpensAs::Resting,
     }
+}
+
+/// What the session is told of a store that was set aside: the run whose store it was, and whether the worker rests all the same. The
+/// session decides by its own record whether that run was its last and whether it starts.
+fn store_aside(e: &StoreSetAside) -> Option<RecordStoreSetAside> {
+    (e.session != 0).then(|| RecordStoreSetAside {
+        run: e.run.clone(),
+        still_waits: e.still_waits,
+    })
 }
 
 /// A start for a message: the session decides by its own state whether it is wanted (it runs, is being started, was given up or stopped).
@@ -116,18 +126,10 @@ impl ToSession for DefaultToSession {
     }
 
     fn store_set_aside(&self, e: &StoreSetAside, _: &PolicyContext) -> Said {
-        if e.session == 0 || e.still_waits {
+        let Some(fact) = store_aside(e) else {
             return Ok(Outputs::new());
-        }
-        Ok(Outputs::new().send_to(
-            root_of(&e.name, e.session),
-            StartSession {
-                why: StartWhy::StoreAside,
-                yes: false,
-                may_miss: false,
-                over_run: String::new(),
-            },
-        ))
+        };
+        Ok(Outputs::new().send_to(root_of(&e.name, e.session), fact))
     }
 
     fn person_answered(&self, e: &PersonAnswered, _: &PolicyContext) -> Said {
@@ -173,3 +175,7 @@ impl ToSession for DefaultToSession {
         Ok(Outputs::new())
     }
 }
+
+#[cfg(test)]
+#[path = "default_to_session.test.rs"]
+mod tests;

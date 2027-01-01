@@ -616,6 +616,8 @@ message StoreSetAside {
   string name = 3;
   string orchestrator = 4;
   bool still_waits = 5;
+  // For the policy: the run whose store it was.
+  string run = 6;
 }
 
 message PersonAsked {

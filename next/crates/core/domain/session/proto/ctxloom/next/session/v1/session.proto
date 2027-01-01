@@ -34,6 +34,7 @@ message Session {
     RecordTitleCalled record_title_called = 31;
     RecordTitleFailed record_title_failed = 32;
     io.angzarr.scheduler.v1.RecordAlarm record_alarm = 33;
+    RecordStoreSetAside record_store_set_aside = 34;
   }
   // The alarm's events (the scheduler's fact has none of its own).
   message RecordAlarm {
@@ -91,6 +92,7 @@ message StartSession {
   message Refuses {
     InUse in_use = 1;
     SessionIsOver session_is_over = 2;
+    StoreIsDamaged store_is_damaged = 3;
   }
   ctxloom.next.words.v2.StartWhy why = 1;
   bool yes = 2;
@@ -234,6 +236,19 @@ message RecordRunEnded {
   string problem = 16;
   // Whether something is left with the run: a message that it was passed and that is neither answered nor cut on purpose.
   bool left = 17;
+}
+
+// The worker reports that the store of a run was set aside, so that it stands in the way of a start no more.
+message RecordStoreSetAside {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    StoreSetAside store_set_aside = 1;
+    StartWanted start_wanted = 2;
+  }
+  // The run whose store it was.
+  string run = 1;
+  // Whether the worker rests all the same: it is stopped, say, or waits for a yes.
+  bool still_waits = 2;
 }
 
 message RecordNotSettled {
@@ -427,6 +442,11 @@ message RunEnded {
   string problem = 15;
 }
 
+// The store of the session's last run stands in the way of a start no more.
+message StoreSetAside {
+  string run = 1;
+}
+
 message SessionGivenUp {
   string run = 1;
   // For the worker: since when, how many tries, the last cause.
@@ -467,6 +487,11 @@ message TitleFailed {
 
 message SessionIsOver {}
 message InUse {}
+// The last run of the session ended with a store that cannot be read, and it has not been set aside: the run, and the file.
+message StoreIsDamaged {
+  string run = 1;
+  string unreadable = 2;
+}
 message NoModelForTitles {}
 
 // ---- enums

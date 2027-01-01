@@ -2087,6 +2087,74 @@ fn a_directory_whose_rights_were_taken_away_goes_with_the_repository_and_a_link_
     assert!(victim.join("keep").exists());
 }
 
+/// A directory that the agent made so deep that no path names it (beyond what the system takes in a path) goes with the repository too:
+/// it is taken away by steps from an open directory, not by its name.
+#[test]
+fn a_directory_too_deep_for_any_path_goes_with_the_repository() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    // The shell's own `cd` keeps a path and gives up beyond the limit; Python's steps one directory at a time.
+    let made = std::process::Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            "import os, sys\nos.chdir(sys.argv[1])\nfor _ in range(6000):\n    os.mkdir('d'); os.chdir('d')\nopen('file', 'w').write('deep')",
+        ])
+        .arg(rig.tree.repository().path().join("refs"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let tip = rig.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter"]);
+    // A taking away that holds a directory open for each level needs as many files as the tree is deep: a process has few by default
+    // (this test is a process of its own under nextest).
+    let limit = libc::rlimit {
+        rlim_cur: 256,
+        rlim_max: 256,
+    };
+    assert_eq!(
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) },
+        0
+    );
+    let brought = rig.settle_all();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert!(
+        !rig.tree.repository().dir().exists(),
+        "the repository is gone: {brought:?}"
+    );
+    assert_eq!(
+        rig.branch_tip("ctxloom/swift-otter"),
+        tip,
+        "and its work is in"
+    );
+}
+
+/// A taking away that was ended halfway leaves a repository that is no repository (its work is in the project already): the next start
+/// only takes it away, it does not read it with a second box again, and it does not say that its work could not be brought in.
+#[test]
+fn a_repository_that_was_half_taken_away_is_only_taken_away_at_the_next_start() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    let first = rig.bring();
+    assert_eq!(first.stays, None, "{first:?}");
+    let streams = rig.fake.state().streams.len();
+    // What a start that was ended in the middle of the taking away leaves: a repository without its head, and the word that it is
+    // being taken away.
+    let repository = rig.tree.repository().path();
+    std::fs::remove_file(repository.join("HEAD")).unwrap();
+    let boxes = rig.tree.repository().dir().parent().unwrap().to_path_buf();
+    std::fs::write(boxes.join("swift-otter.delete-only"), "").unwrap();
+    let brought = rig.settle_all();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert!(brought.lines.is_empty(), "{brought:?}");
+    assert_eq!(
+        rig.fake.state().streams.len(),
+        streams,
+        "no second box reads what is half gone"
+    );
+    assert!(!rig.tree.repository().dir().exists());
+    assert!(!boxes.join("swift-otter.delete-only").exists());
+}
+
 /// When the work is in and only the deleting failed, the command says that, names the directory, does not say that the work is not in,
 /// and keeps the record so that the next start tries the deleting again.
 #[test]

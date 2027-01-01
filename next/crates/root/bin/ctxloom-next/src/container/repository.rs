@@ -112,6 +112,17 @@ impl BoxRepository {
         self.dir.join("repository")
     }
 
+    /// The word that the repository is being taken away, and is to be only that from now on: it lies beside the directory of the boxes, not
+    /// in it, so that the taking away does not take it first. It is written when all that the repository held is in the project.
+    pub(crate) fn delete_mark(&self) -> PathBuf {
+        let name = self.dir.file_name().unwrap_or_default().to_os_string();
+        let mut file = name;
+        file.push(".delete-only");
+        self.dir
+            .parent()
+            .map_or_else(|| PathBuf::from(&file), |boxes| boxes.join(&file))
+    }
+
     /// The file that names the repository, which lies over the worktree's `.git` inside the box.
     pub(crate) fn gitfile(&self) -> PathBuf {
         self.dir.join("gitfile")

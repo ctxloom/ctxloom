@@ -169,13 +169,20 @@ impl Bring<'_> {
     /// repository. The ref goes first: a kill between the two leaves a repository that the next start brings in again, and nothing is
     /// lost by that.
     pub(crate) fn bring_and_settle(&self) -> Brought {
-        if !self.repository.exists(self.fs) {
+        // What an earlier start began to take away is only taken away: all that it held was in the project before that began, and what
+        // is left of it is no repository to read.
+        let deleting = self
+            .fs
+            .symlink_metadata(&self.repository.delete_mark())
+            .is_ok();
+        if deleting || !self.repository.exists(self.fs) {
             // What an earlier start could not take away is tried again: the record is there, and nothing is left to bring in.
             let mut brought = Brought::default();
-            if self
-                .fs
-                .symlink_metadata(&self.repository.dir().join("record.json"))
-                .is_ok()
+            if deleting
+                || self
+                    .fs
+                    .symlink_metadata(&self.repository.dir().join("record.json"))
+                    .is_ok()
             {
                 self.take_away(&mut brought);
             }
@@ -212,20 +219,6 @@ impl Bring<'_> {
         }
     }
 
-    /// Gives back the rights that the agent took away from what lies in `dir`, a directory at a time and without following a link: a
-    /// link is a link, whatever it leads to.
-    fn give_back_rights(&self, dir: &Path) {
-        let _ = self.fs.set_permissions(dir, Mode::DIR);
-        let Ok(entries) = self.fs.read_dir(dir) else {
-            return;
-        };
-        for entry in entries {
-            if entry.kind == file_system::Kind::Dir {
-                self.give_back_rights(&dir.join(&entry.name));
-            }
-        }
-    }
-
     /// The lock of this repository, taken without waiting.
     fn lock(&self) -> Result<std::fs::File, String> {
         let at = self.repository.dir().join("bring.lock");
@@ -249,9 +242,16 @@ impl Bring<'_> {
         ] {
             let _ = self.git_text(&self.site.orchestrator_dir, &["update-ref", "-d", &name]);
         }
-        self.give_back_rights(self.repository.dir());
-        let gone = self.fs.remove_dir_all(self.repository.dir());
+        let mark = self.repository.delete_mark();
+        // Where the word cannot be written (the directory of the boxes cannot be written to) the taking away cannot be done either, and
+        // says so in its own error below.
+        let _ = self.fs.write_atomic(&mark, b"", Perms::Exact(Mode::FILE));
+        let gone = self
+            .fs
+            .real_path(self.repository.dir())
+            .and_then(|real| super::remove_tree::remove_tree(&real));
         let Err(e) = gone else {
+            let _ = self.fs.remove_file(&mark);
             return None;
         };
         // Whatever is left is not a repository to bring in: the record is there for the deleting alone.

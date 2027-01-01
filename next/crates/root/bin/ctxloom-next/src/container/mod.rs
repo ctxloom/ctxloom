@@ -10,6 +10,7 @@ mod passwords;
 mod place;
 mod project;
 mod proxy_watch;
+mod remove_tree;
 mod render;
 mod repository;
 #[cfg(test)]

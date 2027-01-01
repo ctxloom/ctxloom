@@ -875,3 +875,28 @@ fn every_container_is_made_with_dockers_list_of_system_calls_named() {
         assert_eq!(bytes, include_bytes!("../seccomp/default.json"));
     }
 }
+
+/// Whether the runtime can hold a limit on memory is asked of it: podman without the memory controller for the user (a system without
+/// the delegation) cannot, and says so; with it, it can. Docker is taken to be able.
+#[test]
+fn whether_a_runtime_can_limit_memory_is_asked_of_it() {
+    for (said, can) in [
+        ("[cpu memory pids]", true),
+        ("[cpu pids]", false),
+        ("[]", false),
+    ] {
+        let lab = Lab::new();
+        lab.runtime(
+            "podman",
+            &format!("case \"$1\" in info) echo '{said}';; esac"),
+        );
+        assert_eq!(
+            lab.runtimes().open(Runtime::Podman).can_limit_memory(),
+            can,
+            "{said}"
+        );
+    }
+    let lab = Lab::new();
+    lab.runtime("docker", "echo");
+    assert!(lab.runtimes().open(Runtime::Docker).can_limit_memory());
+}

@@ -64,6 +64,12 @@ pub trait ContainerRuntime: Send + Sync {
     /// The image that `reference` (a tag or an id) names, if it is there.
     fn image(&self, reference: &str) -> Result<Option<ImageFacts>, RuntimeError>;
 
+    /// Whether this runtime, for this user, can hold a limit on the memory of a box: a rootless podman on a system that does not give the
+    /// user the memory controller cannot, and makes a box without the limit. Docker is taken to be able.
+    fn can_limit_memory(&self) -> bool {
+        true
+    }
+
     /// The images that carry the label `label`, whatever its value.
     fn images_labelled(&self, label: &str) -> Result<Vec<ImageFacts>, RuntimeError>;
 

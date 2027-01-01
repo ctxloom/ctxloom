@@ -474,7 +474,7 @@ mod agent {
     use super::{a_closed, has};
     use crate::args::{create_agent, start_agent};
 
-    fn an_agent() -> AgentBox {
+    pub(super) fn an_agent() -> AgentBox {
         AgentBox {
             name: "ctxloom-next-o1-agent".into(),
             image: "sha256:abc".into(),
@@ -856,4 +856,18 @@ fn the_list_of_system_calls_is_named_right_after_the_word_that_creates() {
         ["create", "--security-opt=seccomp=/run/s.json"]
     );
     assert_eq!(secured[2..], ["--name", "x"]);
+}
+
+/// A box that is given no memory size (the runtime cannot hold one) is made without the words that name it.
+#[test]
+fn an_agents_box_that_is_given_no_size_of_memory_names_none() {
+    let mut agent = agent::an_agent();
+    agent.memory_mb = 0;
+    for runtime in Runtime::PREFERENCE {
+        let args = crate::args::create_agent(runtime, &agent, (1, 1));
+        assert!(
+            args.iter().all(|a| !a.starts_with("--memory")),
+            "{runtime:?}: {args:?}"
+        );
+    }
 }

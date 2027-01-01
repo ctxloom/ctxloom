@@ -155,7 +155,9 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
         "--log-driver=none",
     ]));
     // Its memory, as its runner was told to give it, with no swap; and the temporary directories, each empty at the start.
-    args.extend(memory(agent.memory_mb));
+    if agent.memory_mb > 0 {
+        args.extend(memory(agent.memory_mb));
+    }
     args.push(tmpfs(runtime, "/tmp", &format!("{AGENT_TMP_MB}m")));
     args.push(tmpfs(runtime, "/var/tmp", "256m"));
     args.push(tmpfs(runtime, "/run", "64m"));
@@ -399,6 +401,11 @@ pub fn running(name: &str) -> Vec<String> {
 /// Waits until a box has ended; it says its exit code, and fails where there is no such box.
 pub fn wait_ended(name: &str) -> Vec<String> {
     words(&["wait", name])
+}
+
+/// What podman is asked for the controllers that its user has: `memory` must be among them for a limit on memory to hold.
+pub fn cgroup_controllers() -> Vec<String> {
+    words(&["info", "--format", "{{.Host.CgroupControllers}}"])
 }
 
 /// Whether the runtime ended a program of the box because its memory ran out: `true` or `false`.

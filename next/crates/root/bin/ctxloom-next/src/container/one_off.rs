@@ -463,6 +463,15 @@ impl OneOffBox {
         };
         mounts.extend(self.more_mounts());
         mounts.extend(self.plugin_mounts());
+        // Where the runtime cannot hold a limit on memory the start goes on without one, and says so.
+        let memory_mb = if self.runtime.can_limit_memory() {
+            self.memory_mb
+        } else {
+            crate::tell::line(
+                "warning: the container runtime cannot limit the memory of a container here (its user has no memory controller); this one has no limit",
+            );
+            0
+        };
         let agent = AgentBox {
             name: self.box_name(),
             image: self.image.clone(),
@@ -474,7 +483,7 @@ impl OneOffBox {
             command: std::iter::once(self.program(command))
                 .chain(command.args.iter().cloned())
                 .collect(),
-            memory_mb: self.memory_mb,
+            memory_mb,
         };
         // The proxy is kept up for as long as the way is there.
         proxy_watch::spawn(

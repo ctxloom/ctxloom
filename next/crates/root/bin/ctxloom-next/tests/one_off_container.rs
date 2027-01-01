@@ -1113,6 +1113,34 @@ fn the_memory_of_the_box_is_what_her_own_settings_say_and_has_no_swap() {
     assert_eq!(shelled_ok(&events), vec![true], "{events:?}\n{said}");
 }
 
+/// When the program that the runtime ends for want of memory is the agent itself, the end of the request says "memory", and the request
+/// fails; nothing else of the machine is taken.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn an_agent_that_wants_more_than_the_boxs_memory_is_ended_and_the_end_says_memory() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world
+        .d
+        .settings
+        .insert("container.memory".to_owned(), "268435456".to_owned());
+    world.plan(AGENT)["held"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run --one-shot "fill""#)
+        .expect("started");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"alloc","mb":900}))
+        .expect("ordered");
+    let ran = world.started[0].wait();
+    assert_ne!(ran.code, Some(0), "{}", ran.said());
+    assert!(ran.stderr.contains("memory"), "{}", ran.said());
+    assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
+}
+
 /// A rebase that the agent left half done (its list has an `exec` line): nothing is run outside, its list is never read, and the tree
 /// stays with what it committed; the end says that a rebase was half done.
 #[test]

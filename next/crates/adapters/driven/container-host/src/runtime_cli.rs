@@ -276,6 +276,25 @@ impl ContainerRuntime for CliRuntime {
         args::host_name(self.program.runtime)
     }
 
+    fn can_limit_memory(&self) -> bool {
+        match self.program.runtime {
+            Runtime::Docker => true,
+            // A rootless podman holds a limit on memory only where its user has the memory controller; what it cannot say is taken to hold.
+            Runtime::Podman => self
+                .program
+                .ok(
+                    &args::cgroup_controllers(),
+                    ASK_WITHIN,
+                    "ask for the controllers",
+                )
+                .map_or(true, |ran| {
+                    ran.stdout
+                        .split(|c: char| !c.is_alphanumeric())
+                        .any(|w| w == "memory")
+                }),
+        }
+    }
+
     fn build(
         &self,
         build: &ImageBuild,

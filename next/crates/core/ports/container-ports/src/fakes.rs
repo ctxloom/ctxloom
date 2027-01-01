@@ -54,6 +54,8 @@ pub struct FakeState {
     pub ready: bool,
     /// The agents' boxes that were started, in order.
     pub agents: Vec<AgentBox>,
+    /// The runtime cannot hold a limit on memory.
+    pub cannot_limit_memory: bool,
     /// Whether the runtime says of the next agent's box that a program of it was ended for want of memory.
     pub agent_out_of_memory: bool,
     /// What an agent's box says on its two outputs and how it ends, for the next one that is started: stdout, stderr, exit code.
@@ -222,6 +224,10 @@ impl ContainerRuntime for FakeRuntime {
                 stderr: Box::new(std::io::Cursor::new(complained.into_bytes())),
             },
         ))
+    }
+
+    fn can_limit_memory(&self) -> bool {
+        !self.state().cannot_limit_memory
     }
 
     fn run_stream(

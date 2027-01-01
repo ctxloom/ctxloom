@@ -875,6 +875,7 @@ impl Agent {
             "connect" => self.connect(order),
             "commit" => self.commit(text),
             "shell" => self.shell(text),
+            "alloc" => Self::alloc(order),
             "ask" => self.ask(order),
             "ask_on_screen" => {
                 let tool = order
@@ -1028,6 +1029,18 @@ impl Agent {
             },
         );
         self.event(json!({"ev":"shelled","ok":ok,"said":said}));
+    }
+
+    /// Takes `mb` megabytes of memory and touches every page, and keeps them: a test that a container's limit on memory ends the agent
+    /// itself has the agent be the program that wants more.
+    fn alloc(order: &Value) {
+        let mb = order.get("mb").and_then(Value::as_u64).unwrap_or(0);
+        let mut taken: Vec<u8> = Vec::new();
+        for _ in 0..mb {
+            taken.extend(std::iter::repeat_n(1u8, 1 << 20));
+        }
+        std::hint::black_box(&taken);
+        std::mem::forget(taken);
     }
 
     /// Tries a connection from where the agent is: `addr` is `host:port`, or `proxy` for the proxy that the environment names. It says

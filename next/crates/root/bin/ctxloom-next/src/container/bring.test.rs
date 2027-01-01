@@ -347,7 +347,7 @@ fn other_branches_and_the_stash_come_numbered_and_a_tag_is_only_named() {
     // Nothing of the throwaway refs is left.
     assert_eq!(
         rig.project_git(&["for-each-ref", "refs/ctxloom/", "--format=%(refname)"]),
-        "refs/ctxloom/in/swift-otter"
+        "refs/ctxloom/at/swift-otter\nrefs/ctxloom/in/swift-otter"
     );
 }
 
@@ -1355,15 +1355,6 @@ struct Other {
 }
 
 impl Rig {
-    fn other(&self, worker: &str) -> Other {
-        let site = tree_ports::WorkerSite {
-            worker: worker.to_owned(),
-            ..self.site()
-        };
-        let tree = OneOffTree::make(&self.w.trees, &self.w.fs, &self.w.git, &site).unwrap();
-        Other { tree, site }
-    }
-
     fn bring_other(&self, other: &Other, owner: &str) -> Brought {
         Bring {
             fs: &self.w.fs,
@@ -1664,4 +1655,37 @@ fn an_index_lock_of_ours_is_removed_and_one_that_may_be_hers_is_said_and_left() 
     assert!(said(&brought).contains("index.lock"), "{brought:?}");
     assert!(!lock.exists());
     assert_ne!(rig.branch_tip("ctxloom/swift-otter"), tip);
+}
+
+/// The person committed on the agent's branch while the box worked: hers stays where it is, the agent's work comes in beside it as a
+/// numbered branch, the command says so, and a bring-in made again does not make it twice.
+#[test]
+fn the_persons_commits_on_the_agents_branch_are_kept_and_the_agents_work_comes_in_beside_them() {
+    let rig = rig(&[]);
+    rig.commit("agent");
+    rig.w.put(&rig.tree.folder().join("hers.txt"), "hers");
+    rig.w.run(rig.tree.folder(), &["add", "hers.txt"]);
+    rig.w
+        .run(rig.tree.folder(), &["commit", "-q", "-m", "hers"]);
+    let hers = rig.branch_tip("ctxloom/swift-otter");
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(rig.branch_tip("ctxloom/swift-otter"), hers, "hers stays");
+    assert_eq!(
+        rig.project_git(&["log", "-1", "--format=%s", "ctxloom/swift-otter-2"]),
+        "agent"
+    );
+    let text = said(&brought);
+    assert!(
+        text.contains("hers") && text.contains("swift-otter-2"),
+        "{text}"
+    );
+    let again = rig.bring();
+    assert_eq!(again.stays, None, "{again:?}");
+    assert_eq!(
+        rig.project_git(&["branch", "--list", "ctxloom/swift-otter-*"])
+            .lines()
+            .count(),
+        1
+    );
 }

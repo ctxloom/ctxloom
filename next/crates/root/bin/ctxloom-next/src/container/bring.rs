@@ -202,6 +202,10 @@ impl Bring<'_> {
             &self.site.orchestrator_dir,
             &["update-ref", "-d", &BoxRepository::in_ref(self.site)],
         );
+        let _ = self.git_text(
+            &self.site.orchestrator_dir,
+            &["update-ref", "-d", &BoxRepository::at_ref(self.site)],
+        );
         // The record goes first: what is left of a repository that could not be taken away whole is no repository to bring in again.
         let _ = self
             .fs
@@ -279,7 +283,7 @@ impl Bring<'_> {
             },
         };
         if let Some(tip) = &now {
-            self.move_branch(tip, brought)?;
+            self.move_branch(tip, &last, brought)?;
         }
         // The rest, in a bundle of its own: damage there does not hold up what came in above.
         let after = self
@@ -536,12 +540,49 @@ impl Bring<'_> {
 
     /// The request's branch is moved to `tip`, from where it stands, and the index of the tree outside is made to agree with it: what
     /// the worktree then shows is what is not committed.
-    fn move_branch(&self, tip: &str, brought: &mut Brought) -> Result<(), String> {
+    fn move_branch(&self, tip: &str, last: &str, brought: &mut Brought) -> Result<(), String> {
         let project = &self.site.orchestrator_dir;
         let full = format!("refs/heads/{}", self.branch);
         let now = self
             .git_text(project, &["rev-parse", "--verify", "--quiet", &full])
             .unwrap_or_default();
+        // The branch stands neither where the last bring-in left it nor where the box's work ends: the person committed on it meanwhile.
+        // Hers stays, and the agent's work comes in beside it.
+        let at = self
+            .git_text(
+                project,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{}^{{commit}}", BoxRepository::at_ref(self.site)),
+                ],
+            )
+            .unwrap_or_else(|_| last.to_owned());
+        if !now.is_empty() && now != tip && now != at && !self.is_ancestor(&now, tip)? {
+            let taken = self
+                .git_text(
+                    project,
+                    &[
+                        "for-each-ref",
+                        "--format=%(objectname)",
+                        &format!("refs/heads/{}-*", self.branch),
+                    ],
+                )
+                .unwrap_or_default();
+            if !taken.lines().any(|id| id == tip) {
+                self.numbered(
+                    tip,
+                    &format!(
+                        "what the agent committed on {} (the branch has commits of hers, which stay)",
+                        self.branch
+                    ),
+                    &mut 1,
+                    brought,
+                )?;
+            }
+            return Ok(());
+        }
         // A mark is there from before the branch is moved until the index of the tree agrees with it: a kill between the two is made
         // good by the next bring-in, which finds the branch where it should be and the mark still there.
         let mark = self.repository.dir().join("moving");
@@ -564,6 +605,12 @@ impl Bring<'_> {
                     })?;
             }
             let _ = self.fs.remove_file(&mark);
+        }
+        if at != tip {
+            self.git_text(
+                project,
+                &["update-ref", &BoxRepository::at_ref(self.site), tip],
+            )?;
         }
         if !self.is_ancestor(self.base, tip)? {
             brought.lines.push(format!(

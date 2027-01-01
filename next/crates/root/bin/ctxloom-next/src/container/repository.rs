@@ -347,6 +347,12 @@ impl BoxRepository {
         Ok(all)
     }
 
+    /// The ref of the project that names where the bring-in last left the request's branch: what the branch may be found at, if nobody
+    /// but the bring-in has committed on it.
+    pub(crate) fn at_ref(site: &WorkerSite) -> String {
+        format!("refs/ctxloom/at/{}", site.worker)
+    }
+
     /// The ref of the project that names what was last brought in, and keeps what the box borrows from being taken by `git gc`.
     pub(crate) fn in_ref(site: &WorkerSite) -> String {
         format!("refs/ctxloom/in/{}", site.worker)

@@ -33,7 +33,7 @@ use session_app::default_start_maker::DefaultStartMaker;
 use session_app::default_stop_to_run::DefaultStopToRun;
 use session_app::default_to_run::DefaultToRun;
 use session_app::{Making, NoRunners, Refused, RunKeys, Runners, StartMaking, TakesBack};
-use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
+use words_v2::domain::{Kind, Opening, Setup, StartWhy};
 use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 
 use session_views::Views;
@@ -119,6 +119,11 @@ pub const BEGINNING: worker_ports::Moment = worker_ports::Moment::new("new-core-
 pub const WORKTREE_MAKING: worker_ports::Moment =
     worker_ports::Moment::new("new-core-worktree-making");
 pub const WORKTREE_MADE: worker_ports::Moment = worker_ports::Moment::new("new-core-worktree-made");
+
+/// Reached before the policy that tells a worker that the record of its run cannot be read sends its fact: a scenario holds it here, so
+/// that the session has the damage and the worker has not heard.
+pub const DAMAGE_TOLD: worker_ports::Moment =
+    worker_ports::Moment::new("session-told-worker-damage");
 
 /// How long a command of the person's door is waited for.
 const LIMIT: Duration = Duration::from_secs(30);
@@ -291,7 +296,10 @@ impl NewCore {
             // What angzarr marks as an alert (an event held with its alert, a dead letter, a suspended handler) is a line of the log.
             .on_serve_report(alerts::listener(|line| eprintln!("new core: {line}")))
             // The session's stream is the runners' door's to serve, to this machine only.
-            .exposed(Exposure::new([("session", Reach::Loopback)]))
+            .exposed(Exposure::new([
+                ("session", Reach::Loopback),
+                ("worker", Reach::Loopback),
+            ]))
             .start()
             .await?,
         );
@@ -583,6 +591,7 @@ fn wanted(session: &str, run: &str, asked: &OpenSession) -> StartWanted {
         conversation: String::new(),
         resumes_cut_turn: false,
         until: Timestamp::UNIX_EPOCH,
+        for_message: false,
     }
 }
 
@@ -761,14 +770,7 @@ impl SessionKeeper for Keeper {
                     effort: String::new(),
                 })
                 .title(String::new())
-                .messages(vec![Message {
-                    id: call.as_str().to_owned(),
-                    text: asked.text,
-                    urgency: Urgency::Wake,
-                    from: "you".to_owned(),
-                    accepted: timestamp(self.clock.now()),
-                    may_wake: true,
-                }])
+                .request(asked.text)
                 .yes(false)
                 .may_miss(asked.degraded)
                 .opens_as(OpensAs::AtOnce)
@@ -902,6 +904,11 @@ async fn registry_of(
     registry.with(worker_app::adapters::ToSession(
         worker_app::default_to_session::DefaultToSession,
     ))?;
+    // The messages that the worker owes go to its present run, over the runners' connections: a policy of its own, so that a run that
+    // cannot be reached holds up no stop.
+    registry.with(worker_app::adapters::MessagesToRun(
+        worker_app::default_messages_to_run::DefaultMessagesToRun,
+    ))?;
     registry.with(worker_app::adapters::WorkerFiles(
         worker_app::default_worker_files::DefaultWorkerFiles {
             files: worker_app::HostFiles::new(files),
@@ -913,9 +920,10 @@ async fn registry_of(
     registry.with(worker_alarms_v2::adapters::WorkerAlarmsV2(
         worker_alarms_v2::default_worker_alarms_v2::DefaultWorkerAlarmsV2,
     ))?;
-    registry.with(session_app::adapters::ToWorker(
-        session_app::default_to_worker::DefaultToWorker,
-    ))?;
+    registry.with(session_app::adapters::ToWorker(ToWorkerAt {
+        inner: session_app::default_to_worker::DefaultToWorker,
+        moments: Arc::clone(&moments),
+    }))?;
     registry.with(session_alarms::adapters::Alarms(
         session_alarms::default_alarms::DefaultAlarms,
     ))?;
@@ -955,6 +963,79 @@ async fn registry_of(
         .limit(LIMIT),
     )?;
     Ok((registry, alarms))
+}
+
+/// The policy that tells the worker of what its session records, with [`DAMAGE_TOLD`] reached before it tells of a damaged record. It
+/// decides nothing of its own: each event goes to the policy itself.
+struct ToWorkerAt {
+    inner: session_app::default_to_worker::DefaultToWorker,
+    moments: Arc<dyn worker_ports::Moments>,
+}
+
+type ToldWorker = Result<
+    session_app::domain::Outputs<session_app::domain::ToWorkerSends>,
+    session_app::domain::Bug,
+>;
+
+impl session_app::domain::ToWorker for ToWorkerAt {
+    fn start_made(
+        &self,
+        e: &session::domain::StartMade,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.start_made(e, c)
+    }
+    fn model_chosen(
+        &self,
+        e: &session::domain::ModelChosen,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.model_chosen(e, c)
+    }
+    fn run_ended(
+        &self,
+        e: &session::domain::RunEnded,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        if e.store_damaged {
+            self.moments.reached(DAMAGE_TOLD);
+        }
+        self.inner.run_ended(e, c)
+    }
+    fn start_refused(
+        &self,
+        e: &session::domain::StartRefused,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.start_refused(e, c)
+    }
+    fn session_given_up(
+        &self,
+        e: &session::domain::SessionGivenUp,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.session_given_up(e, c)
+    }
+    fn session_ended(
+        &self,
+        e: &session::domain::SessionEnded,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.session_ended(e, c)
+    }
+    fn run_taken_over(
+        &self,
+        e: &session::domain::RunTakenOver,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.run_taken_over(e, c)
+    }
+    fn stream_deleted(&self, c: &session_app::domain::PolicyContext) -> ToldWorker {
+        self.inner.stream_deleted(c)
+    }
+    fn stream_ended(&self, c: &session_app::domain::PolicyContext) -> ToldWorker {
+        self.inner.stream_ended(c)
+    }
 }
 
 /// The reading of the start-maker: the moment is reached before it reads, which is not when the person's door judges the role.

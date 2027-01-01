@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use angzarr_embedded::Timestamp;
 use words_v2::domain::{Kind, Message, Opening, RefusedWhy, Setup, Urgency};
+use worker_rules::MESSAGE_LIMIT;
 
 use crate::domain::*;
 use words_v2::{apply_by_fold, emits, plus};
@@ -24,6 +25,16 @@ struct Question {
     what: Asks,
     until: Timestamp,
     change: Option<Change>,
+}
+
+/// A message that is not done with, and whether it was passed to a run before.
+#[derive(Clone, Debug, PartialEq)]
+struct Owed {
+    message: Message,
+    passed_before: bool,
+    /// It came after the latest stop or clear, which a run that the worker had not heard of may still be on its way to: the cut of that
+    /// stop is not its.
+    after_stop: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,7 +78,21 @@ pub struct DefaultWorker {
     writers: BTreeSet<String>,
     session: u32,
     awaited: bool,
-    held: Vec<Message>,
+    /// Every message that is not done with, whole, in the order of acceptance.
+    owed: Vec<Owed>,
+    /// How many messages this worker has accepted, each once: the place of the next.
+    accepted: u64,
+    /// The present run: the one that the worker heard of last and has neither stopped nor cleared, that has not refused a message, and
+    /// since which the worker was not halted. None without one.
+    run: String,
+    /// The run that was passed on last, so that a run it knows is not passed to twice.
+    passed_run: String,
+    /// The run that this worker has stopped or cleared: what a killed runner that never heard of it reports as cut, was cut on purpose.
+    stopped_run: String,
+    /// A stop or a clear came and no run has been passed anything since.
+    since_stop: bool,
+    /// A run of the next session that was heard of before the present session's end: kept until that session is the present one.
+    next_run: String,
     questions: Vec<Question>,
     closing: Option<Closing>,
     end_wanted: bool,
@@ -87,20 +112,8 @@ fn inside(directory: &str, file: &str) -> bool {
 words_v2::tx!(DefaultWorker, WorkerEvent);
 
 impl Tx {
-    /// What was held goes to the session, when nothing holds it any more.
-    fn release(&mut self) {
-        let session = self.state.target_session();
-        if session > 0 && !self.state.held.is_empty() {
-            let messages = self.state.held.clone();
-            self.push(MessagesPassedOn {
-                messages,
-                session,
-                name: self.state.name.clone(),
-            });
-        }
-    }
-
-    /// Whoever may wake a worker has done so: its directory is made first if it is missing, else what it held is passed on.
+    /// Whoever may wake a worker has done so: its directory is made first if it is missing. The start of the session that follows is
+    /// asked of the session by the policy, and the messages are passed on to the run that it makes.
     fn after_wake(&mut self) {
         let s = &self.state;
         if s.missing_worktree && !s.making {
@@ -110,8 +123,6 @@ impl Tx {
                 commit: s.commit.clone(),
             };
             self.push(wanted);
-        } else {
-            self.release();
         }
     }
 
@@ -167,24 +178,14 @@ impl DefaultWorker {
                 self.making = false;
                 self.missing_worktree = true;
             }
-            WorkerEvent::SessionWanted(e) => {
-                self.session = e.number;
-                self.awaited = false;
-                self.start_at_once = false;
-                self.held.clear();
-            }
+            WorkerEvent::SessionWanted(e) => self.fold_session_wanted(e),
             WorkerEvent::MessageAccepted(e) => self.fold_accepted(e),
             WorkerEvent::MessagesPassedOn(e) => self.fold_passed_on(e),
-            WorkerEvent::MessageTurnedDown(_) | WorkerEvent::EntryDismissed(_) => {}
+            WorkerEvent::MessagesSettled(e) => self.owed.retain(|o| !e.ids.contains(&o.message.id)),
+            WorkerEvent::MessagesLeft(e) => self.fold_left(e),
+            WorkerEvent::EntryDismissed(_) => {}
             WorkerEvent::MessageSent(_) => {}
-            WorkerEvent::WorkerStopped(e) => {
-                self.stopped = Some(e.until);
-                self.yes_host = false;
-                self.may_miss = false;
-                self.start_at_once = false;
-                self.questions.retain(|q| self.host.as_ref() != Some(&q.id));
-                self.host = None;
-            }
+            WorkerEvent::WorkerStopped(e) => self.fold_stopped(e),
             WorkerEvent::WorkerResumed(e) => {
                 self.stopped = None;
                 self.halted = None;
@@ -194,6 +195,7 @@ impl DefaultWorker {
             }
             WorkerEvent::WorkerSetUp(e) => self.fold_set_up(e),
             WorkerEvent::WorkerHalted(e) => {
+                self.run.clear();
                 self.halted = Some(e.why);
                 if e.why == HaltWhy::OldAgentRuns {
                     self.awaited = false;
@@ -210,7 +212,10 @@ impl DefaultWorker {
             WorkerEvent::StoreSetAside(_) => self.store_damaged = false,
             WorkerEvent::PersonAsked(e) => self.fold_asked(e),
             WorkerEvent::PersonAnswered(e) => self.fold_answered(e),
-            WorkerEvent::ClearAsked(_) => self.awaited = true,
+            WorkerEvent::ClearAsked(_) => {
+                self.awaited = true;
+                self.note_stop();
+            }
             WorkerEvent::CloseAsked(e) => {
                 self.closing = Some(Closing {
                     caller: e.caller.clone(),
@@ -254,6 +259,48 @@ impl DefaultWorker {
         }
     }
 
+    /// A new session has no run yet; one of it that was heard of before is the present one now.
+    fn fold_session_wanted(&mut self, e: &SessionWanted) {
+        self.session = e.number;
+        self.awaited = false;
+        self.start_at_once = false;
+        self.run.clear();
+        self.stopped_run.clear();
+        self.since_stop = false;
+        if session_number(&self.next_run) <= e.number {
+            self.next_run.clear();
+        }
+    }
+
+    fn fold_left(&mut self, e: &MessagesLeft) {
+        if self.run == e.run {
+            self.run.clear();
+        }
+    }
+
+    /// A stop or a clear: what is owed now is what it concerns, and the run that is present is the one it stopped. A second one, with no
+    /// run present, leaves the run that the first stopped.
+    fn note_stop(&mut self) {
+        if !self.run.is_empty() {
+            self.stopped_run = std::mem::take(&mut self.run);
+        }
+        for o in &mut self.owed {
+            o.after_stop = false;
+        }
+        self.since_stop = true;
+    }
+
+    /// The run that was stopped is remembered, so that what a killed runner reports of it, as cut, was cut on purpose.
+    fn fold_stopped(&mut self, e: &WorkerStopped) {
+        self.note_stop();
+        self.stopped = Some(e.until);
+        self.yes_host = false;
+        self.may_miss = false;
+        self.start_at_once = false;
+        self.questions.retain(|q| self.host.as_ref() != Some(&q.id));
+        self.host = None;
+    }
+
     fn fold_asked(&mut self, e: &PersonAsked) {
         self.questions.push(Question {
             id: e.id.clone(),
@@ -288,6 +335,7 @@ impl DefaultWorker {
     }
 
     fn fold_accepted(&mut self, e: &MessageAccepted) {
+        self.accepted = self.accepted.max(e.message.place + 1);
         if e.message.from != CTXLOOM {
             self.writers.insert(e.message.from.clone());
         }
@@ -295,21 +343,23 @@ impl DefaultWorker {
             self.stopped = None;
             self.halted = None;
         }
-        if e.session == 0 {
-            self.held.push(e.message.clone());
+        if !self.owed.iter().any(|o| o.message.id == e.message.id) {
+            self.owed.push(Owed {
+                message: e.message.clone(),
+                // One that goes to a run at once is passed to it: a later run has it as passed before.
+                passed_before: !e.run.is_empty(),
+                after_stop: self.since_stop,
+            });
         }
     }
 
     fn fold_passed_on(&mut self, e: &MessagesPassedOn) {
-        if e.session == 0 {
-            for m in &e.messages {
-                if !self.held.iter().any(|h| h.id == m.id) {
-                    self.held.push(m.clone());
-                }
-            }
-        } else {
-            self.held
-                .retain(|h| !e.messages.iter().any(|m| m.id == h.id));
+        self.since_stop = false;
+        self.run = e.run.clone();
+        self.passed_run = e.run.clone();
+        self.stopped_run.clear();
+        for o in &mut self.owed {
+            o.passed_before = true;
         }
     }
 
@@ -325,6 +375,9 @@ impl DefaultWorker {
             }
         }
         self.halted = None;
+        if session_number(&e.run) > self.session {
+            self.next_run = e.run.clone();
+        }
         let host = self.host.take();
         self.questions.retain(|q| host.as_ref() != Some(&q.id));
     }
@@ -335,18 +388,49 @@ impl DefaultWorker {
         self.kind == Some(Kind::Own)
     }
 
-    /// Whether something other than a wait holds the messages: they stay with the worker, and no message starts it.
-    fn holds_messages(&self) -> bool {
-        self.missing_worktree || self.store_damaged || self.host.is_some()
+    /// Whether something keeps the worker from working: its worktree or store is missing, the person is asked about the host, or it
+    /// waits (stopped, given up, refused). A message that wakes takes the last off.
+    fn rests_after(&self, wakes: bool) -> bool {
+        self.missing_worktree
+            || self.store_damaged
+            || self.host.is_some()
+            || (!wakes && (self.stopped.is_some() || self.halted.is_some()))
     }
 
-    /// The session that takes a message now, or none.
-    fn target_session(&self) -> u32 {
-        if self.session > 0 && !self.awaited && !self.holds_messages() {
-            self.session
+    /// Whether a start is wanted when the run refused: the worker does not rest and its session is started by messages.
+    fn start_wanted_after_left(&self) -> bool {
+        self.session_for_message() > 0
+            && !self.is_own()
+            && self.closing.is_none()
+            && !self.rests_after(false)
+    }
+
+    /// The run that a message goes to now, or none.
+    fn run_for_message(&self) -> String {
+        if self.awaited {
+            String::new()
         } else {
-            0
+            self.run.clone()
         }
+    }
+
+    /// The session that is asked to start for a message: the present one, unless the next is awaited or there is none yet.
+    fn session_for_message(&self) -> u32 {
+        if self.awaited {
+            0
+        } else {
+            self.session
+        }
+    }
+
+    /// Whether a start is wanted for a message that is accepted: no run, nothing that rests the worker or waits for the next session,
+    /// and a session that messages start (a person's own worker is started by a resume only).
+    fn start_wanted(&self, wakes: bool) -> bool {
+        self.run_for_message().is_empty()
+            && self.session_for_message() > 0
+            && !self.is_own()
+            && self.closing.is_none()
+            && !self.rests_after(wakes)
     }
 
     fn present_session(&self) -> u32 {
@@ -389,10 +473,16 @@ impl DefaultWorker {
         self.awaited
     }
 
-    /// The ids of the messages that no session has.
+    /// The ids of the messages that are owed, in the order of acceptance.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn held(&self) -> Vec<String> {
-        self.held.iter().map(|m| m.id.clone()).collect()
+    pub fn owed(&self) -> Vec<String> {
+        self.owed.iter().map(|o| o.message.id.clone()).collect()
+    }
+
+    /// The present run, or none.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn run(&self) -> &str {
+        &self.run
     }
 
     /// The children that are not closed.
@@ -416,13 +506,7 @@ impl DefaultWorker {
         }
     }
 
-    fn session_wanted(
-        &self,
-        number: u32,
-        starts: Starts,
-        run_goes_on: &str,
-        messages: Vec<Message>,
-    ) -> SessionWanted {
+    fn session_wanted(&self, number: u32, starts: Starts, run_goes_on: &str) -> SessionWanted {
         let until = match (&self.stopped, &self.closing) {
             (Some(at), _) => *at,
             (None, Some(c)) => c.until,
@@ -448,15 +532,14 @@ impl DefaultWorker {
             } else {
                 String::new()
             },
-            messages,
         }
     }
 
     fn worker_closed(&self) -> WorkerClosed {
         let mut senders: Vec<String> = Vec::new();
-        for m in &self.held {
-            if !senders.contains(&m.from) {
-                senders.push(m.from.clone());
+        for o in &self.owed {
+            if !senders.contains(&o.message.from) {
+                senders.push(o.message.from.clone());
             }
         }
         WorkerClosed {
@@ -478,18 +561,29 @@ impl DefaultWorker {
             from: CTXLOOM.to_owned(),
             accepted: now,
             may_wake: false,
+            place: 0,
+        }
+    }
+
+    /// The event that a message makes: the run that it goes to, and whether a start is wanted for it.
+    fn accepted(&self, mut message: Message) -> MessageAccepted {
+        // Its place in this stream: what "the oldest" means, whatever time the caller read.
+        message.place = self.accepted;
+        let wakes = message.may_wake;
+        MessageAccepted {
+            message,
+            session: self.session_for_message(),
+            name: self.name.clone(),
+            run: self.run_for_message(),
+            start: self.start_wanted(wakes),
         }
     }
 
     /// A message of ctxloom to this worker's agent: it is told.
     fn tell(&self, tx: &mut Tx, id: &str, text: &str, now: Timestamp) {
-        let session = tx.state.target_session();
         let message = self.news(id, text, now);
-        tx.push(MessageAccepted {
-            message,
-            session,
-            name: self.name.clone(),
-        });
+        let accepted = tx.state.accepted(message);
+        tx.push(accepted);
     }
 
     // ---- commands
@@ -508,6 +602,9 @@ impl DefaultWorker {
         }
         if !cmd.role_exists {
             return Err(NoSuchRole {}.into());
+        }
+        if cmd.has_message {
+            too_large(&cmd.message)?;
         }
         let mut tx = Tx::new(self);
         tx.push(WorkerOpened {
@@ -529,6 +626,8 @@ impl DefaultWorker {
                 message,
                 session: 0,
                 name: cmd.name.clone(),
+                run: String::new(),
+                start: false,
             });
         }
         if cmd.directory.is_empty() {
@@ -558,19 +657,20 @@ impl DefaultWorker {
         if self.closing.is_some() {
             return Err(IsClosing {}.into());
         }
+        too_large(&cmd.message)?;
+        // A message whose id is owed already is the same message.
+        if self.owed.iter().any(|o| o.message.id == cmd.message.id) {
+            return Ok(Vec::new());
+        }
         let mut message = cmd.message.clone();
         message.accepted = now;
         // Its own children never wake a worker; a person's own worker only a resume.
         message.may_wake =
             !self.is_own() && (message.from == PERSON || message.from == self.orchestrator);
         let mut tx = Tx::new(self);
-        let session = self.target_session();
         let wakes = message.may_wake;
-        tx.push(MessageAccepted {
-            message,
-            session,
-            name: self.name.clone(),
-        });
+        let accepted = self.accepted(message);
+        tx.push(accepted);
         if wakes {
             tx.after_wake();
         }
@@ -714,9 +814,16 @@ impl DefaultWorker {
         &self,
         cmd: &SendMessage,
         now: Timestamp,
-    ) -> Result<Vec<WorkerEvent>, IsClosed> {
+    ) -> Result<Vec<WorkerEvent>, SendMessageRefuses> {
         if self.closed {
-            return Err(IsClosed {});
+            return Err(IsClosed {}.into());
+        }
+        if cmd.text.len() > MESSAGE_LIMIT {
+            return Err(MessageTooLarge {
+                size: cmd.text.len() as u64,
+                limit: MESSAGE_LIMIT as u64,
+            }
+            .into());
         }
         let in_reach = self.image.is_empty()
             || cmd.to == self.orchestrator
@@ -754,6 +861,7 @@ impl DefaultWorker {
         if !cmd.role_exists {
             return Err(NoSuchRole {}.into());
         }
+        too_large(&cmd.message)?;
         let mut message = cmd.message.clone();
         message.accepted = now;
         message.from = self.name.clone();
@@ -890,16 +998,19 @@ impl DefaultWorker {
         let still_waits = self.stopped.is_some() || self.halted.is_some() || self.host.is_some();
         tx.push(StoreSetAside {
             r#where: f.r#where.clone(),
+            run: self.damaged.0.clone(),
             session: self.present_session(),
             name: self.name.clone(),
             orchestrator: self.orchestrator.clone(),
             still_waits,
         });
-        tx.release();
         tx.done()
     }
 
-    /// RecordWorkerSetUp: the first time; somewhere else; a model that the person switched; a reason to rest taken off. Else nothing.
+    /// RecordWorkerSetUp: the first time; somewhere else; a model that the person switched; a reason to rest taken off; a run of the next
+    /// session, which is kept until that session is the present one. Else nothing. The messages are passed on to each new run of the
+    /// present session, all of them, also none: the next message needs its name. Not while it is stopped, closing, or waits for the next
+    /// session, and not to a run that it passed them to already.
     pub fn worker_set_up(&self, f: &RecordWorkerSetUp) -> Vec<WorkerEvent> {
         if !self.opened {
             return Vec::new();
@@ -912,16 +1023,28 @@ impl DefaultWorker {
         let elsewhere = full && f.image != self.image;
         let switched = !f.setup.model.is_empty() && f.setup.model != self.setup.model;
         let off = self.halted.is_some() || self.host.is_some();
-        if !(first || elsewhere || switched || off) {
-            return Vec::new();
-        }
+        let next_session = session_number(&f.run) > self.session;
+        let kept = next_session && self.next_run != f.run;
+        let names_a_run = full || f.setup.model.is_empty();
+        let passes = names_a_run
+            && !next_session
+            && f.run != self.passed_run
+            && self.stopped.is_none()
+            && self.closing.is_none()
+            && !self.awaited
+            && session_number(&f.run) >= self.session;
         let mut tx = Tx::new(self);
-        tx.push(WorkerSetUp {
-            run: f.run.clone(),
-            setup: f.setup.clone(),
-            image: f.image.clone(),
-        });
-        tx.release();
+        if first || elsewhere || switched || off || kept {
+            tx.push(WorkerSetUp {
+                run: f.run.clone(),
+                setup: f.setup.clone(),
+                image: f.image.clone(),
+            });
+        }
+        if passes {
+            let passed = tx.state.passed_on(&f.run);
+            tx.push(passed);
+        }
         tx.done()
     }
 
@@ -948,6 +1071,30 @@ impl DefaultWorker {
             tx.push(self.halted_event(HaltWhy::Refused, f.why, &f.detail));
         }
         tx.done()
+    }
+
+    /// What is owed and not done with, in the order that it was accepted: what the person is shown as waiting.
+    pub fn waiting(&self) -> Vec<Message> {
+        self.owed.iter().map(|o| o.message.clone()).collect()
+    }
+
+    /// All that is owed, passed to `run`: the most urgent first, then the oldest, each with whether it was passed to a run before.
+    fn passed_on(&self, run: &str) -> MessagesPassedOn {
+        let mut owed: Vec<&Owed> = self.owed.iter().collect();
+        // A stable sort of what is owed, which is in the order of acceptance: the oldest is the one accepted first, whatever time each
+        // carries.
+        owed.sort_by_key(|o| std::cmp::Reverse(rank(o.message.urgency)));
+        MessagesPassedOn {
+            name: self.name.clone(),
+            run: run.to_owned(),
+            messages: owed
+                .into_iter()
+                .map(|o| Passed {
+                    message: o.message.clone(),
+                    passed_before: o.passed_before,
+                })
+                .collect(),
+        }
     }
 
     fn halted_event(&self, why: HaltWhy, refused: RefusedWhy, detail: &str) -> WorkerHalted {
@@ -997,41 +1144,35 @@ impl DefaultWorker {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
+        // An earlier session than the present one: nothing.
         if f.session < self.session {
-            if !f.never_handed.is_empty() {
-                let session = self.target_session();
-                tx.push(MessagesPassedOn {
-                    messages: f.never_handed.clone(),
-                    session,
-                    name: self.name.clone(),
-                });
-            }
             return tx.done();
-        }
-        // What the session never handed was taken before what has been held since: it goes first.
-        let mut messages = f.never_handed.clone();
-        for m in &self.held {
-            if !messages.iter().any(|h| h.id == m.id) {
-                messages.push(m.clone());
-            }
         }
         let next = f.session + 1;
         // While children are waited for, the session ends as it would, and the last child that reports ends the next one.
         let children_wait = self.closing.as_ref().is_some_and(|c| !c.waiting.is_empty());
         if self.closing.is_none() || children_wait {
-            let starts = if f.run_goes_on.is_empty() {
+            let starts = if f.run_goes_on.is_empty() && !self.owed.is_empty() && !self.is_own() {
                 Starts::WithMessage
             } else {
                 Starts::Rests
             };
-            let wanted = self.session_wanted(next, starts, &f.run_goes_on, messages);
+            let wanted = self.session_wanted(next, starts, &f.run_goes_on);
             tx.push(wanted);
+            // A run that goes on in it has reported already, and the end of the session before it is known now: both.
+            let known = !f.run_goes_on.is_empty()
+                && self.next_run == f.run_goes_on
+                && self.stopped.is_none()
+                && self.closing.is_none();
+            if known {
+                let passed = tx.state.passed_on(&f.run_goes_on);
+                tx.push(passed);
+            }
         } else if f.run_goes_on.is_empty() {
-            tx.state.held = messages.clone();
             let closed = tx.state.worker_closed();
             tx.push(closed);
         } else {
-            let wanted = self.session_wanted(next, Starts::Rests, &f.run_goes_on, messages);
+            let wanted = self.session_wanted(next, Starts::Rests, &f.run_goes_on);
             tx.push(wanted);
             let until = self.closing.as_ref().map_or(now, |c| c.until);
             tx.push(SessionEndWanted {
@@ -1043,55 +1184,46 @@ impl DefaultWorker {
         tx.done()
     }
 
-    /// RecordMessagesReturned.
-    pub fn messages_returned(&self, f: &RecordMessagesReturned) -> Vec<WorkerEvent> {
-        if !self.opened {
+    /// RecordMessagesSettled: what a turn answered is owed no more; what a cut turn had taken only if it was cut on purpose, or this worker
+    /// stopped or cleared that very run (a killed runner need not have heard of it). Nothing for an id that is off already.
+    pub fn messages_settled(&self, f: &RecordMessagesSettled) -> Vec<WorkerEvent> {
+        if !self.opened || self.closed {
             return Vec::new();
         }
-        if f.messages.is_empty() {
-            return Vec::new();
-        }
-        if self.closed {
-            return f
-                .messages
-                .iter()
-                .map(|m| {
-                    MessageTurnedDown {
-                        id: m.id.clone(),
-                        sender: m.from.clone(),
-                        why: TurnDownWhy::Closed,
-                        name: self.name.clone(),
-                    }
-                    .into()
-                })
-                .collect();
-        }
-        if self.session > f.session {
-            return vec![MessagesPassedOn {
-                messages: f.messages.clone(),
-                session: self.target_session(),
-                name: self.name.clone(),
+        let cut_counts = f.on_purpose || (!f.run.is_empty() && f.run == self.stopped_run);
+        let mut ids: Vec<String> = Vec::new();
+        let candidates = f
+            .answered
+            .iter()
+            .map(|id| (id, true))
+            .chain(f.cut.iter().map(|id| (id, cut_counts)));
+        for (id, counts) in candidates {
+            // A message that came after the stop is not what the stop cut, though the run that it is on its way to may have taken it.
+            let counts = counts
+                && self
+                    .owed
+                    .iter()
+                    .any(|o| &o.message.id == id && (!o.after_stop || f.answered.contains(id)));
+            if counts && !ids.contains(id) {
+                ids.push(id.clone());
             }
-            .into()];
         }
-        vec![MessagesPassedOn {
-            messages: f.messages.clone(),
-            session: 0,
-            name: self.name.clone(),
+        if ids.is_empty() {
+            return Vec::new();
         }
-        .into()]
+        vec![MessagesSettled { ids }.into()]
     }
 
-    /// RecordMessageTurnedDown.
-    pub fn message_turned_down(&self, f: &RecordMessageTurnedDown) -> Vec<WorkerEvent> {
-        if !self.opened {
+    /// RecordMessagesLeft: the present run refused, since it is ending or over. Nothing if that run is no longer the present one.
+    pub fn messages_left(&self, f: &RecordMessagesLeft) -> Vec<WorkerEvent> {
+        if !self.opened || self.closed || f.run.is_empty() || self.run != f.run {
             return Vec::new();
         }
-        vec![MessageTurnedDown {
-            id: f.message.id.clone(),
-            sender: f.message.from.clone(),
-            why: f.why,
+        vec![MessagesLeft {
+            run: f.run.clone(),
+            session: self.session,
             name: self.name.clone(),
+            start: self.start_wanted_after_left(),
         }
         .into()]
     }
@@ -1146,7 +1278,7 @@ impl DefaultWorker {
             name: self.name.clone(),
         });
         match (q.what, yes) {
-            (Asks::Host, true) => tx.release(),
+            (Asks::Host, true) => {}
             (Asks::Host, false) => {
                 let halted = self.halted_event(HaltWhy::Refused, RefusedWhy::NeedsTheHost, "no");
                 tx.push(halted);
@@ -1316,13 +1448,12 @@ impl Tx {
     /// The first session of a worker that needs no worktree.
     fn push_first_session(&mut self) {
         let s = &self.state;
-        let starts = if s.is_own() || s.held.is_empty() {
+        let starts = if s.is_own() || s.owed.is_empty() {
             Starts::Rests
         } else {
             Starts::WithMessage
         };
-        let messages = s.held.clone();
-        let wanted = s.session_wanted(1, starts, "", messages);
+        let wanted = s.session_wanted(1, starts, "");
         self.push(wanted);
     }
 
@@ -1335,6 +1466,35 @@ impl Tx {
             self.push_first_session();
         }
     }
+}
+
+/// The number of the session that a run belongs to (`brisk-copper-moth.2.1` is of session 2); 0 for a name that has none.
+fn session_number(run: &str) -> u32 {
+    worker_rules::session_of(run)
+        .rsplit('.')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+fn rank(urgency: Urgency) -> u8 {
+    match urgency {
+        Urgency::Wake => 1,
+        Urgency::Steer => 2,
+        Urgency::Urgent => 3,
+        Urgency::Interrupt => 4,
+    }
+}
+
+/// A message of more than the limit is refused at once, before anything is recorded.
+fn too_large(message: &Message) -> Result<(), MessageTooLarge> {
+    if message.text.len() > MESSAGE_LIMIT {
+        return Err(MessageTooLarge {
+            size: message.text.len() as u64,
+            limit: MESSAGE_LIMIT as u64,
+        });
+    }
+    Ok(())
 }
 
 fn empty_change() -> Change {
@@ -1378,7 +1538,6 @@ impl Worker for DefaultWorker {
                     WorkerEvent,
                     SendToWorkerEmits,
                     MessageAccepted,
-                    MessagesPassedOn,
                     WorktreeWanted
                 )(events)
                 .map_err(Failed::from)
@@ -1403,7 +1562,6 @@ impl Worker for DefaultWorker {
                 WorkerEvent,
                 ResumeWorkerEmits,
                 WorkerResumed,
-                MessagesPassedOn,
                 WorktreeWanted
             )(events)
             .map_err(Failed::from)
@@ -1450,7 +1608,7 @@ impl Worker for DefaultWorker {
         &self,
         c: &SendMessage,
         ctx: &Context,
-    ) -> Result<SendMessageEmits<Self>, Failed<IsClosed>> {
+    ) -> Result<SendMessageEmits<Self>, Failed<SendMessageRefuses>> {
         DefaultWorker::send_message(self, c, ctx.recorded_at())
             .map_err(Failed::from)
             .and_then(|events| {
@@ -1519,7 +1677,6 @@ impl Worker for DefaultWorker {
             WorkerEvent,
             RecordStoreSetAsideEmits,
             StoreSetAside,
-            MessagesPassedOn,
             StoreDamaged
         )(self.store_set_aside(f))
     }
@@ -1568,26 +1725,19 @@ impl Worker for DefaultWorker {
             MessagesPassedOn
         )(self.session_ended(f, ctx.recorded_at()))
     }
-    fn record_messages_returned(
+    fn record_messages_settled(
         &self,
-        f: &RecordMessagesReturned,
+        f: &RecordMessagesSettled,
         _: &Context,
-    ) -> Result<RecordMessagesReturnedEmits, Bug> {
-        emits!(
-            WorkerEvent,
-            RecordMessagesReturnedEmits,
-            MessagesPassedOn,
-            MessageTurnedDown
-        )(self.messages_returned(f))
+    ) -> Result<RecordMessagesSettledEmits, Bug> {
+        emits!(WorkerEvent, RecordMessagesSettledEmits, MessagesSettled)(self.messages_settled(f))
     }
-    fn record_message_turned_down(
+    fn record_messages_left(
         &self,
-        f: &RecordMessageTurnedDown,
+        f: &RecordMessagesLeft,
         _: &Context,
-    ) -> Result<RecordMessageTurnedDownEmits, Bug> {
-        emits!(WorkerEvent, RecordMessageTurnedDownEmits, MessageTurnedDown)(
-            self.message_turned_down(f),
-        )
+    ) -> Result<RecordMessagesLeftEmits, Bug> {
+        emits!(WorkerEvent, RecordMessagesLeftEmits, MessagesLeft)(self.messages_left(f))
     }
     fn record_store_damaged(
         &self,
@@ -1605,7 +1755,6 @@ impl Worker for DefaultWorker {
             WorkerEvent,
             RecordPersonAnsweredEmits,
             PersonAnswered,
-            MessagesPassedOn,
             WorkerHalted,
             MessageAccepted
         )(self.person_answered(f, ctx.recorded_at()))
@@ -1672,7 +1821,8 @@ impl Worker for DefaultWorker {
         apply_session_wanted(SessionWanted),
         apply_message_accepted(MessageAccepted),
         apply_messages_passed_on(MessagesPassedOn),
-        apply_message_turned_down(MessageTurnedDown),
+        apply_messages_settled(MessagesSettled),
+        apply_messages_left(MessagesLeft),
         apply_worker_stopped(WorkerStopped),
         apply_worker_resumed(WorkerResumed),
         apply_worker_set_up(WorkerSetUp),
@@ -1721,6 +1871,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn angzarr_embedded::coded_diagnostic::D
         Box::new(StoreIsNotDamaged {}),
         Box::new(NotInItsWorktree {}),
         Box::new(NotFromAChild {}),
+        Box::new(MessageTooLarge { size: 2, limit: 1 }),
     ]
 }
 

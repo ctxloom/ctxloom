@@ -24,6 +24,7 @@ fn put(path: &Path, text: &str) {
 fn wanted(project: &Path, role: &str) -> StartWanted {
     let directory = project.display().to_string();
     StartWanted {
+        for_message: false,
         again: false,
         run: "call-1.1".into(),
         why: StartWhy::First,
@@ -354,12 +355,25 @@ fn what_the_companions_bring_stands_in_the_start_whole_with_its_ids_and_a_secret
     let making = asking(dir.path(), &bin, "{}");
     let wanted = wanted(&project, "scribe");
     let admission = making.admit(&wanted).expect("admitted");
-    assert!(
-        admission.guidance[0].text.contains("COMPANION-TASKS"),
-        "{:?}",
-        admission.guidance
-    );
-    assert!(admission.guidance[0].text.contains("TONE-TEXT"));
+    // One piece for each block, so that a run can say which block changed: the name of the block, the id of its text and the block whole.
+    let piece = |text: &str| {
+        admission
+            .guidance
+            .iter()
+            .find(|g| g.text.contains(text))
+            .unwrap_or_else(|| panic!("no piece holds {text}: {:?}", admission.guidance))
+    };
+    let (tasks, tone) = (piece("COMPANION-TASKS"), piece("TONE-TEXT"));
+    assert_ne!(tasks.name, tone.name, "each block is a piece of its own");
+    for given in [tasks, tone] {
+        assert!(
+            given
+                .text
+                .starts_with(&format!("<fragment name=\"{}\">", given.name)),
+            "{given:?}"
+        );
+        assert!(!given.id.is_empty());
+    }
     let ledger: Vec<_> = admission
         .servers
         .iter()

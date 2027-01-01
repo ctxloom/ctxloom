@@ -61,9 +61,23 @@ pub struct LaunchVariables {
     pub defaults: Vec<(String, String)>,
 }
 
+/// What the conversation's own file holds of the guidance: the system prompt that it began with, and the texts that hooks gave into it
+/// since its last compaction, in order. The texts are the program's own; the blocks in them are read by the caller.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeldGuidance {
+    pub prompt: String,
+    pub hooks: Vec<String>,
+}
+
 /// What a program's adapter knows of its conversations: which of the things given into one it holds, and how a launch goes on with
 /// a turn that was cut.
 pub trait Conversations: Send + Sync {
+    /// The guidance that the conversation holds: what its file says of the system prompt and of the hooks' texts after its last
+    /// compaction. None where the program keeps no such record, or the file cannot be read: what the conversation holds is then not known.
+    fn guidance_held(&self, _at: &ConversationAt) -> Option<HeldGuidance> {
+        None
+    }
+
     /// Which of `keys` the conversation at `at` holds: the key is what the caller named the thing by when it gave it, and the adapter
     /// knows how that stands in its program's record. The default is that nothing is held: an adapter that cannot look into its
     /// program's record says nothing and is right, the thing is given again with the same key. Where a program's own reader
@@ -74,6 +88,13 @@ pub trait Conversations: Send + Sync {
 
     /// The variables of the launch of a child. `go_on`: its program goes on with the turn that was cut, by itself. Never after
     /// a turn that was cut on purpose.
+    /// Whether the last turn of the conversation is open: the program was cut in it, and a resumed program that is told to go on
+    /// finishes it. A conversation that cannot be read, or holds nothing, is not open: a program told to go on with nothing waits for
+    /// a turn that never comes.
+    fn last_turn_open(&self, _at: &ConversationAt) -> bool {
+        false
+    }
+
     fn launch_variables(&self, go_on: bool) -> LaunchVariables;
 
     /// Whether a program launched with `env` (its whole environment) waits out a usage limit by itself and goes on. The program

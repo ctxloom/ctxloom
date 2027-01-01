@@ -75,6 +75,17 @@ pub fn run_root(run: &str) -> [u8; 16] {
     *Uuid::new_v5(&NAMESPACE, format!("run:{run}").as_bytes()).as_bytes()
 }
 
+/// The id the program knows a message by: a function of the worker and the id, the same in the next run of the worker (the program takes
+/// an id that is a UUID, and the person's `--id m1` is not one). The run compares with it what a program names, so that nobody keeps a
+/// table of names.
+pub fn program_id(worker: &str, message: &str) -> String {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!("ctxloom-next:{worker}:{message}").as_bytes(),
+    )
+    .to_string()
+}
+
 #[cfg(test)]
 #[path = "ids.test.rs"]
 mod tests;

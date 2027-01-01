@@ -205,6 +205,16 @@ impl WorkerDoor for WorkerService {
                         .collect(),
                     folder: s.folder,
                     children: s.children,
+                    waiting: s
+                        .waiting
+                        .into_iter()
+                        .map(|m| wire::WaitingMessage {
+                            from: m.from,
+                            at: m.at,
+                            line: m.line,
+                            way: m.way,
+                        })
+                        .collect(),
                 }),
                 None => return Err(Status::internal("no worker shown")),
             },

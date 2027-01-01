@@ -15,6 +15,9 @@ fn turn(how: TurnHow, text: &str) -> RunEvent {
         text: text.to_owned(),
         goes_on: false,
         run: "call-1.1".to_owned(),
+        took: vec![],
+        on_purpose: false,
+        prompt: String::new(),
     }
     .into()
 }
@@ -27,12 +30,11 @@ fn ended(how: Ending, code: i32, signal: i32, until: i64) -> RunEvent {
         until: angzarr_embedded::Timestamp::constant(until, 0),
         differs: vec![],
         goes_on_as: String::new(),
-        unanswered: vec![],
-        cut_on_purpose: false,
-        on_its_way: String::new(),
+        left: false,
         turn_completed: false,
         turn_cut: false,
         run: "call-1.1".to_owned(),
+        reason: String::new(),
     }
     .into()
 }
@@ -41,7 +43,6 @@ fn done(events: Vec<RunEvent>) -> Done {
     Done {
         events,
         refused: None,
-        reasons: vec![],
         signalled: None,
         told: true,
         trouble: None,
@@ -158,10 +159,12 @@ fn a_signal_and_a_refused_start_come_before_what_the_run_recorded() {
 }
 
 #[test]
-fn an_end_with_no_answer_says_why_with_what_the_program_said() {
-    let mut start = done(vec![ended(Ending::CouldNotStart, 0, 0, 0)]);
-    start.reasons = vec!["no such program".to_owned()];
-    let OneOffHow::Failed { why } = end_of("call-1.1", &start).how else {
+fn an_end_with_no_answer_says_why() {
+    let mut said = ended(Ending::CouldNotStart, 0, 0, 0);
+    if let RunEvent::RunEnded(e) = &mut said {
+        e.reason = "no such program".to_owned();
+    }
+    let OneOffHow::Failed { why } = end_of("call-1.1", &done(vec![said])).how else {
         panic!("failed")
     };
     assert!(why.contains("no such program"), "{why}");
@@ -182,11 +185,13 @@ fn an_end_with_no_answer_says_why_with_what_the_program_said() {
 /// An agent that the runtime ended for want of memory says so in the end: the words are the box's, and "memory" is in them.
 #[test]
 fn an_agent_that_ran_out_of_memory_has_an_end_that_says_memory() {
-    let mut start = done(vec![ended(Ending::Exited, 137, 0, 0)]);
-    start.reasons = vec![
-        "memory: a program in the agent's container wanted more than the container may have"
-            .to_owned(),
-    ];
+    let mut said = ended(Ending::Exited, 137, 0, 0);
+    if let RunEvent::RunEnded(e) = &mut said {
+        e.reason =
+            "memory: a program in the agent's container wanted more than the container may have"
+                .to_owned();
+    }
+    let start = done(vec![said]);
     let OneOffHow::Failed { why } = end_of("call-1.1", &start).how else {
         panic!("failed")
     };

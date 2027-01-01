@@ -21,6 +21,8 @@ pub struct RoleSpec {
     /// The program that is the agent. `None`: a path that is not there (the scenario "the program that a child runs cannot be found").
     pub program: Option<PathBuf>,
     pub model: String,
+    /// The effort that the role gives its program, when it gives one.
+    pub effort: Option<String>,
     /// Texts the role loads; each is a guidance fragment.
     pub guidance: Vec<String>,
     pub container: bool,
@@ -40,6 +42,7 @@ impl RoleSpec {
             name: name.into(),
             program: Some(program.to_owned()),
             model: format!("model-of-{name}"),
+            effort: None,
             guidance: Vec::new(),
             container: false,
             no_place: false,
@@ -86,6 +89,9 @@ impl RoleSpec {
             "    engines:\n      claude-code:\n        model: {}\n",
             self.model
         ));
+        if let Some(effort) = &self.effort {
+            entry.push_str(&format!("        effort: {effort}\n"));
+        }
         let permissions = self.settings();
         if !permissions.is_null() {
             entry.push_str(&format!("        permissions: {permissions}\n"));
@@ -162,6 +168,10 @@ pub fn parse_duration(text: &str) -> Option<Duration> {
 /// The moments of the program, by name: where a scenario holds or kills a process. `[inferred]` (A7 and the daemon's units take
 /// these names or say theirs). A moment of one worker's runner has the worker's name in it, so two workers do not meet at one.
 pub mod moments {
+    /// The runner has decided to hand a message over and has not written it.
+    pub fn handover_before_write() -> String {
+        "hand-over-before-write".to_owned()
+    }
     /// The runner has recorded that it will hand a message over, and has not handed it.
     pub fn handover_recorded(worker: &str) -> String {
         format!("runner-{worker}-handover-recorded")
@@ -200,6 +210,11 @@ pub mod moments {
     /// A runner has declined an ask and has not told the daemon.
     pub fn ask_declined(worker: &str) -> String {
         format!("runner-{worker}-ask-declined")
+    }
+    /// The policy that tells a worker that the record of its run cannot be read is held before it sends: the session has the damage,
+    /// and the worker has not heard.
+    pub fn damage_told() -> &'static str {
+        "session-told-worker-damage"
     }
     /// The start of a worker's agent is held before the agent is launched.
     pub fn before_launch(worker: &str) -> String {

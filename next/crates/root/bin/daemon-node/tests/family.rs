@@ -23,6 +23,7 @@ struct Fake;
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         Ok(Admission {
+            ways: Vec::new(),
             program: "claude".into(),
             model: "haiku".into(),
             effort: String::new(),
@@ -101,6 +102,7 @@ fn message(id: &str, from: &str) -> Message {
         from: from.into(),
         accepted: angzarr_embedded::Timestamp::constant(1, 0),
         may_wake: true,
+        place: 0,
     }
 }
 

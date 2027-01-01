@@ -26,6 +26,7 @@ fn message(id: &str, text: &str, from: &str) -> Message {
         from: from.into(),
         accepted: angzarr_embedded::Timestamp::constant(1, 0),
         may_wake: true,
+        place: 0,
     }
 }
 

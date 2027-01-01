@@ -8,8 +8,8 @@ use file_system::{Fs, Perms, Rooted};
 use os::Mode;
 
 use crate::held::{
-    conversation_holds, go_on_variables, system_prompt_of, transcript_file, MAX_LINE,
-    RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, guidance_held, last_turn_open, system_prompt_of,
+    transcript_file, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 
 const HOME: &str = "/worker/home";
@@ -380,4 +380,131 @@ fn the_system_prompt_of_a_conversation_is_the_last_snapshot_in_its_file() {
         None
     );
     assert_eq!(system_prompt_of(&fs, Path::new(HOME), FOLDER, "../x"), None);
+}
+
+fn tail_open(lines: &[String], torn: Option<&str>) -> bool {
+    let (fs, _) = rig(lines, torn);
+    last_turn_open(&fs, Path::new(HOME), FOLDER, SESSION)
+}
+
+fn bookkeeping() -> String {
+    r#"{"type":"data-flow-records","records":[]}"#.to_owned()
+}
+fn stop_summary() -> String {
+    r#"{"type":"system","subtype":"stop_hook_summary","hookCount":1}"#.to_owned()
+}
+fn tool_result() -> String {
+    r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"LARCH","is_error":false}]}}"#.to_owned()
+}
+fn interrupted_by_her() -> String {
+    r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}"#.to_owned()
+}
+
+/// A turn is open until the conversation's own last line ends it: the lines of the recorded runs (2.1.358) killed after the answer, in
+/// a tool call, after a tool's result.
+#[test]
+fn the_last_turn_is_over_when_the_last_thing_said_ended_it_and_open_otherwise() {
+    let over = [
+        user(A),
+        said(END, r#"[{"type":"text","text":"x"}]"#),
+        bookkeeping(),
+        stop_summary(),
+    ];
+    assert!(!tail_open(&over, None), "answered");
+    let in_tool = [
+        user(A),
+        said(TOOL, r#"[{"type":"tool_use"}]"#),
+        bookkeeping(),
+    ];
+    assert!(tail_open(&in_tool, None), "killed in a tool call");
+    let after_result = [
+        user(A),
+        said(TOOL, r#"[{"type":"tool_use"}]"#),
+        tool_result(),
+    ];
+    assert!(
+        tail_open(&after_result, None),
+        "killed after a tool's result"
+    );
+    assert!(
+        tail_open(&[user(A)], None),
+        "killed before the first answer"
+    );
+}
+
+#[test]
+fn a_turn_that_she_stopped_is_over_and_nothing_to_go_on_with_is_not_open() {
+    let stopped = [
+        user(A),
+        said(TOOL, r#"[{"type":"tool_use"}]"#),
+        interrupted_by_her(),
+    ];
+    assert!(!tail_open(&stopped, None));
+    assert!(!tail_open(&[], None), "an empty conversation");
+    assert!(!tail_open(&[bookkeeping()], None), "bookkeeping only");
+}
+
+#[test]
+fn a_line_that_a_kill_tore_and_a_file_that_is_not_there_do_not_open_a_turn() {
+    let over = [user(A), said(END, "[]")];
+    assert!(!tail_open(&over, Some(r#"{"type":"user","mess"#)));
+    let fs = Rooted::temp().unwrap();
+    assert!(!last_turn_open(&fs, Path::new(HOME), FOLDER, SESSION));
+}
+
+fn snapshot(text: &str) -> String {
+    format!(
+        r#"{{"type":"attachment","attachment":{{"type":"prompt_snapshot","systemPrompt":["You are an agent.","{text}"]}}}}"#
+    )
+}
+fn gave(text: &str) -> String {
+    format!(
+        r#"{{"type":"attachment","attachment":{{"type":"hook_additional_context","content":["{text}"],"hookEvent":"UserPromptSubmit"}}}}"#
+    )
+}
+fn compacted() -> String {
+    r#"{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual"}}"#
+        .to_owned()
+}
+
+/// Measured (2.1.358): what a hook gave stands as the attachment `hook_additional_context` before the model is asked; a compaction takes
+/// it (it stands before the boundary, and nowhere after), and writes a new `prompt_snapshot` with the same text; a resume keeps what it
+/// began with. So what the conversation holds of the guidance is the last snapshot and the hooks' texts after the last boundary.
+#[test]
+fn the_guidance_that_a_conversation_holds_is_its_last_snapshot_and_what_hooks_gave_after_its_last_compaction(
+) {
+    let (fs, _) = rig(
+        &[
+            snapshot("rule one"),
+            gave("first"),
+            user(A),
+            compacted(),
+            snapshot("rule one"),
+            gave("second"),
+            noise(),
+            gave("third"),
+        ],
+        None,
+    );
+    let held = guidance_held(&fs, Path::new(HOME), FOLDER, SESSION).expect("it can be read");
+    assert_eq!(held.prompt, "You are an agent.\nrule one");
+    assert_eq!(held.hooks, ["second", "third"]);
+}
+
+#[test]
+fn a_hooks_text_in_the_middle_of_a_turn_is_read_from_its_own_output() {
+    let output = r#"{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"mid\"}}"#;
+    let line = format!(
+        r#"{{"type":"attachment","attachment":{{"type":"hook_success","hookName":"PostToolUse","stdout":"{output}"}}}}"#
+    );
+    let (fs, _) = rig(&[snapshot("rule"), line], None);
+    let held = guidance_held(&fs, Path::new(HOME), FOLDER, SESSION).expect("it can be read");
+    assert_eq!(held.hooks, ["mid"]);
+}
+
+#[test]
+fn a_conversation_with_no_snapshot_or_that_cannot_be_read_holds_nothing_that_is_known() {
+    let (fs, _) = rig(&[user(A), gave("x")], None);
+    assert_eq!(guidance_held(&fs, Path::new(HOME), FOLDER, SESSION), None);
+    assert_eq!(guidance_held(&fs, Path::new(HOME), FOLDER, "../x"), None);
 }

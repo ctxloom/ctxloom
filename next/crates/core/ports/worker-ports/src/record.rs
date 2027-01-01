@@ -2,7 +2,7 @@ use std::fmt;
 
 use coded_diagnostic::{Arg, Diagnostic};
 use futures::future::BoxFuture;
-use worker_rules::{At, MessageId};
+use worker_rules::At;
 
 use crate::ids::{failure, ConversationId, Process};
 
@@ -16,39 +16,39 @@ pub enum TurnEnd {
     /// The provider's usage limit ended it; the messages of the turn are not answered and are not failed. When it lifts
     /// is [`Seen::LimitReached`]'s.
     Limit,
+    /// The person's own Esc at a terminal: the turn ended, and what it took is answered.
+    Interrupted,
 }
 
-/// What the body saw. In the runner each becomes a fact on the run; a test reads them.
+/// What the body saw. In the runner each becomes a fact on the run; a test reads them. A name is what the program calls a message by (a
+/// child: its uuid; a terminal: the id in the tag of the prompt's text): the run compares it with its own ids.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seen {
     AgentStarted {
         conversation: ConversationId,
         process: Process,
+        /// The conversation that was to be resumed was gone or unreadable, and the program started with an empty one.
+        empty: bool,
     },
     CouldNotStart {
         why: String,
     },
+    /// A turn began, or (`joins`) a message was echoed into it. `prompt` is a terminal's id of the prompt.
     TurnStarted {
-        messages: Vec<MessageId>,
+        names: Vec<String>,
+        prompt: String,
+        joins: bool,
     },
-    /// A piece of what the agent writes in the turn that runs, as far as its program shows it.
-    Wrote {
-        text: String,
-    },
+    /// A turn ended. At a terminal `prompt` says which; `during_execution` is a child's `error_during_execution`, which the run judges.
     TurnEnded {
-        messages: Vec<MessageId>,
+        names: Vec<String>,
+        prompt: String,
         how: TurnEnd,
         text: String,
-    },
-    /// Told just before the `TurnEnded` that it is of: a turn of the program's own goes on for the messages that the end did not name.
-    TurnGoesOn,
-    MessageRefused {
-        message: MessageId,
-        why: String,
+        during_execution: bool,
     },
     LimitReached {
         until: Option<At>,
-        waits_by_itself: bool,
     },
     AgentExited {
         code: Option<i32>,

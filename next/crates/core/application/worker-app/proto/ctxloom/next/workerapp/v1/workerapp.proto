@@ -4,6 +4,7 @@ syntax = "proto3";
 // sees the one event; what it sends is in it.
 package ctxloom.next.workerapp.v1;
 
+import "ctxloom/next/run/v2/run.proto";
 import "ctxloom/next/session/v1/session.proto";
 import "ctxloom/next/worker/v2/worker.proto";
 import "io/angzarr/v1/options.proto";
@@ -17,7 +18,7 @@ message ToSession {
   message Follows {
     ctxloom.next.worker.v2.SessionWanted session_wanted = 1;
     ctxloom.next.worker.v2.MessageAccepted message_accepted = 2;
-    ctxloom.next.worker.v2.MessagesPassedOn messages_passed_on = 3;
+    ctxloom.next.worker.v2.MessagesLeft messages_left = 3;
     ctxloom.next.worker.v2.WorkerStopped worker_stopped = 4;
     ctxloom.next.worker.v2.WorkerResumed worker_resumed = 5;
     ctxloom.next.worker.v2.StoreSetAside store_set_aside = 6;
@@ -28,13 +29,30 @@ message ToSession {
   }
   message Sends {
     ctxloom.next.session.v1.OpenSession open_session = 1;
-    ctxloom.next.session.v1.TakeMessage take_message = 2;
     ctxloom.next.session.v1.StopSession stop_session = 3;
     ctxloom.next.session.v1.StartSession start_session = 4;
     ctxloom.next.session.v1.ClearSession clear_session = 5;
     ctxloom.next.session.v1.EndSession end_session = 6;
-    ctxloom.next.worker.v2.RecordMessagesReturned record_messages_returned = 7;
-    ctxloom.next.worker.v2.RecordMessageTurnedDown record_message_turned_down = 8;
+    ctxloom.next.session.v1.RecordStoreSetAside record_store_set_aside = 7;
+  }
+}
+
+// A message that the worker owes is posted to the run that is the present one: when it is accepted for it, and, for each of them, when the
+// run is passed all that is owed. A run that refuses it (it is ending, or over) is told to the worker as a fact of its own, since angzarr
+// lets a refusal answer only to the stream that the event came from. A policy of its own, so that a run that cannot be reached holds up no
+// stop.
+message MessagesToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-messages-to-run"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.worker.v2.MessageAccepted message_accepted = 1;
+    ctxloom.next.worker.v2.MessagesPassedOn messages_passed_on = 2;
+  }
+  message Sends {
+    ctxloom.next.run.v2.PostMessage post_message = 1;
+    ctxloom.next.worker.v2.RecordMessagesLeft record_messages_left = 2;
   }
 }
 
@@ -56,7 +74,6 @@ message Family {
     ctxloom.next.worker.v2.StoreSetAside store_set_aside = 8;
     ctxloom.next.worker.v2.WorktreeEnded worktree_ended = 9;
     ctxloom.next.worker.v2.WorkerClosed worker_closed = 10;
-    ctxloom.next.worker.v2.MessageTurnedDown message_turned_down = 11;
     ctxloom.next.worker.v2.CloseFailed close_failed = 12;
     ctxloom.next.worker.v2.CloseDelayed close_delayed = 13;
   }

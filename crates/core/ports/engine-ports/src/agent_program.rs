@@ -34,17 +34,29 @@ pub struct Adapter {
     pub program: Arc<dyn Program>,
 }
 
+/// A hook that takes a text into the agent's conversation from its answer: where guidance that changed is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuidanceHook {
+    /// The hook comes in the middle of a turn, after a tool's call: only what a compaction took is given there, and every other change
+    /// waits for the next prompt.
+    pub mid_turn: bool,
+    /// How many characters one answer of the hook may have.
+    pub room: usize,
+}
+
 /// What hooks of the program's agent say, read by its adapter.
 pub struct Heard {
+    /// What the hook says of a turn, as a word for the run; the turn's own words, not a session's life.
+    pub word: Option<crate::TurnWord>,
     /// What the hook says of the agent's session or turns, if anything.
     pub seen: Option<ChildObservation>,
     /// Whether the agent's context was lost (a clear, a compaction) and begins empty.
     pub context_lost: bool,
-    /// Whether the hook is the mark of a compaction that is coming or has come: what the agent holds of the conversation is shortened
-    /// by it, and the next hook that can give something gives it again.
-    pub compaction: bool,
-    /// Whether the agent takes text as context from the answer to this hook.
-    pub takes_context: bool,
+    /// Whether the hook says that a compaction is done: what hooks gave into the conversation is gone from it, and the guidance that
+    /// changed since is given again. Not the hook that says one is about to begin, which can still be stopped.
+    pub compacted: bool,
+    /// Whether the agent takes text from the answer to this hook as guidance, and how.
+    pub guidance: Option<GuidanceHook>,
 }
 
 /// What the composition root lends an adapter, that an adapter (which sees ports alone) may not take from the crates that have it.
@@ -89,6 +101,8 @@ pub trait AgentProgram: Send + Sync {
     fn adapter_without_callbacks(&self, env: &EnvSnapshot, fs: &dyn Fs) -> Adapter;
     /// The adapter as the library reads it: calling `program`, with no person's plugins.
     fn engine_calling(&self, program: &str) -> Arc<dyn Engine>;
+    /// The ways of delivery that the program takes a message in as a child on pipes; the terminal's are [`TerminalWake::deliveries`].
+    fn child_deliveries(&self) -> &'static [agent_feed_port::MessageDelivery];
     /// How the person's terminal is woken to take a message.
     fn wake(&self) -> Arc<dyn TerminalWake>;
     /// Whether the role's settings leave the prompts off.

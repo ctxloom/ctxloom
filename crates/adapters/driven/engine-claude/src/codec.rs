@@ -32,6 +32,7 @@ fn unified(native: &str) -> String {
         "SubagentStart" => "subagent_start",
         "SubagentStop" => "subagent_stop",
         "Notification" => "notification",
+        "Interrupt" => "interrupt",
         "PermissionDenied" => "permission_denied",
         "Elicitation" => "elicitation",
         "ElicitationResult" => "elicitation_result",

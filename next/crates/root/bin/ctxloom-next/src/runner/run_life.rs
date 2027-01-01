@@ -31,7 +31,7 @@ use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
-use run_app::{Desk, Driving, Facts, Held, Reading, Setting};
+use run_app::{Desk, Driving, DrivingSetting, Facts, Held, Readout, Reading};
 use run_v2::default_run::DefaultRun;
 use session::domain::{SessionClient, SessionRoot};
 use run_v2::domain::{
@@ -46,10 +46,11 @@ use crate::entropy::os_entropy;
 use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
 use super::brought::{Brought, Check};
+use super::guide::{Guide, Guides};
 use super::host::{leftovers, make_body, signal_heard, Host};
 use super::record::RunLog;
 use super::run_door::RunDoor;
-use super::take_over::{take_over, Current, Handover, Life, Shared, Target};
+use super::take_over::{take_over, Cleared, Current, Handover, Life, Shared, Target};
 use crate::error::{boxed, Failure, NextError};
 
 pub(super) type Shop = App<Arc<SqliteStore>>;
@@ -250,8 +251,6 @@ pub struct Done {
     pub events: Vec<RunEvent>,
     /// The start was refused, and the run never began: no event of it is here.
     pub refused: Option<StartRefused>,
-    /// What the program said of why it could not start or has gone: in this process, and in no event.
-    pub reasons: Vec<String>,
     /// The signal that ended this process's wait, and with it the request.
     pub signalled: Option<i32>,
     /// Whether the daemon took all that the run had to tell it, in the time that was given: a daemon that is away does not hold the
@@ -269,6 +268,17 @@ impl Done {
             RunEvent::TurnEnded(t) if t.how == TurnHow::Completed => Some(t.text.clone()),
             _ => None,
         })
+    }
+
+    /// What the program said of why it could not start or has gone, as the run's end holds it.
+    pub fn reason(&self) -> String {
+        self.events
+            .iter()
+            .find_map(|e| match e {
+                RunEvent::RunEnded(ended) => Some(ended.reason.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
     }
 
     /// How the run ended.
@@ -441,58 +451,33 @@ impl<S: Served> Served for ActsOnStop<S> {
     }
 }
 
+/// The folder of the worker's home, as it was given when the reader was made.
+struct WorkerHome(PathBuf);
+
+/// The folders of the run stores of the runs before this one, the nearest first, as they were given when the reader was made.
+struct EarlierRuns(Vec<PathBuf>);
+
 /// What reads the servers and the guards of a launch from the library, as the launch finds it now, and compares them with what was
 /// judged. What it read is kept for the launch itself: the agent is given that, and nothing that was not compared.
 struct Reader {
     fs: Arc<dyn file_system::Fs>,
     worker: WorkerName,
-    home: Option<PathBuf>,
+    home: Option<WorkerHome>,
+    /// The folders of the run stores that hold the runs before this one, the nearest first: where the servers of the start before are read.
+    earlier: EarlierRuns,
     at: crate::asked::Where,
-    /// The agent's body, which hears what the agent's hooks report, and the cell where the door finds what hears them.
-    hooks: Option<(Arc<worker_runner::RunnerBody>, super::door::HookCell)>,
-    brought: Arc<OnceLock<Brought>>,
-    /// What the agent's box is made of, where the launch puts it in one: shared with the launcher, as `brought` is with the surroundings.
+    /// What the agent's box is made of, where the launch puts it in one: shared with the launcher.
     boxed: crate::container::SharedSetup,
     /// Where a start in a container is made from; none where a test's reader has none.
     whereabouts: Option<super::boxed::Whereabouts>,
     /// What the person was told already of the start.
-    noted: Vec<String>,
+    noted: Noted,
 }
 
-impl Reader {
-    /// The hooks of the agent: what they report goes to the body, and the guidance that the library gained since the start is given by
-    /// them, as it was for every run. What the agent was launched with is the start's own text: what it holds of the library's blocks
-    /// is not given again. [inferred] A request has no later run to read what hooks gave, so nothing of it is recorded.
-    fn hear_hooks(&self, launch: &Launch) {
-        use std::path::Path;
-        let Some((body, cell)) = &self.hooks else {
-            return;
-        };
-        let config = crate::real::FileConfig::new(Arc::clone(&self.at.fs), self.at.root.clone())
-            .with_libraries(self.at.libraries(&launch.library_home));
-        let (role, folder) = (&launch.opening.role, &launch.opening.project);
-        let names = std::collections::BTreeMap::new();
-        let items: Vec<String> = config
-            .guidance_items(role, Path::new(folder), &names)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|i| i.block)
-            .collect();
-        let text = launch
-            .guidance
-            .iter()
-            .map(|g| g.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let launched = super::guidance::held_in(&text, &items);
-        let guidance = super::body_hooks::Guidance::new(config, role, folder, names, launched);
-        let _ = cell.set(Arc::new(super::body_hooks::BodyHooks(
-            Arc::clone(body),
-            Arc::new(guidance),
-            Arc::new(|_| {}),
-        )));
-    }
+/// What the person was told already of the start, as it was given when the reader was made: it never changes.
+pub(super) struct Noted(pub(super) Vec<String>);
 
+impl Reader {
     fn compare(brought: &Brought) -> Vec<String> {
         match brought.check() {
             Some(Check::Same) => Vec::new(),
@@ -505,12 +490,64 @@ impl Reader {
 }
 
 impl Reading for Reader {
-    fn differs(&self, launch: &Launch) -> Vec<String> {
+    fn begun(&self, launch: &Launch) {
         // What the start says is missing, and the person was not told when the session was opened (what the companions could not bring):
         // said here, on the standard error that the person's process shares.
-        for note in launch.missing.iter().filter(|n| !self.noted.contains(n)) {
+        for note in launch.missing.iter().filter(|n| !self.noted.0.contains(n)) {
             crate::tell::tell!("{}", worker_cli::plain::line(note));
         }
+    }
+
+    /// What the conversation that the run goes on with holds of the guidance: its own file's word, by name and content id, the system prompt
+    /// that it began with and what hooks gave it since its last compaction. What the conversation's earlier start had of servers and this has
+    /// not is told with it. A run with no conversation, or one that cannot be read, holds nothing: the launch's guidance is what the agent has.
+    fn holds_of(&self, launch: &Launch) -> run_app::Holds {
+        let (Some(home), false) = (&self.home, launch.conversation.is_empty()) else {
+            return run_app::Holds::default();
+        };
+        let at = engine_ports::ConversationAt {
+            worker: self.worker.to_string(),
+            home: home.0.clone(),
+            directory: PathBuf::from(&launch.opening.directory),
+            conversation: launch.conversation.clone(),
+        };
+        let program = crate::programs::chosen();
+        if !program.conversation_is_there(Arc::clone(&self.fs), crate::programs::lent(), &at) {
+            return run_app::Holds::default();
+        }
+        let Some(held) = program
+            .conversations(Arc::clone(&self.fs), crate::programs::lent())
+            .guidance_held(&at)
+        else {
+            return run_app::Holds::default();
+        };
+        let id = |block: &str| crate::session_making::id_of(block);
+        let now: Vec<&str> = launch.servers.iter().map(|s| s.name.as_str()).collect();
+        run_app::Holds {
+            from_conversation: true,
+            from_start: loadout::guidance::blocks_in(&held.prompt)
+                .into_iter()
+                .map(|(name, block)| (name, id(&block)))
+                .collect(),
+            by_hooks: loadout::guidance::held_by_hooks(&held.hooks)
+                .into_iter()
+                .map(|(name, block)| (name, block.map(|b| id(&b)).unwrap_or_default()))
+                .collect(),
+            // The servers of the start before are those that the run before was prepared with, by its own record: the home's file of them
+            // is cleared when a run ends, since it can hold a secret.
+            gone: super::earlier_run::servers_of_last_run_blocking(
+                &self.fs,
+                &self.earlier.0,
+                &launch.run,
+            )
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|name| !now.contains(&name.as_str()))
+            .collect(),
+        }
+    }
+
+    fn read(&self, launch: &Launch) -> Readout {
         // The entries of the servers are read from the place the start was judged from, and with what her settings left out of the role.
         let libraries = self.at.libraries(&launch.library_home);
         let mut brought = Brought::of_launch(libraries, launch);
@@ -529,16 +566,17 @@ impl Reading for Reader {
                 differs = Self::compare(&brought);
             }
         }
-        let _ = self.brought.set(brought);
-        // A launch that puts its agent in a container says what the box is made of: the launcher looks here, as the surroundings look
-        // at what the role brings.
+        // A launch that puts its agent in a container says what the box is made of: the launcher looks here.
         if !launch.place.image.is_empty() {
             if let Some(whereabouts) = &self.whereabouts {
                 let _ = self.boxed.set(whereabouts.start_for(launch));
             }
         }
-        self.hear_hooks(launch);
-        differs
+        // What was read goes with the start, in its order, and is used in that one step.
+        Readout {
+            differs,
+            read: Some(worker_ports::Read(Arc::new(brought))),
+        }
     }
 
     fn resumable(&self, launch: &Launch) -> bool {
@@ -547,7 +585,7 @@ impl Reading for Reader {
         };
         let at = engine_ports::ConversationAt {
             worker: self.worker.to_string(),
-            home: home.clone(),
+            home: home.0.clone(),
             directory: PathBuf::from(&launch.opening.directory),
             conversation: launch.conversation.clone(),
         };
@@ -558,41 +596,89 @@ impl Reading for Reader {
         )
     }
 
-    /// What the conversation that is resumed holds of what an earlier run gave: the agent knows it, and is not given it again.
-    fn holds(&self, launch: &Launch) -> Held {
-        // Every text that is owed is asked about: one that a run before gave and did not see taken (it was on its way when the runner was
-        // lost) is in the conversation all the same.
-        let given_before: Vec<worker_ports::MessageId> = launch
-            .owed
-            .iter()
-            .map(|m| m.id.as_str())
-            .chain(launch.given_before.iter().map(String::as_str))
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .map(worker_ports::MessageId::from)
-            .collect();
+    /// What the conversation `conversation` holds of one message that an earlier run was passed: the agent knows it, and is not given it
+    /// again. Asked when the message is handed over, and not before the launch; one that the conversation does not show, or that cannot be
+    /// asked, is given as new.
+    fn holds(&self, directory: &str, conversation: &str, id: &str) -> Held {
         let Some(home) = &self.home else {
             return Held::default();
         };
-        if launch.conversation.is_empty() || given_before.is_empty() {
+        if conversation.is_empty() {
             return Held::default();
         }
         let at = engine_ports::ConversationAt {
             worker: self.worker.to_string(),
-            home: home.clone(),
+            home: home.0.clone(),
+            directory: PathBuf::from(directory),
+            conversation: conversation.to_owned(),
+        };
+        // A conversation that cannot be resumed (its last line torn by a kill) is not the one the program starts with: it starts an empty
+        // one, which holds nothing, so the message is given.
+        if !crate::programs::chosen().conversation_is_there(
+            Arc::clone(&self.fs),
+            crate::programs::lent(),
+            &at,
+        ) {
+            return Held::default();
+        }
+        let conversations =
+            crate::programs::chosen().conversations(Arc::clone(&self.fs), crate::programs::lent());
+        let asked = [worker_ports::MessageId::from(id)];
+        let settled = worker_runner::settle(&*conversations, &at, &asked);
+        let held = !settled.held.is_empty();
+        Held {
+            held,
+            answered: held && settled.turn == worker_runner::TurnAfter::Over,
+        }
+    }
+
+    fn last_turn_open(&self, launch: &Launch) -> bool {
+        let Some(home) = &self.home else {
+            return false;
+        };
+        let at = engine_ports::ConversationAt {
+            worker: self.worker.to_string(),
+            home: home.0.clone(),
             directory: PathBuf::from(&launch.opening.directory),
             conversation: launch.conversation.clone(),
         };
-        let conversations =
-            crate::programs::chosen().conversations(Arc::clone(&self.fs), crate::programs::lent());
-        let settled = worker_runner::settle(&*conversations, &at, &given_before);
-        let held: Vec<String> = settled.held.iter().map(ToString::to_string).collect();
-        let answered = if settled.turn == worker_runner::TurnAfter::Over {
-            held.clone()
-        } else {
-            Vec::new()
-        };
-        Held { held, answered }
+        crate::programs::chosen()
+            .conversations(Arc::clone(&self.fs), crate::programs::lent())
+            .last_turn_open(&at)
+    }
+}
+
+/// How long an ask waits, read from the run's own record at each ask: what the start of the run was judged with.
+pub(super) struct RecordedAskTime {
+    pub(super) opened: Arc<Opened>,
+    pub(super) run: String,
+}
+
+impl run_app::AskTime for RecordedAskTime {
+    fn of_the_end(&self, call: &str) -> BoxFuture<'_, Option<run_app::Settled>> {
+        let call = call.to_owned();
+        Box::pin(async move {
+            let events = self.opened.events(&self.run).await.ok()?;
+            events.into_iter().find_map(|e| match e {
+                RunEvent::AskEnded(a) if a.call == call => Some(run_app::Settled {
+                    how: a.how,
+                    option: a.option,
+                }),
+                _ => None,
+            })
+        })
+    }
+
+    fn of_the_start(&self) -> BoxFuture<'_, Option<Duration>> {
+        Box::pin(async move {
+            let events = self.opened.events(&self.run).await.ok()?;
+            events.iter().find_map(|e| match e {
+                RunEvent::RunBegun(b) if b.launch.waits.ask > 0 => {
+                    Some(Duration::from_secs(u64::from(b.launch.waits.ask)))
+                }
+                _ => None,
+            })
+        })
     }
 }
 
@@ -654,6 +740,18 @@ pub(super) async fn open_store(
             .limit(SESSION_WITHIN),
         )
         .map_err(|e| failed("the session", e))?;
+    // What a turn answered, or had taken and was cut, goes straight to the worker of the run, over the same connection.
+    registry
+        .remote(
+            "worker",
+            Remote::new(GrpcReports::for_session(
+                Arc::clone(&host.fs),
+                params.record.clone(),
+                params.session.clone(),
+            ))
+            .limit(SESSION_WITHIN),
+        )
+        .map_err(|e| failed("the worker", e))?;
     // The list, the transcript and the inbox of the daemon follow the run over the same door: each is a handler of the daemon, called by name.
     for name in session_views::NAMES {
         registry
@@ -777,19 +875,6 @@ async fn wait_for_true(mut over: tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-/// A turn that began and has not ended in what a run recorded.
-fn turn_running(events: &[RunEvent]) -> bool {
-    events
-        .iter()
-        .rev()
-        .find_map(|e| match e {
-            RunEvent::TurnStarted(_) => Some(true),
-            RunEvent::TurnEnded(t) if !t.goes_on => Some(false),
-            _ => None,
-        })
-        .unwrap_or(false)
-}
-
 /// What came of ending what an earlier runner left.
 enum Left {
     /// Nothing is left of it.
@@ -862,8 +947,7 @@ async fn tell_damaged(host: &Host<'_>, params: &Params, log: &RunLog, file: &str
         .problem(problem.to_owned())
         .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
         .differs(Vec::new())
-        .unanswered(Vec::new())
-        .cut_on_purpose(false)
+        .left(false)
         .turn_completed(false)
         .turn_cut(false)
         .when(run_app::timestamp(host.seams.clock.now()))
@@ -884,7 +968,6 @@ fn nothing_to_do() -> Done {
     Done {
         events: Vec::new(),
         refused: None,
-        reasons: Vec::new(),
         signalled: None,
         told: true,
         trouble: None,
@@ -893,19 +976,14 @@ fn nothing_to_do() -> Done {
 
 /// A run that was begun and has not ended, found by a runner that did not begin it: its agent may still run, and is ended, with all it
 /// started, first; the turn that it had is cut; the run is lost. `Left::Runs` if the agent cannot be ended.
-async fn settle_lost(
-    host: &Host<'_>,
-    params: &Params,
-    facts: &Facts,
-    earlier: &[RunEvent],
-) -> Result<Left, Failure> {
+async fn settle_lost(host: &Host<'_>, params: &Params, facts: &Facts) -> Result<Left, Failure> {
     host.seams.moments.reached(SETTLING);
     match end_left(host, params)? {
         Left::Ended => {}
         runs @ Left::Runs(_) => return Ok(runs),
     }
     facts
-        .lost(turn_running(earlier))
+        .lost()
         .await
         .map_err(|e| failed("the end of the run", e))?;
     Ok(Left::Ended)
@@ -922,7 +1000,7 @@ async fn before_the_start(
     log: &RunLog,
 ) -> Result<bool, Failure> {
     let left = if lost {
-        settle_lost(host, params, facts, earlier).await?
+        settle_lost(host, params, facts).await?
     } else if params.lives_on() && earlier.is_empty() {
         end_left(host, params)?
     } else {
@@ -934,6 +1012,46 @@ async fn before_the_start(
             tell_not_settled(host, params, log, place).await;
             Ok(true)
         }
+    }
+}
+
+/// What the body does when she types a clear: what is asked waits for the run that goes on, the run before ends as cleared, and the loop
+/// that waits is told to make the run that goes on. A clear that was told before (the hook tried again with the same call) makes nothing.
+fn on_clear(
+    current: Arc<Current>,
+    handover: Arc<Handover>,
+    guides: Arc<Guides>,
+    runtime: tokio::runtime::Handle,
+    cleared: tokio::sync::mpsc::UnboundedSender<(
+        worker_ports::ConversationId,
+        worker_ports::Process,
+    )>,
+) -> worker_runner::ClearSink {
+    Arc::new(move |conversation, process| {
+        guides.hold();
+        if let Some(old) = current.hold() {
+            if handover.clear(&runtime, &old, &conversation.to_string()) == Cleared::Repeat {
+                let _ = runtime.block_on(current.release(old));
+                guides.unhold();
+                return;
+            }
+        }
+        let _ = cleared.send((conversation, process));
+    })
+}
+
+/// What a start in a container is made from, on what the host has.
+fn whereabouts_of(host: &Host<'_>, params: &Params) -> super::boxed::Whereabouts {
+    super::boxed::Whereabouts {
+        fs: Arc::clone(&host.fs),
+        places: host.places.clone(),
+        env: crate::real::copy_of(host.env),
+        at: crate::asked::Where::of(&host.fs, host.env, host.places.root()),
+        worker: params.worker(),
+        home: host.places.worker_home(&params.worker()).ok(),
+        stand_in: super::boxed::stand_in_of(host),
+        moments: Arc::clone(&host.seams.moments),
+        record: params.record.clone(),
     }
 }
 
@@ -954,12 +1072,21 @@ async fn assemble(
         Arc::clone(facts),
         Arc::clone(&host.seams.clock),
         params.ask_wait,
+        Arc::new(RecordedAskTime {
+            opened: Arc::clone(opened),
+            run: params.run.clone(),
+        }),
         runtime.clone(),
     ));
     let asks_door: Arc<dyn RunnerAsks> = asks.clone();
     let keeper = Arc::new(RunDoor::new(asks_door, Arc::clone(&desk)));
     let hooks = keeper.hooks();
     let door_keeper = Arc::clone(&keeper);
+    let guides = Arc::new(Guides::new(Arc::new(Guide::new(
+        Arc::clone(opened),
+        Arc::clone(facts),
+        crate::asked::Where::of(&fs, host.env, host.places.root()),
+    ))));
     let entropy = os_entropy(Arc::clone(&fs))().map_err(|e| failed("the door's key", e))?;
     let door = door_grpc::open(
         keeper,
@@ -970,8 +1097,6 @@ async fn assemble(
     let address: DoorAddress = door.address();
     let door = Arc::new(door);
 
-    // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
-    let brought = Arc::new(OnceLock::new());
     let current = Arc::new(Current::new(Arc::clone(facts)));
     let handover = Arc::new(Handover::of(host));
     let body = make_body(
@@ -980,7 +1105,6 @@ async fn assemble(
         !params.lives_on(),
         current.clone(),
         &door,
-        Some(Arc::clone(&brought)),
         Arc::clone(in_box),
     );
     // A clear that she types at the terminal is the take-over of a new run. It is on record in the run that is cleared where the program
@@ -988,42 +1112,38 @@ async fn assemble(
     // waits is told only to make that run.
     let (cleared, clears) = tokio::sync::mpsc::unbounded_channel();
     if params.terminal {
-        let (current, handover, runtime) =
-            (Arc::clone(&current), Arc::clone(&handover), runtime.clone());
-        body.when_cleared(Arc::new(move |conversation, process| {
-            if let Some(old) = current.hold() {
-                handover.clear(&runtime, &old);
-            }
-            let _ = cleared.send((conversation, process));
-        }));
+        body.when_cleared(on_clear(
+            Arc::clone(&current),
+            Arc::clone(&handover),
+            Arc::clone(&guides),
+            runtime.clone(),
+            cleared,
+        ));
     }
     let reader = Reader {
         at: crate::asked::Where::of(&fs, host.env, host.places.root()),
-        hooks: Some((Arc::clone(&body), hooks)),
         fs,
         worker: params.worker(),
-        home: host.places.worker_home(&params.worker()).ok(),
-        brought,
+        home: host
+            .places
+            .worker_home(&params.worker())
+            .ok()
+            .map(WorkerHome),
+        earlier: EarlierRuns(super::earlier_run::run_dirs(host.places, &params.worker())),
         boxed: Arc::clone(in_box),
-        whereabouts: Some(super::boxed::Whereabouts {
-            fs: Arc::clone(&host.fs),
-            places: host.places.clone(),
-            env: crate::real::copy_of(host.env),
-            at: crate::asked::Where::of(&host.fs, host.env, host.places.root()),
-            worker: params.worker(),
-            home: host.places.worker_home(&params.worker()).ok(),
-            stand_in: super::boxed::stand_in_of(host),
-            moments: Arc::clone(&host.seams.moments),
-            record: params.record.clone(),
-        }),
-        noted: params.noted.clone(),
+        whereabouts: Some(whereabouts_of(host, params)),
+        noted: Noted(params.noted.clone()),
     };
+    let _ = hooks.set(Arc::new(super::body_hooks::BodyHooks(
+        Arc::clone(&body),
+        Arc::clone(&guides),
+    )));
     let driving = Arc::new(
         Driving::new(
             body as Arc<dyn worker_ports::AgentBody>,
             Arc::clone(facts),
             desk,
-            Setting {
+            DrivingSetting {
                 worker: params.worker(),
                 at: params.at(),
                 door: address,
@@ -1035,14 +1155,15 @@ async fn assemble(
         .reading(Arc::new(reader)),
     );
     if begins {
-        // Set before the run is begun: the reactor runs as soon as the event is recorded.
-        driving.began();
+        // Set before the run is begun: the reactor runs as soon as the event is recorded. A process that did not begin the run has none,
+        // and its reactor acts in nothing.
+        let _ = hold.set(Arc::clone(&driving));
     }
-    let _ = hold.set(Arc::clone(&driving));
     let _ = act.set(Arc::clone(&driving));
     Ok(Assembled {
         driving,
         door,
+        guides,
         keeper: door_keeper,
         current,
         handover,
@@ -1054,6 +1175,8 @@ async fn assemble(
 struct Assembled {
     driving: Arc<Driving>,
     door: Arc<door_grpc::RunningDoor>,
+    /// What answers the hooks that ask for guidance, for the run that is the agent's now.
+    guides: Arc<Guides>,
     keeper: Arc<RunDoor>,
     current: Arc<Current>,
     handover: Arc<Handover>,
@@ -1388,6 +1511,7 @@ async fn between(
     let Assembled {
         driving,
         door,
+        guides,
         keeper,
         current,
         handover,
@@ -1412,6 +1536,7 @@ async fn between(
         current,
         handover,
         door: keeper,
+        guides,
         target: Arc::clone(&target),
         signalled: Arc::clone(&signalled),
     };
@@ -1549,13 +1674,9 @@ async fn conclude(
     signalled: &Arc<std::sync::Mutex<Option<i32>>>,
     parts: Started,
 ) -> Result<Done, Failure> {
-    let (opened, facts, driving) = {
+    let (opened, driving) = {
         let last = lives.last().expect("a run");
-        (
-            Arc::clone(&last.opened),
-            Arc::clone(&last.facts),
-            Arc::clone(&last.driving),
-        )
+        (Arc::clone(&last.opened), Arc::clone(&last.driving))
     };
     let run = lives.last().expect("a run").params.run.clone();
     // A signal that was not answered by a record in time ended the wait: what is there is read as it stands, and the request says what
@@ -1580,14 +1701,9 @@ async fn conclude(
     Ok(Done {
         events,
         refused: start_refused,
-        reasons: facts.reasons(),
         signalled,
         told,
-        trouble: given_up.then(|| {
-            facts
-                .trouble()
-                .unwrap_or_else(|| "the end of the run was not on record in time".to_owned())
-        }),
+        trouble: given_up.then(|| "the end of the run was not on record in time".to_owned()),
     })
 }
 

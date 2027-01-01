@@ -199,6 +199,15 @@ message Shown {
   repeated RunLine runs = 6;
   // The workers whose orchestrator it is, in the order they were opened.
   repeated string children = 40;
+  // What is owed to the worker and not done with, in the order it was accepted.
+  repeated WaitingLine waiting = 41;
+}
+message WaitingLine {
+  string from = 1;
+  google.protobuf.Timestamp at = 2;
+  // The first line of its text.
+  string line = 3;
+  string way = 4;
 }
 
 message TranscriptRequest { string worker = 1; }

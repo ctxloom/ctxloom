@@ -35,6 +35,11 @@ impl ClaudeCode {
 }
 
 impl AgentProgram for ClaudeCode {
+    fn child_deliveries(&self) -> &'static [agent_feed_port::MessageDelivery] {
+        use engine_ports::ChildEngine as _;
+        Claude::new().deliveries()
+    }
+
     fn name(&self) -> &'static str {
         crate::NAME
     }
@@ -109,10 +114,11 @@ impl AgentProgram for ClaudeCode {
 
     fn hear(&self, event: &str, payload: &str, ids_in: &dyn Fn(&str) -> Vec<String>) -> Heard {
         Heard {
+            word: crate::terminal_word(event, payload, ids_in),
             seen: crate::terminal_observation(event, payload, ids_in),
             context_lost: crate::context_lost(event, payload),
-            compaction: matches!(event, "PreCompact" | "PostCompact"),
-            takes_context: matches!(event, "UserPromptSubmit" | "PostToolUse"),
+            compacted: event == "PostCompact",
+            guidance: crate::guidance_hook(event),
         }
     }
 

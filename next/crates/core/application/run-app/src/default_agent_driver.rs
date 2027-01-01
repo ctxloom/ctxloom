@@ -1,19 +1,21 @@
-//! DefaultAgentDriver: the one thing that holds the agent. It starts the program, gives it a text, and ends it; each act it begins and
-//! returns, and what comes of it arrives later as a fact (the body's own report, `Facts`). A stop is therefore never behind a text that
-//! hangs. It acts only in the process that began the run, so that a repeat in another one does nothing.
+//! DefaultAgentDriver: the one thing that holds the agent. It starts the program, writes a text or an interrupt to it, and ends it; a write
+//! it begins and returns, and what comes of it arrives later as a fact (the body's own report, `Facts`), so that a stop is never behind a
+//! text that hangs. It keeps nothing: what it
+//! needs is in the event it acts on. It acts only in the process that began the run, so that a repeat in another one does nothing.
 
 use std::sync::{Arc, OnceLock};
 
 use angzarr_embedded::Timestamp;
 use run_v2::domain::{
-    AskEnded, AskHow, EndBegun, MessageHandedOver, NotTaken, RunBegun, RunPrepared, StopAsked,
+    AskEnded, AskHow, CutAsked, EndBegun, MessageHandedOver, NotTaken, RunBegun, RunPrepared,
+    StopAsked,
 };
 use words_v2::domain::Ending;
 use worker_ports::{HandOver, MessageId, NotGiven};
 
 use crate::domain::*;
 use crate::driving::way_of;
-use crate::Driving;
+use crate::{Driving, Held};
 
 #[derive(Clone, Default)]
 pub struct DefaultAgentDriver {
@@ -30,8 +32,9 @@ fn nothing() -> Outputs<AgentDriverSends> {
 }
 
 impl DefaultAgentDriver {
+    /// The hold of the agent, if this process began the run: a process that did not begin it has none, and acts in nothing.
     fn active(&self) -> Option<&Arc<Driving>> {
-        self.driving.get().filter(|d| d.active())
+        self.driving.get()
     }
 
     /// An event of the run has come to the reactor: whoever waits for the run's record looks again, after what this event causes is
@@ -54,14 +57,13 @@ impl AgentDriver for DefaultAgentDriver {
     }
 
     /// What is needed to start is read: the servers are those that were judged `[inferred]`, and the program's own record holds no
-    /// conversation of a run that has none.
+    /// conversation of a run that has none; a conversation that is gone on with tells what it holds of the guidance.
     async fn run_begun(&self, event: &RunBegun, _: &ReactorContext) -> Said {
         let Some(driving) = self.active() else {
             return Ok(nothing());
         };
-        driving.keep(&event.launch);
-        // The entries are read, and compared with those that were judged, apart from this event: the library is a file, and the run is
-        // told what was found.
+        // What the start says is missing is said, and what hears the agent's hooks is made; the library is read by the start itself, once,
+        // and compared there with what was judged.
         let (reading, facts, launch) = (
             Arc::clone(&driving.reading),
             Arc::clone(&driving.facts),
@@ -69,20 +71,15 @@ impl AgentDriver for DefaultAgentDriver {
         );
         drop(driving.runtime.spawn(async move {
             let servers = launch.servers.clone();
-            let (differs, held) = tokio::task::spawn_blocking(move || {
-                (reading.differs(&launch), reading.holds(&launch))
+            // A panic of the reading ends no run: the start reads again. What the conversation holds is read once, here, and is told to the
+            // run by the fact that prepares it: the run keeps it, this keeps nothing.
+            let holds = tokio::task::spawn_blocking(move || {
+                reading.begun(&launch);
+                reading.holds_of(&launch)
             })
             .await
-            // A comparison that fails (a panic) refuses the start: a guard never fails open.
-            .unwrap_or_else(|_| {
-                (
-                    vec!["the comparison of the start's servers failed".to_owned()],
-                    crate::Held::default(),
-                )
-            });
-            facts
-                .prepared(servers, differs, held.held, held.answered)
-                .await
+            .unwrap_or_default();
+            facts.prepared(servers, holds).await
         }));
         Ok(nothing())
     }
@@ -90,25 +87,44 @@ impl AgentDriver for DefaultAgentDriver {
     async fn run_prepared_verdict(&self, _: &RunPrepared, _: &ReactorContext) -> Judged {
         self.heard();
         Ok(match self.active() {
-            Some(driving) if !driving.started() => Verdict::Deliver,
-            _ => Verdict::Skip(nothing()),
+            Some(_) => Verdict::Deliver,
+            None => Verdict::Skip(nothing()),
         })
     }
 
+    /// The agent is started, and the reactor goes on when the process is born: what comes of it (`CouldNotStart` included) is told by the
+    /// body as a fact. It waits for the start, which is no act that hangs, so that a stop that follows finds the agent there.
     async fn run_prepared(&self, event: &RunPrepared, _: &ReactorContext) -> Said {
         let Some(driving) = self.active() else {
             return Ok(nothing());
         };
-        if !driving.first_start() {
+        // Read once and compared in this step, with the content ids that the event carries: a library that changed since it was judged
+        // starts nothing, and the run is told.
+        // A reading that fails (a panic) refuses the start: a guard never fails open.
+        let reading = Arc::clone(&driving.reading);
+        let launch = event.launch.clone();
+        let readout =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || reading.read(&launch)))
+                .unwrap_or_else(|_| crate::Readout {
+                    differs: vec!["the comparison of the start's servers failed".to_owned()],
+                    read: None,
+                });
+        if !readout.differs.is_empty() {
+            let (facts, names) = (Arc::clone(&driving.facts), readout.differs);
+            drop(
+                driving
+                    .runtime
+                    .spawn(async move { facts.server_differs(&names).await }),
+            );
             return Ok(nothing());
         }
-        // The start's event comes before the one that says to start: a run that has no launch here is a fault, and says so.
-        let Some(launch) = driving.launch() else {
-            return Err(Bug::new("run-app-without-launch"));
-        };
-        let (body, order) = (Arc::clone(&driving.body), driving.order(launch, &event.cut));
-        // The body tells what came of it (`CouldNotStart` included) to its record; the answer here is of no use.
-        drop(driving.runtime.spawn_blocking(move || body.start(order)));
+        let mut order = driving.order(&event.launch);
+        order.read = readout.read;
+        let body = Arc::clone(&driving.body);
+        let _ = driving
+            .runtime
+            .spawn_blocking(move || body.start(order))
+            .await;
         Ok(nothing())
     }
 
@@ -124,20 +140,48 @@ impl AgentDriver for DefaultAgentDriver {
         })
     }
 
+    /// The event says "look in these conversations": what one of them holds is never written, the run is told that it is given. Else the
+    /// text is written, in the given way, under the message's own id. The write is begun here, in the order of the events, and what came
+    /// of it is waited for apart from this stream.
     async fn message_handed_over(&self, event: &MessageHandedOver, _: &ReactorContext) -> Said {
         let Some(driving) = self.active() else {
             return Ok(nothing());
         };
         let item = &event.item;
-        // [inferred] Guidance is given with the launch (the program's own start carries it), so it is given once it is handed over.
+        // Guidance is no message: the runner's door gives it as the answer to the hook that asked, so the reactor passes it over.
         if item.guidance {
-            let (facts, id) = (Arc::clone(&driving.facts), item.id.clone());
-            drop(driving.runtime.spawn(async move { facts.given(&id).await }));
             return Ok(nothing());
         }
         let message = MessageId::from(item.id.as_str());
-        // The body knows of this hand-over before it is begun: the agent can end its turn for it before it is looked at here.
-        driving.body.will_hand_over(std::slice::from_ref(&message));
+        // Looked for where the program may hold it already; held, the agent knows it, and it is not written. Held and answered: the run
+        // is told so. Not held, or nothing can be said: it is written, as new and under the same id.
+        // What counts is the present conversation, the last that is named: what it holds, the agent has. An older one, from before a clear,
+        // counts only for what it holds and has answered; what it holds unanswered was cut with it, and the new one does not have it.
+        let last = event.look.len().saturating_sub(1);
+        let held =
+            event
+                .look
+                .iter()
+                .enumerate()
+                .fold(Held::default(), |found, (at, conversation)| {
+                    let here = driving
+                        .reading
+                        .holds(&event.directory, conversation, &item.id);
+                    let counts = here.held && (at == last || here.answered);
+                    Held {
+                        held: found.held || counts,
+                        answered: found.answered || (counts && here.answered),
+                    }
+                });
+        if held.held {
+            let (facts, id) = (Arc::clone(&driving.facts), item.id.clone());
+            drop(
+                driving
+                    .runtime
+                    .spawn(async move { facts.given_found(&id, true, held.answered).await }),
+            );
+            return Ok(nothing());
+        }
         let way = way_of(event.way);
         // What a person types into is given the message with its tag (its id, its sender, its way): the id is how its conversation is
         // known to hold it after a crash. A child is given the id as the uuid of the line it writes.
@@ -146,16 +190,15 @@ impl AgentDriver for DefaultAgentDriver {
         } else {
             item.text.clone()
         };
-        let given = HandOver {
+        let written = driving.body.hand_over(HandOver {
             message: message.clone(),
+            worker: driving.setting.worker.clone(),
             text,
             way,
-        };
-        let (body, facts) = (Arc::clone(&driving.body), Arc::clone(&driving.facts));
-        let runtime = driving.runtime.clone();
+        });
+        let (facts, runtime) = (Arc::clone(&driving.facts), driving.runtime.clone());
         drop(driving.runtime.spawn_blocking(move || {
-            // The body does not give a message twice, so a second try of the same hand-over gives nothing.
-            let told = match body.hand_over(given) {
+            let told = match written.wait() {
                 Ok(()) => runtime.block_on(facts.given(message.as_str())),
                 Err(NotGiven::NotTaken(_)) => {
                     runtime.block_on(facts.not_taken(message.as_str(), NotTaken::Refused))
@@ -167,6 +210,22 @@ impl AgentDriver for DefaultAgentDriver {
             // A refusal of the record is the record's: the run offers it again with the next report.
             drop(told);
         }));
+        Ok(nothing())
+    }
+
+    async fn cut_asked_verdict(&self, _: &CutAsked, _: &ReactorContext) -> Judged {
+        self.heard();
+        Ok(match self.active() {
+            Some(_) => Verdict::Deliver,
+            None => Verdict::Skip(nothing()),
+        })
+    }
+
+    /// The interrupt is written, in its place among the writes; the turn's end that follows comes from the program.
+    async fn cut_asked(&self, _: &CutAsked, _: &ReactorContext) -> Said {
+        if let Some(driving) = self.active() {
+            drop(driving.body.interrupt());
+        }
         Ok(nothing())
     }
 

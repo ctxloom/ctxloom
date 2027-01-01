@@ -6,7 +6,7 @@ use std::sync::Arc;
 use file_system::{Fs, Perms};
 use test_dir::TestDir;
 
-use super::{clear_secret_files, engine_for, secret_files};
+use super::{clear_secret_files, engine_for, secret_files, surfaces_of_read};
 use engine_ports::AgentProgram as _;
 
 fn fs() -> Arc<dyn Fs> {
@@ -50,4 +50,13 @@ fn an_agent_in_a_container_has_the_home_of_the_engine_that_names_none_of_ctxloom
     let boxed = engine_for(worker_ports::Place::Container, &own, &in_box);
     assert_eq!(host.name(), "one");
     assert_eq!(boxed.name(), "two");
+}
+
+#[test]
+fn a_reading_that_this_host_cannot_use_refuses_the_start_and_no_reading_brings_nothing() {
+    // No library in the order: nothing is brought.
+    assert!(surfaces_of_read(None).is_ok());
+    // A reading of a type that is not the host's: the agent would start without its hooks, denials and servers, so it does not start.
+    let foreign = worker_ports::Read(Arc::new(7_u8));
+    assert!(surfaces_of_read(Some(&foreign)).is_err());
 }

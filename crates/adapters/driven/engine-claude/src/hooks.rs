@@ -30,6 +30,7 @@ fn route(unified: &str) -> Option<(&'static str, Option<&'static str>, bool)> {
         "subagent_start" => ("SubagentStart", None, false),
         "subagent_stop" => ("SubagentStop", None, false),
         "notification" => ("Notification", None, false),
+        "interrupt" => ("Interrupt", None, false),
         "permission_denied" => ("PermissionDenied", None, true),
         "elicitation" => ("Elicitation", None, false),
         "elicitation_result" => ("ElicitationResult", None, false),
@@ -179,6 +180,8 @@ const HOME_EVENTS: &[&str] = &[
     "subagent_start",
     "subagent_stop",
     "notification",
+    // Esc ends a turn with no `Stop`: the run learns of the end from this one (measured, 2.1.358).
+    "interrupt",
     "permission_denied",
     "session_end",
     "elicitation",

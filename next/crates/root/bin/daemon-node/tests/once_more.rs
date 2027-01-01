@@ -47,6 +47,7 @@ fn wanted(again: bool) -> StartWanted {
         conversation: String::new(),
         resumes_cut_turn: false,
         until: Timestamp::constant(100, 0),
+        for_message: false,
     }
 }
 
@@ -68,8 +69,7 @@ impl ForTest for StartMade {
                 run: RUN.to_owned(),
                 why: StartWhy::First,
                 conversation: String::new(),
-                owed: vec![],
-                given_before: vec![],
+                request: String::new(),
                 guidance: vec![],
                 commands: vec![],
                 skills: vec![],

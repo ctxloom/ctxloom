@@ -43,6 +43,20 @@ impl Conversations for ClaudeConversations {
         )
     }
 
+    fn guidance_held(&self, at: &ConversationAt) -> Option<engine_ports::HeldGuidance> {
+        let directory = at.directory.display().to_string();
+        if !self.clear(at, &directory) {
+            return None;
+        }
+        crate::guidance_held(&*self.fs, &at.home, &directory, &at.conversation)
+    }
+
+    fn last_turn_open(&self, at: &ConversationAt) -> bool {
+        let directory = at.directory.display().to_string();
+        self.clear(at, &directory)
+            && crate::last_turn_open(&*self.fs, &at.home, &directory, &at.conversation)
+    }
+
     fn waits_out_limit(&self, env: &std::collections::BTreeMap<String, String>) -> bool {
         env.get(RETRY_WATCHDOG).map(String::as_str) == Some("1")
     }

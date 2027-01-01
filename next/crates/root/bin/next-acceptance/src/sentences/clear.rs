@@ -413,6 +413,30 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             }
         },
     );
+    // What the old conversation read and did not answer is given to the new one, once: the new one knows nothing of it.
+    sentence(
+        t,
+        r#"the agent received @Q once,? in the new conversation"#,
+        |w, a| {
+            let worker = w.cur.clone();
+            let text = a.get(1).to_string();
+            let waited = text.clone();
+            w.wait_agent(
+                &worker,
+                "the message to arrive in the new conversation",
+                move |ev| {
+                    runs_from(ev).len() >= 2
+                        && runs_from(ev)
+                            .last()
+                            .is_some_and(|run| count(run, &waited) >= 1)
+                },
+            )?;
+            let (_, new) = two_conversations(w, &worker)?;
+            expect(count(&new, &text) == 1, || {
+                format!("the new conversation received {:?}", new.received)
+            })
+        },
+    );
     sentence(
         t,
         r#"@Q was not received in the conversation before it"#,

@@ -33,6 +33,16 @@ pub enum Found {
     },
 }
 
+/// What a conversation holds of a message id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holds {
+    No,
+    /// It is in a turn that ended.
+    Answered,
+    /// It is in the last turn, which was cut.
+    Unanswered,
+}
+
 /// claude's name for the folder of a working directory.
 fn folder_of(cwd: &str) -> String {
     cwd.chars()
@@ -99,6 +109,20 @@ impl Transcript {
             "type":"queued_command","prompt":text,"source_uuid":id,"commandMode":"prompt"}}));
     }
 
+    /// The system prompt that the conversation carries, as the file shows it (measured, 2.1.358): the attachment `prompt_snapshot`, the
+    /// parts of the prompt in a list, the text of `--append-system-prompt-file` being one of them. A conversation begins with one, and a
+    /// compaction writes another after its boundary; a resume writes none, and keeps the one it began with.
+    pub fn snapshot(&self, text: &str) {
+        self.append(&json!({"type":"attachment","attachment":{
+            "type":"prompt_snapshot","systemPrompt":["You are an agent.", text]}}));
+    }
+
+    /// A compaction is done: the line that Claude writes at its boundary. What hooks gave stands before it, and nowhere after.
+    pub fn compacted(&self) {
+        self.append(&json!({"type":"system","subtype":"compact_boundary",
+            "compactMetadata":{"trigger":"manual"}}));
+    }
+
     /// A hook added `text` to the conversation: the line that claude writes for it before the model is asked (measured, 2.1.358: an
     /// `attachment` of type `hook_additional_context` with the text in `content`). A hook in the middle of a turn is written as a
     /// `hook_success` line by claude; the stand-in writes this one for both, and the adapter reads either.
@@ -123,6 +147,24 @@ impl Transcript {
     pub fn interrupted(&self) {
         self.append(&json!({"type":"user","message":{
             "role":"user","content":"[Request interrupted by user]"},"interrupt":true}));
+    }
+
+    /// Whether the file holds the message `id`, and whether the turn that took it ended.
+    pub fn holds(&self, id: &str) -> Holds {
+        let Some(text) = self.path().and_then(|p| read(&p)) else {
+            return Holds::No;
+        };
+        let named = text.lines().any(|line| {
+            serde_json::from_str::<Value>(line)
+                .is_ok_and(|line| line["uuid"] == id || line["attachment"]["source_uuid"] == id)
+        });
+        match (named, self.found()) {
+            (false, _) => Holds::No,
+            (true, Found::Cut { ids, .. }) if ids.iter().any(|held| held == id) => {
+                Holds::Unanswered
+            }
+            (true, _) => Holds::Answered,
+        }
     }
 
     /// What the file says of the last turn.

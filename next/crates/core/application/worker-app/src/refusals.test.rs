@@ -2,7 +2,7 @@
 
 use angzarr_embedded::v1::{CommandBook, EventMeta, EventRef};
 use angzarr_embedded::Refused;
-use session::domain::{SessionIsOver, TakeMessage, TooMuchWaiting};
+use session::domain::SessionIsOver;
 use words_v2::domain::{Message, Urgency};
 use worker_v2::domain::{Caller, CloseWorker, SendToWorker};
 
@@ -31,66 +31,30 @@ fn message(id: &str, from: &str) -> Message {
         from: from.into(),
         accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
         may_wake: false,
+        place: 0,
     }
 }
 
 #[test]
-fn a_message_to_a_session_that_is_over_is_returned_whole_and_one_that_is_too_much_is_turned_down() {
-    let take = TakeMessage {
-        session: 3,
-        message: message("m1", "boss"),
-    };
-    let returned = DefaultToSession
+fn a_run_that_refuses_a_message_is_told_to_the_worker_as_a_fact_that_names_it() {
+    use crate::default_messages_to_run::{post, DefaultMessagesToRun};
+    use run_v2::domain::RunIsOver;
+    let left = DefaultMessagesToRun
         .refused(
-            ToSessionCommand::TakeMessage(take.clone()),
-            ToSessionRefusal::SessionIsOver(SessionIsOver {}),
+            MessagesToRunCommand::PostMessage(post(
+                "brisk-copper-moth.1.1",
+                &message("m1", "boss"),
+                false,
+            )),
+            MessagesToRunRefusal::RunIsOver(RunIsOver {}),
             &refused(),
         )
         .unwrap();
     assert_eq!(
-        returned,
-        Some(
-            worker_v2::domain::RecordMessagesReturned {
-                session: 3,
-                messages: vec![message("m1", "boss")],
-            }
-            .into()
-        )
-    );
-    let turned_down = DefaultToSession
-        .refused(
-            ToSessionCommand::TakeMessage(take),
-            ToSessionRefusal::TooMuchWaiting(TooMuchWaiting {}),
-            &refused(),
-        )
-        .unwrap();
-    assert_eq!(
-        turned_down,
-        Some(
-            worker_v2::domain::RecordMessageTurnedDown {
-                message: message("m1", "boss"),
-                why: worker_v2::domain::TurnDownWhy::TooMuchWaiting,
-            }
-            .into()
-        )
-    );
-}
-
-#[test]
-fn a_message_that_is_refused_by_a_session_that_is_over_is_always_given_back() {
-    let none = DefaultToSession
-        .refused(
-            ToSessionCommand::TakeMessage(TakeMessage {
-                session: 1,
-                message: message("m", "x"),
-            }),
-            ToSessionRefusal::SessionIsOver(SessionIsOver {}),
-            &refused(),
-        )
-        .unwrap();
-    assert!(
-        none.is_some(),
-        "a message that is refused is always given back"
+        left,
+        Some(worker_v2::domain::RecordMessagesLeft {
+            run: "brisk-copper-moth.1.1".into()
+        })
     );
 }
 
@@ -173,7 +137,7 @@ fn opening(name: &str) -> words_v2::domain::Opening {
 }
 
 #[test]
-fn an_opening_of_a_session_that_is_over_returns_the_messages_it_carried_for_the_next_session() {
+fn what_the_session_refuses_needs_no_answer_of_the_worker() {
     let open = session::domain::OpenSession {
         opening: opening("brisk-copper-moth.4"),
         setup: words_v2::domain::Setup {
@@ -182,30 +146,20 @@ fn an_opening_of_a_session_that_is_over_returns_the_messages_it_carried_for_the_
             effort: String::new(),
         },
         title: String::new(),
-        messages: vec![message("a", "x"), message("b", "y")],
+        request: String::new(),
         yes: false,
         may_miss: false,
         opens_as: session::domain::OpensAs::Resting,
         until: angzarr_embedded::Timestamp::UNIX_EPOCH,
         run_goes_on: String::new(),
     };
-    let returned = DefaultToSession
+    DefaultToSession
         .refused(
             ToSessionCommand::OpenSession(open),
             ToSessionRefusal::SessionIsOver(SessionIsOver {}),
             &refused(),
         )
         .unwrap();
-    assert_eq!(
-        returned,
-        Some(
-            worker_v2::domain::RecordMessagesReturned {
-                session: 4,
-                messages: vec![message("a", "x"), message("b", "y")],
-            }
-            .into()
-        )
-    );
 }
 
 #[test]

@@ -71,20 +71,20 @@ impl FileConfig {
         read_settings(self.fs.as_ref(), &self.data).map_err(|e| refused(&e))
     }
 
-    /// What the role gives as guidance, one item for each fragment, each in a block with its name, read afresh from the library of the
-    /// folder: see [`Libraries::items`]; `kept` is what the agent was given before. `None` where the role or the library cannot be read
-    /// now.
-    pub fn guidance_items(
+    /// What the role gives as guidance now, each fragment in a block with its name, read afresh from the library of the folder, and which
+    /// of the names that the run `held` are out of it: see [`Libraries::guidance_reading`]. `None` where the role or the library cannot be
+    /// read now.
+    pub fn guidance_reading(
         &self,
         role: &str,
         folder: &std::path::Path,
-        kept: &std::collections::BTreeMap<String, String>,
-    ) -> Option<Vec<loadout::Block>> {
+        held: &std::collections::BTreeSet<String>,
+    ) -> Option<crate::library::GuidanceReading> {
         let settings = self.settings().ok()?;
-        self.libraries.as_ref()?.items(
+        self.libraries.as_ref()?.guidance_reading(
             role,
             folder,
-            kept,
+            held,
             (&self.asked, settings.leave_out_for(role)),
         )
     }

@@ -119,7 +119,23 @@ fn refused_open(r: &OpenWorkerRefuses, worker: &str) -> WorkerFailure {
             worker,
             vec![],
         ),
+        OpenWorkerRefuses::MessageTooLarge(large) => too_large(large, worker),
     }
+}
+
+/// A message of more than the limit: how large it is, what the limit is, and what to do.
+fn too_large(large: &worker_v2::domain::MessageTooLarge, worker: &str) -> WorkerFailure {
+    let kib = |bytes: u64| bytes.div_ceil(1024);
+    refusal(
+        "message-too-large",
+        &format!(
+            "the message has {} KiB and at most {} KiB are taken: put the text into a file and write where it is",
+            kib(large.size),
+            kib(large.limit)
+        ),
+        worker,
+        vec![],
+    )
 }
 
 fn refused_send(r: &SendToWorkerRefuses, worker: &str) -> WorkerFailure {
@@ -142,6 +158,7 @@ fn refused_send(r: &SendToWorkerRefuses, worker: &str) -> WorkerFailure {
             worker,
             vec![],
         ),
+        SendToWorkerRefuses::MessageTooLarge(large) => too_large(large, worker),
     }
 }
 
@@ -329,33 +346,20 @@ fn is_start(e: &SessionEvent) -> bool {
     matches!(e, SessionEvent::StartWanted(w) if !w.again)
 }
 
-/// Whether the session has recorded the end of a run whose record cannot be read, and the worker does not yet hold it against a resume:
-/// the damage travels from the session to the worker by a policy, a moment after the end is recorded, and a resume that is sent in that
-/// moment is accepted by a worker that does not know. Only the last end counts, and not if a start was wanted after it. A worker that
-/// holds a damaged record already (it will refuse), or has had it set aside, does not wait.
-fn damage_not_yet_on_the_worker(session: &[SessionEvent], worker: &[WorkerEvent]) -> bool {
-    let Some(at) = session
-        .iter()
-        .rposition(|e| matches!(e, SessionEvent::RunEnded(_)))
+/// Whether the session refuses a start for a store that cannot be read: its own record says that its last run ended so and that it was not
+/// set aside. The worker may not have heard of it yet, and accepts the resume; the session then refuses the start, and nothing is
+/// recorded to say so, so the door says it. Not when the worker has heard that it was set aside and the session has not yet been told:
+/// that start comes.
+fn damage_stands(session: &[SessionEvent], worker: &[WorkerEvent]) -> bool {
+    let Some(run) = DefaultSession::folded(session.iter().cloned())
+        .damaged_store()
+        .map(|(run, _)| run.to_owned())
     else {
         return false;
     };
-    let SessionEvent::RunEnded(ended) = &session[at] else {
-        return false;
-    };
-    if !ended.store_damaged || session[at + 1..].iter().any(is_start) {
-        return false;
-    }
-    // Held now (it refuses by itself), or heard of before and set aside since: nothing to wait for.
-    let held = worker.iter().fold(false, |held, e| match e {
-        WorkerEvent::StoreDamaged(_) => true,
-        WorkerEvent::StoreSetAside(_) => false,
-        _ => held,
-    });
-    let heard = worker
+    !worker
         .iter()
-        .any(|e| matches!(e, WorkerEvent::StoreDamaged(d) if d.run == ended.run));
-    !(held || heard)
+        .any(|e| matches!(e, WorkerEvent::StoreSetAside(aside) if aside.run == run))
 }
 
 /// Since when a session is as it is: from the start that it last wanted, or, for a session that a typed clear began (it wanted none: its
@@ -647,11 +651,23 @@ impl Keeper {
                 "working".clone_into(&mut run.how);
             }
         }
+        let waiting =
+            worker_v2::default_worker::DefaultWorker::folded(self.worker_events(worker).await?)
+                .waiting()
+                .into_iter()
+                .map(|m| worker_ports::WaitingMessage {
+                    from: m.from.clone(),
+                    at: m.accepted.as_second(),
+                    line: m.text.lines().next().unwrap_or_default().to_owned(),
+                    way: format!("{:?}", m.urgency).to_lowercase(),
+                })
+                .collect();
         Ok(worker_ports::WorkerShown {
             line,
             runs,
             folder,
             children: Vec::new(),
+            waiting,
         })
     }
 
@@ -806,6 +822,7 @@ impl Keeper {
                     from: String::new(),
                     accepted: Timestamp::UNIX_EPOCH,
                     may_wake: false,
+                    place: 0,
                 })
                 .has_message(false)
                 // A person's own worker works where she is: no worktree.
@@ -848,6 +865,7 @@ impl Keeper {
             from: worker_v2::default_worker::PERSON.to_owned(),
             accepted: self.now(),
             may_wake: true,
+            place: 0,
         };
         match self
             .client()
@@ -1038,15 +1056,6 @@ impl Keeper {
             }
             if state.run_is_ending() && !told {
                 note_cleanup(say, &mut notes);
-            }
-            // The run before ended with a record that cannot be read, and the worker has not yet been told: it would accept this resume,
-            // and the session would start beside a run that was never settled. The worker is waited for, and then refuses it.
-            let plain: Vec<SessionEvent> = events.iter().map(|(e, _)| e.clone()).collect();
-            if tokio::time::Instant::now() < patient
-                && damage_not_yet_on_the_worker(&plain, &self.worker_events(worker).await?)
-            {
-                let _ = tokio::time::timeout(Duration::from_millis(200), changed.changed()).await;
-                continue;
             }
             before = events.iter().filter(|(e, _)| is_start(e)).count();
             break;
@@ -1505,6 +1514,10 @@ impl Keeper {
                     return answer;
                 }
             } else if !sent_for.is_empty() && !over {
+                // The session refuses a start for a store that cannot be read, by its own record, and records nothing of it.
+                if damage_stands(&plain, &self.worker_events(worker).await?) {
+                    return Err(store_is_damaged(worker));
+                }
                 if let Some(refused) = Self::in_use_by_another(worker, &events, &plain, &all_sent) {
                     return Err(refused);
                 }
@@ -1851,6 +1864,7 @@ mod tests {
         };
         let opened = (
             SessionEvent::SessionOpened(SessionOpened {
+                request: String::new(),
                 opening: opening.clone(),
                 setup: setup.clone(),
                 yes: false,
@@ -1863,6 +1877,7 @@ mod tests {
         assert_eq!(since_of(std::slice::from_ref(&opened)), 77);
         let wanted = (
             SessionEvent::StartWanted(StartWanted {
+                for_message: false,
                 again: false,
                 run: "w.1.2".into(),
                 why: StartWhy::Resume,
@@ -1916,6 +1931,7 @@ mod tests {
                 conversation: String::new(),
                 resumes_cut_turn: false,
                 until: Default::default(),
+                for_message: false,
             })
         };
         let first = wanted(false, "w.1.1");
@@ -1939,12 +1955,14 @@ mod tests {
         let (first, second) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
         let awaited = || {
             SessionEvent::StartAwaited(StartAwaited {
+                for_message: false,
                 why: StartWhy::Resume,
                 yes: false,
                 may_miss: false,
             })
         };
         let wanted = SessionEvent::StartWanted(StartWanted {
+            for_message: false,
             again: false,
             run: "w.1.1".into(),
             why: StartWhy::Resume,
@@ -1998,6 +2016,7 @@ mod tests {
         let awaited = |by: &Uuid| {
             (
                 SessionEvent::StartAwaited(StartAwaited {
+                    for_message: false,
                     why: StartWhy::Resume,
                     yes: false,
                     may_miss: false,
@@ -2027,6 +2046,7 @@ mod tests {
         let (mine, earlier) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
         let awaited = (
             SessionEvent::StartAwaited(StartAwaited {
+                for_message: false,
                 why: StartWhy::Resume,
                 yes: false,
                 may_miss: false,
@@ -2046,8 +2066,6 @@ mod tests {
                     turn_cut: false,
                     plans: false,
                     next_try: Timestamp::UNIX_EPOCH,
-                    settled: Vec::new(),
-                    owed_again: Vec::new(),
                     store_damaged: damaged,
                     unreadable: String::new(),
                     turn_completed: false,
@@ -2072,38 +2090,11 @@ mod tests {
     }
 
     #[test]
-    fn a_resume_waits_while_the_damage_that_the_session_has_is_not_yet_on_the_worker() {
-        use session::domain::{Cause, RunEnded, StartWanted};
+    fn a_start_is_refused_by_the_session_for_a_damage_that_the_worker_has_not_heard_of_and_not_for_one_it_has_set_aside(
+    ) {
+        use session::domain::{Cause, RunEnded};
         use words_v2::domain::Ending;
-        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
         use worker_v2::domain::{StoreDamaged, StoreSetAside};
-        let wanted = SessionEvent::StartWanted(StartWanted {
-            again: false,
-            run: "w.1.2".into(),
-            why: StartWhy::Resume,
-            opening: Opening {
-                name: "w.1".into(),
-                worker: "w".into(),
-                kind: Kind::Own,
-                role: "r".into(),
-                orchestrator: String::new(),
-                orchestrator_in_container: false,
-                project: "/p".into(),
-                directory: "/p".into(),
-                own_directory: false,
-                branch: String::new(),
-            },
-            setup: Setup {
-                program: String::new(),
-                model: String::new(),
-                effort: String::new(),
-            },
-            yes: false,
-            may_miss: false,
-            conversation: String::new(),
-            resumes_cut_turn: false,
-            until: Default::default(),
-        });
         let ended = |run: &str, damaged: bool| {
             SessionEvent::RunEnded(RunEnded {
                 run: run.into(),
@@ -2115,8 +2106,6 @@ mod tests {
                 turn_cut: false,
                 plans: false,
                 next_try: Timestamp::UNIX_EPOCH,
-                settled: Vec::new(),
-                owed_again: Vec::new(),
                 store_damaged: damaged,
                 unreadable: String::new(),
                 turn_completed: false,
@@ -2129,26 +2118,43 @@ mod tests {
                 ..Default::default()
             })
         };
-        let aside = WorkerEvent::StoreSetAside(StoreSetAside::default());
+        let aside = |run: &str| {
+            WorkerEvent::StoreSetAside(StoreSetAside {
+                run: run.into(),
+                ..Default::default()
+            })
+        };
         assert!(
-            damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[]),
-            "the end is recorded, the worker has not heard: wait"
+            damage_stands(&[ended("w.1.1", true)], &[]),
+            "the end is recorded, the worker has not heard: the session refuses"
         );
         assert!(
-            !damage_not_yet_on_the_worker(&[ended("w.1.1", false)], &[]),
-            "a plain end has nothing to wait for"
+            damage_stands(&[ended("w.1.1", true)], &[damaged("w.1.1")]),
+            "the worker holds it too: the session still refuses"
         );
         assert!(
-            !damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[damaged("w.1.1")]),
-            "the worker holds it: it refuses by itself"
+            !damage_stands(&[ended("w.1.1", false)], &[]),
+            "a plain end refuses nothing"
         );
         assert!(
-            !damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[damaged("w.1.1"), aside]),
-            "set aside: the worker heard, and the resume goes on"
+            !damage_stands(&[ended("w.1.1", true)], &[damaged("w.1.1"), aside("w.1.1")]),
+            "set aside on the worker, and the session not yet told: the start comes"
         );
         assert!(
-            !damage_not_yet_on_the_worker(&[ended("w.1.1", true), wanted], &[]),
-            "a start after the end: the run is another"
+            damage_stands(&[ended("w.1.2", true)], &[damaged("w.1.1"), aside("w.1.1")]),
+            "a run that is not the one that was set aside"
+        );
+        assert!(
+            !damage_stands(
+                &[
+                    ended("w.1.1", true),
+                    SessionEvent::StoreSetAside(session::domain::StoreSetAside {
+                        run: "w.1.1".into()
+                    })
+                ],
+                &[]
+            ),
+            "the session has recorded that it was set aside"
         );
     }
 
@@ -2165,6 +2171,7 @@ mod tests {
             "no session is no opening to wait for"
         );
         let wanted = SessionEvent::StartWanted(StartWanted {
+            for_message: false,
             again: false,
             run: "w.2.1".into(),
             why: StartWhy::Resume,
@@ -2203,6 +2210,7 @@ mod tests {
             vec![
                 (
                     SessionEvent::StartAwaited(StartAwaited {
+                        for_message: false,
                         why: StartWhy::Resume,
                         yes: false,
                         may_miss: false,
@@ -2214,7 +2222,6 @@ mod tests {
                     SessionEvent::SessionEnded(SessionEnded {
                         how,
                         session: "w.1".into(),
-                        never_handed: Vec::new(),
                         run_goes_on: "w.2.1".into(),
                     }),
                     2,
@@ -2242,7 +2249,6 @@ mod tests {
                 SessionEvent::SessionEnded(SessionEnded {
                     how,
                     session: "w.1".into(),
-                    never_handed: Vec::new(),
                     run_goes_on: "w.2.1".into(),
                 }),
                 2,
@@ -2262,6 +2268,7 @@ mod tests {
             let events: Vec<Caused> = vec![
                 (
                     SessionEvent::StartAwaited(StartAwaited {
+                        for_message: false,
                         why: StartWhy::Resume,
                         yes: false,
                         may_miss: false,

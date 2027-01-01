@@ -33,6 +33,9 @@ pub struct Admission {
     pub library_home: String,
     /// What the person's own settings leave out of the role: references of fragments and servers.
     pub leave_out: Vec<String>,
+    /// The ways of delivery that the program has where it runs, as its adapter lists them (a pipe's for a child, the terminal's for a
+    /// person's own worker); the run lowers a message to the least of them that serves.
+    pub ways: Vec<Urgency>,
 }
 
 /// Why the outside refuses a start, in the page's words.
@@ -96,7 +99,7 @@ impl std::fmt::Debug for StartMaking {
 }
 
 /// The launch of the start that the session wants: what the files gave, and what the session said (the four of the first start win over
-/// the role's, since they were chosen then). The session adds what it knows itself (the messages owed and which were given before).
+/// the role's, since they were chosen then). The session adds what it knows itself (the one-off request, if there is one).
 pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
     let first = |chosen: &str, read: String| {
         if chosen.is_empty() {
@@ -109,8 +112,7 @@ pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
         run: wanted.run.clone(),
         why: wanted.why,
         conversation: wanted.conversation.clone(),
-        owed: vec![],
-        given_before: vec![],
+        request: String::new(),
         guidance: admitted.guidance,
         commands: admitted.commands,
         skills: admitted.skills,
@@ -128,8 +130,7 @@ pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
         place: admitted.place,
         waits: admitted.waits,
         missing: admitted.missing,
-        // [inferred] Every program takes a wake; the adapter says more where it can, and the run lowers to the least that serves.
-        ways: vec![Urgency::Wake],
+        ways: admitted.ways,
         titled: false,
         trusted: admitted.trusted,
         library_home: admitted.library_home,

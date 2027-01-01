@@ -90,6 +90,7 @@ impl Making for Fake {
             });
         }
         Ok(Admission {
+            ways: Vec::new(),
             library_home: String::new(),
             leave_out: Vec::new(),
             program: stand_in_exe().display().to_string(),
@@ -623,7 +624,10 @@ async fn a_stop_that_the_store_cannot_take_acts_all_the_same_and_another_command
         }),
     };
     assert!(served
-        .handle(book_of(run_v2::domain::PostMessage { items: vec![] }))
+        .handle(book_of(run_v2::domain::PostMessage {
+            items: vec![],
+            run: String::new(),
+        }))
         .await
         .is_err());
     assert_eq!(acted.load(Ordering::SeqCst), 0);
@@ -702,6 +706,7 @@ fn judged(
         conversation: String::new(),
         resumes_cut_turn: false,
         until: angzarr_embedded::Timestamp::constant(0, 0),
+        for_message: false,
     };
     let admission = crate::session_making::ConfigMaking::new(Arc::new(config))
         .admit(&wanted)
@@ -772,6 +777,50 @@ async fn the_guards_and_servers_that_were_judged_reach_the_agent_and_a_server_th
         }
         rig.end().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_servers_of_the_run_before_are_read_from_its_own_record_and_the_one_that_is_not_in_a_launch_is_gone(
+) {
+    let dir = TestDir::new("life-earlier-probe");
+    let env = EnvSnapshot::of([("HOME", dir.path().display().to_string())]);
+    let work = dir.path().join("work");
+    library_of(&work);
+    let (hooks, servers) = judged(&env, &work);
+    drop(dir);
+    let rig = Rig::with(
+        "life-earlier",
+        Fake {
+            role: "scribe",
+            hooks,
+            servers,
+            ..Fake::default()
+        },
+    )
+    .await;
+    let work = rig.dir.path().join("work");
+    library_of(&work);
+    let mut params = rig.params();
+    params.directory = work;
+    let done = serve(params, rig.host(), Box::pin(std::future::pending()))
+        .await
+        .expect("served");
+    assert_eq!(done.ending(), Some(Ending::Closed), "{:?}", done.events);
+    // The end of that run cleared what of its home holds a secret: what it was prepared with is in its record. A run of the session
+    // after it looks in the places before it.
+    let fs: Arc<dyn file_system::Fs> = fs();
+    let next = WorkerName::from(format!("{SESSION}_2"));
+    let dirs = crate::runner::earlier_run::run_dirs(&rig.places, &next);
+    let names = crate::runner::earlier_run::servers_of_last_run(&fs, &dirs, "call-1.2.1")
+        .await
+        .expect("a run before was prepared");
+    assert!(names.iter().any(|n| n == "search"), "{names:?}");
+    // The run itself is not its own run before, and nowhere else is there one.
+    assert_eq!(
+        crate::runner::earlier_run::servers_of_last_run(&fs, &dirs, &rig.opened.run).await,
+        None
+    );
+    rig.end().await;
 }
 
 /// The store of this process takes nothing more: the limit of a file's size is nought for it. The program ignores the signal that a write
@@ -902,7 +951,7 @@ mod reading {
     use session_app::Making as _;
     use words_v2::domain::{Kind, Opening, Setup, StartWhy};
 
-    use super::super::Reader;
+    use super::super::{EarlierRuns, Reader, WorkerHome};
     use super::*;
     use crate::real::{libraries_of, FileConfig};
 
@@ -994,6 +1043,7 @@ mod reading {
             conversation: String::new(),
             resumes_cut_turn: false,
             until: angzarr_embedded::Timestamp::constant(0, 0),
+            for_message: false,
         };
         let admission = making.admit(&wanted).expect("admitted");
         session_app::making::compose(&wanted, admission)
@@ -1022,13 +1072,106 @@ mod reading {
             fs: Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap()),
             worker: worker_ports::WorkerName::from("w"),
             home: None,
+            earlier: EarlierRuns(Vec::new()),
             at: at(root, bin).0,
-            hooks: None,
-            brought: Arc::new(std::sync::OnceLock::new()),
             boxed: Arc::new(std::sync::OnceLock::new()),
             whereabouts: None,
-            noted: Vec::new(),
+            noted: crate::runner::run_life::Noted(Vec::new()),
         }
+    }
+
+    /// The conversation of the worker `w`, as the program keeps it, under `home`.
+    fn conversation_file(home: &Path) -> std::path::PathBuf {
+        engine_claude::transcript_file(home, "/work/tree", "0e0e0e0e-1111-4222-8333-444444444444")
+            .expect("a file")
+    }
+
+    #[test]
+    fn a_conversation_whose_last_line_a_kill_tore_holds_nothing_and_the_message_is_given_again() {
+        let dir = TestDir::new("reading-torn");
+        let home = dir.path().join("home");
+        let id = worker_rules::program_id("w", "m1");
+        let whole =
+            format!(r#"{{"type":"user","uuid":"{id}","message":{{"role":"user","content":"x"}}}}"#);
+        let file = conversation_file(&home);
+        let mut reader = reader(dir.path(), &dir.path().join("bin"));
+        reader.home = Some(WorkerHome(home.clone()));
+        let (project, bin) = world(dir.path(), &dir.path().join("account/.ctxloom"));
+        let mut launch = launch(dir.path(), &project, &bin);
+        launch.conversation = "0e0e0e0e-1111-4222-8333-444444444444".into();
+        launch.opening.directory = "/work/tree".into();
+        // Whole: it is held, and the agent goes on with it.
+        put(&file, &format!("{whole}\n"));
+        assert!(reader.holds("/work/tree", &launch.conversation, "m1").held);
+        // Torn: the program starts an empty conversation, which holds nothing, so the message is given again.
+        put(&file, &format!("{whole}\n{{\"type\":\"assis"));
+        assert!(!reader.resumable(&launch));
+        assert!(!reader.holds("/work/tree", &launch.conversation, "m1").held);
+    }
+
+    /// RUN-LIFE-001, WORKER-GOON-001: a resumed conversation has the system prompt that it began with and what hooks gave it since its last
+    /// compaction; the run is told both, by name and content id, read from the conversation's own file, and the servers that the start
+    /// before had and this has not.
+    #[test]
+    fn a_resumed_conversation_tells_the_run_what_it_holds_by_name_and_id_and_which_server_is_gone()
+    {
+        use loadout::guidance::{changed_words, removed_words};
+        let dir = TestDir::new("reading-holds");
+        let home = dir.path().join("home");
+        let session = "0e0e0e0e-1111-4222-8333-444444444444";
+        let id = |block: &str| crate::session_making::id_of(block);
+        let began = loadout::block("naming", "N one");
+        let errors = loadout::block("errors", "E one");
+        let told = loadout::block("naming", "N two");
+        let prompt = format!("You are an agent.\n{began}\n\n{errors}");
+        let hook = format!(
+            "{}\n{told}\n\n{}",
+            changed_words("naming"),
+            removed_words("errors")
+        );
+        let line = |value: serde_json::Value| format!("{value}\n");
+        put(
+            &conversation_file(&home),
+            &(line(
+                json!({"type":"attachment","attachment":{"type":"prompt_snapshot","systemPrompt":[prompt]}}),
+            ) + &line(
+                json!({"type":"attachment","attachment":{"type":"hook_additional_context","content":[hook]}}),
+            )),
+        );
+        let (project, bin) = world(dir.path(), &dir.path().join("account/.ctxloom"));
+        let mut launch = launch(dir.path(), &project, &bin);
+        launch.conversation = session.into();
+        launch.opening.directory = "/work/tree".into();
+        launch.servers.retain(|s| s.name == "ledger");
+        let mut reader = reader(dir.path(), &bin);
+        reader.home = Some(WorkerHome(home));
+        let holds = reader.holds_of(&launch);
+        assert!(holds.from_conversation);
+        assert_eq!(
+            holds.from_start,
+            vec![
+                ("naming".to_owned(), id(&began)),
+                ("errors".to_owned(), id(&errors))
+            ]
+        );
+        assert_eq!(
+            holds.by_hooks,
+            vec![
+                ("naming".to_owned(), id(&told)),
+                ("errors".to_owned(), String::new())
+            ],
+            "told changed, and told that it no longer holds"
+        );
+        assert!(
+            holds.gone.is_empty(),
+            "no run before it, and the home's file is no record of one: {:?}",
+            holds.gone
+        );
+        // A run with no conversation, or one that cannot be read, holds nothing of its own.
+        launch.conversation = String::new();
+        assert_eq!(reader.holds_of(&launch), run_app::Holds::default());
+        launch.conversation = "1f1f1f1f-1111-4222-8333-444444444444".into();
+        assert_eq!(reader.holds_of(&launch), run_app::Holds::default());
     }
 
     #[test]
@@ -1049,7 +1192,7 @@ mod reading {
             launch.servers
         );
         // The runner's own home has no library: the companion that brought the server is registered in the one that was named.
-        let differs = reader(dir.path(), &bin).differs(&launch);
+        let differs = reader(dir.path(), &bin).read(&launch).differs;
         assert!(differs.is_empty(), "{differs:?}");
     }
 
@@ -1077,7 +1220,7 @@ mod reading {
         let launch = launch(dir.path(), &project, &bin);
         assert!(launch.servers.iter().all(|s| s.name != "search"));
         assert_eq!(launch.leave_out, ["project#mcp/search"]);
-        let differs = reader(dir.path(), &bin).differs(&launch);
+        let differs = reader(dir.path(), &bin).read(&launch).differs;
         assert!(differs.is_empty(), "{differs:?}");
     }
 }

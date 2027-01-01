@@ -300,6 +300,23 @@ pub fn worker_show(shown: &wire::Shown, now: SystemTime, zone: &dyn Zone, json: 
                 .collect::<Vec<_>>()),
         );
         object.insert("runs".into(), Value::Array(runs));
+        object.insert(
+            "waiting".into(),
+            Value::Array(
+                shown
+                    .waiting
+                    .iter()
+                    .map(|m| {
+                        json!({
+                            "from": plain::line(&m.from),
+                            "at": m.at.as_ref().map(rfc3339),
+                            "text": plain::line(&m.line),
+                            "way": plain::line(&m.way),
+                        })
+                    })
+                    .collect(),
+            ),
+        );
         return pretty(&value);
     }
     let state = state_of(row);
@@ -322,6 +339,18 @@ pub fn worker_show(shown: &wire::Shown, now: SystemTime, zone: &dyn Zone, json: 
             or_dash(&shown.model)
         ),
     );
+    if !shown.waiting.is_empty() {
+        out.push_str("waiting\n");
+        for m in &shown.waiting {
+            let at = m.at.as_ref().map(|t| clock(t, zone)).unwrap_or_default();
+            out.push_str(&format!(
+                "  {at}  {}  {}  {}\n",
+                plain::line(&m.from),
+                plain::line(&m.way),
+                plain::line(&m.line)
+            ));
+        }
+    }
     out.push_str("runs\n");
     for run in &shown.runs {
         let since = run

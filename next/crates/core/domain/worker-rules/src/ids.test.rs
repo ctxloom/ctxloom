@@ -82,3 +82,12 @@ fn a_session_and_a_run_of_the_same_name_have_two_streams() {
     );
     assert_eq!(session_root("a.1"), session_root("a.1"));
 }
+
+#[test]
+fn the_programs_id_of_a_message_is_a_uuid_that_depends_on_the_worker_and_the_message_alone() {
+    let id = program_id("brave-otter", "m1");
+    assert_eq!(id, program_id("brave-otter", "m1"));
+    assert_ne!(id, program_id("brave-otter", "m2"));
+    assert_ne!(id, program_id("calm-heron", "m1"));
+    assert_eq!(id.len(), 36);
+}

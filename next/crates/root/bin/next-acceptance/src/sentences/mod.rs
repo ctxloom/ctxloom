@@ -14,6 +14,7 @@ mod gives;
 mod library;
 mod limits;
 mod looking;
+mod mailbox;
 mod more;
 mod one_off;
 mod profiles;
@@ -93,6 +94,7 @@ fn table() -> &'static [Sentence] {
     TABLE.get_or_init(|| {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
+        mailbox::add(&mut table);
         containers::add(&mut table);
         looking::add(&mut table);
         companions::add(&mut table);

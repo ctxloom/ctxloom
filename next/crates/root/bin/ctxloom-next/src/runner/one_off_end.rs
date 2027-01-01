@@ -25,7 +25,7 @@ fn why(done: &Done) -> String {
     if let Some(text) = done.failed() {
         return format!("its agent's turn failed: {text}");
     }
-    let said = done.reasons.join("; ");
+    let said = done.reason();
     let (code, signal) = exit_of(done);
     match done.ending() {
         Some(Ending::CouldNotStart) => format!("its agent could not be started: {said}"),

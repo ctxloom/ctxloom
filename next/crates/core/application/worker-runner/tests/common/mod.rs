@@ -204,9 +204,12 @@ pub fn order(dir: &Path, at: WorkerAt, program: &str) -> StartOrder {
         directory: dir.to_path_buf(),
         at,
         door: DoorAddress::new("http://127.0.0.1:1", "r.secret-key"),
-        continues: Vec::new(),
+        goes_on: false,
         ask_wait: std::time::Duration::ZERO,
         trusted: true,
+        started_empty: false,
+        waits_out_limit: true,
+        read: None,
     }
 }
 
@@ -276,4 +279,18 @@ impl worker_ports::Ending for AlreadyGone {
     ) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
         Ok(worker_ports::Ended::Gone)
     }
+}
+
+/// Starts the agent and waits until it is born (the start returns at once): whoever looks at the process next finds it.
+pub fn started(
+    body: &worker_runner::RunnerBody,
+    order: StartOrder,
+) -> Result<(), worker_ports::StartError> {
+    use worker_ports::AgentBody as _;
+    body.start(order)?;
+    let begun = std::time::Instant::now();
+    while !body.born() && begun.elapsed() < BACKSTOP {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
 }

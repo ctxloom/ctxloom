@@ -18,8 +18,8 @@ mod time;
 mod worker_door;
 
 pub use body::{
-    AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, StartError, StartOrder,
-    WorkerAt, PROTOCOL,
+    AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Read, Role, StartError, StartOrder,
+    WorkerAt, Written, PROTOCOL,
 };
 pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, RunDoor, Tool, ToolAnswer, WorkerInfo};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};
@@ -37,8 +37,8 @@ pub use session::{OpenSession, SessionKeeper, SessionOpened, SessionRefusal, Ses
 pub use tag::{ids_in, message_tag};
 pub use time::{Clock, Moment, Moments, NoMoments};
 pub use worker_door::{
-    RunPlace, RunSummary, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerLine,
-    WorkerRefusal, WorkerShown,
+    RunPlace, RunSummary, WaitingMessage, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper,
+    WorkerLine, WorkerRefusal, WorkerShown,
 };
 pub use worker_rules::{run_root, At, MessageId, Way};
 

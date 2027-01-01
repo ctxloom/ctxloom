@@ -128,9 +128,12 @@ async fn world_at(name: &str, at: WorkerAt) -> World {
         directory: dir.path().to_path_buf(),
         at,
         door: DoorAddress::new("https://127.0.0.1:1".to_string(), "unused"),
-        continues: Vec::new(),
+        goes_on: false,
         ask_wait: std::time::Duration::ZERO,
         trusted: true,
+        started_empty: false,
+        waits_out_limit: true,
+        read: None,
     };
     let made = WorkerHomes::new(places, fs())
         .make(&Claude::calling(PROGRAM), &order, dir.path())
@@ -237,7 +240,7 @@ async fn a_hook_with_the_runner_gone_prints_nothing_warns_in_words_and_exits_wel
     let (code, out, err) = run_hook(world.hook_command("PreToolUse"), b"{}");
     assert_eq!((code, out.as_str()), (0, ""));
     assert!(
-        err.starts_with("the runner could not be reached after 3 tries"),
+        err.starts_with("the runner could not be reached after 2 tries"),
         "{err}"
     );
 }

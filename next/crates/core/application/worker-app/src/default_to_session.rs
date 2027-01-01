@@ -4,16 +4,14 @@
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use session::domain::{
-    ClearSession, EndSession, OpenSession, OpensAs, SessionRoot, StartSession, StopSession,
-    TakeMessage,
+    ClearSession, EndSession, OpenSession, OpensAs, RecordStoreSetAside, SessionRoot, StartSession,
+    StopSession,
 };
-use session::domain::{SessionIsOver, TooMuchWaiting};
-use words_v2::domain::{Message, StartWhy};
+use words_v2::domain::StartWhy;
 use worker_v2::domain::{
-    Asks, ClearAsked, CloseDelayed, MessageAccepted, MessagesPassedOn, PersonAnswered,
+    Asks, ClearAsked, CloseDelayed, MessageAccepted, MessagesLeft, PersonAnswered,
     SessionEndWanted, SessionWanted, Starts, StoreSetAside, WorkerResumed, WorkerStopped,
 };
-use worker_v2::domain::{RecordMessageTurnedDown, RecordMessagesReturned, TurnDownWhy};
 
 use crate::domain::*;
 
@@ -34,15 +32,6 @@ pub fn root_of(worker: &str, number: u32) -> SessionRoot {
     ))))
 }
 
-/// The number at the end of a session's name.
-fn number_of(session: &str) -> u32 {
-    session
-        .rsplit('.')
-        .next()
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0)
-}
-
 /// How the session begins, from what the worker says of the start.
 pub fn opens_as(starts: Starts) -> OpensAs {
     match starts {
@@ -53,15 +42,30 @@ pub fn opens_as(starts: Starts) -> OpensAs {
     }
 }
 
-fn takes(worker: &str, session: u32, messages: Vec<Message>) -> Said {
-    let mut out = Outputs::new();
+/// What the session is told of a store that was set aside: the run whose store it was, and whether the worker rests all the same. The
+/// session decides by its own record whether that run was its last and whether it starts.
+fn store_aside(e: &StoreSetAside) -> Option<RecordStoreSetAside> {
+    (e.session != 0).then(|| RecordStoreSetAside {
+        run: e.run.clone(),
+        still_waits: e.still_waits,
+    })
+}
+
+/// A start for a message: the session decides by its own state whether it is wanted (it runs, is being started, was given up or stopped).
+/// `over_run` names the run that refused the message, if one did.
+fn start_for_message(worker: &str, session: u32, over_run: &str) -> Said {
     if session == 0 {
-        return Ok(out);
+        return Ok(Outputs::new());
     }
-    for message in messages {
-        out = out.send_to(root_of(worker, session), TakeMessage { message, session });
-    }
-    Ok(out)
+    Ok(Outputs::new().send_to(
+        root_of(worker, session),
+        StartSession {
+            why: StartWhy::Message,
+            yes: false,
+            may_miss: false,
+            over_run: over_run.to_owned(),
+        },
+    ))
 }
 
 impl ToSession for DefaultToSession {
@@ -73,7 +77,7 @@ impl ToSession for DefaultToSession {
                 opening: e.opening.clone(),
                 setup: e.setup.clone(),
                 title: e.title.clone(),
-                messages: e.messages.clone(),
+                request: String::new(),
                 yes: e.yes,
                 may_miss: e.may_miss,
                 opens_as: opens_as(e.starts),
@@ -83,12 +87,20 @@ impl ToSession for DefaultToSession {
         ))
     }
 
+    /// A message for which a start is wanted: the worker has no run for it, and nothing that rests it or waits for the next session.
     fn message_accepted(&self, e: &MessageAccepted, _: &PolicyContext) -> Said {
-        takes(&e.name, e.session, vec![e.message.clone()])
+        if !e.start {
+            return Ok(Outputs::new());
+        }
+        start_for_message(&e.name, e.session, "")
     }
 
-    fn messages_passed_on(&self, e: &MessagesPassedOn, _: &PolicyContext) -> Said {
-        takes(&e.name, e.session, e.messages.clone())
+    /// A run refused what was posted to it: a start is wanted, with the run that is over, if the worker does not rest.
+    fn messages_left(&self, e: &MessagesLeft, _: &PolicyContext) -> Said {
+        if !e.start {
+            return Ok(Outputs::new());
+        }
+        start_for_message(&e.name, e.session, &e.run)
     }
 
     fn worker_stopped(&self, e: &WorkerStopped, _: &PolicyContext) -> Said {
@@ -108,22 +120,16 @@ impl ToSession for DefaultToSession {
                 why: StartWhy::Resume,
                 yes: e.yes,
                 may_miss: e.may_miss,
+                over_run: String::new(),
             },
         ))
     }
 
     fn store_set_aside(&self, e: &StoreSetAside, _: &PolicyContext) -> Said {
-        if e.session == 0 || e.still_waits {
+        let Some(fact) = store_aside(e) else {
             return Ok(Outputs::new());
-        }
-        Ok(Outputs::new().send_to(
-            root_of(&e.name, e.session),
-            StartSession {
-                why: StartWhy::StoreAside,
-                yes: false,
-                may_miss: false,
-            },
-        ))
+        };
+        Ok(Outputs::new().send_to(root_of(&e.name, e.session), fact))
     }
 
     fn person_answered(&self, e: &PersonAnswered, _: &PolicyContext) -> Said {
@@ -136,6 +142,7 @@ impl ToSession for DefaultToSession {
                 why: StartWhy::Yes,
                 yes: true,
                 may_miss: false,
+                over_run: String::new(),
             },
         ))
     }
@@ -155,48 +162,9 @@ impl ToSession for DefaultToSession {
         Ok(Outputs::new().send_to(root_of(&e.name, e.session), EndSession { until: e.until }))
     }
 
-    /// What the session refuses comes back to the worker: a message to a session that is over is returned, whole, to be passed on to a
-    /// newer one; one that is too much is turned down, and its sender is told.
-    fn refused(
-        &self,
-        command: ToSessionCommand,
-        refusal: ToSessionRefusal,
-        _: &Refused,
-    ) -> Result<Option<ToSessionCompensation>, Bug> {
-        Ok(match (command, refusal) {
-            (
-                ToSessionCommand::OpenSession(c),
-                ToSessionRefusal::SessionIsOver(SessionIsOver {}),
-            ) => Some(
-                RecordMessagesReturned {
-                    session: number_of(&c.opening.name),
-                    messages: c.messages,
-                }
-                .into(),
-            ),
-            (
-                ToSessionCommand::TakeMessage(c),
-                ToSessionRefusal::SessionIsOver(SessionIsOver {}),
-            ) => Some(
-                RecordMessagesReturned {
-                    session: c.session,
-                    messages: vec![c.message],
-                }
-                .into(),
-            ),
-            (
-                ToSessionCommand::TakeMessage(c),
-                ToSessionRefusal::TooMuchWaiting(TooMuchWaiting {}),
-            ) => Some(
-                RecordMessageTurnedDown {
-                    message: c.message,
-                    why: TurnDownWhy::TooMuchWaiting,
-                }
-                .into(),
-            ),
-            // Every other command that is refused is of a session that is over or that runs: nothing is owed.
-            _ => None,
-        })
+    /// What the session refuses needs no answer: it is over, or it runs, or it is being started; the worker hears of its end.
+    fn refused(&self, _: ToSessionCommand, _: ToSessionRefusal, _: &Refused) -> Result<(), Bug> {
+        Ok(())
     }
 
     fn stream_deleted(&self, _: &PolicyContext) -> Said {
@@ -207,3 +175,7 @@ impl ToSession for DefaultToSession {
         Ok(Outputs::new())
     }
 }
+
+#[cfg(test)]
+#[path = "default_to_session.test.rs"]
+mod tests;

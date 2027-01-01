@@ -5,9 +5,9 @@ use session::domain::{
     StartMade, StartRefused,
 };
 use worker_v2::domain::{
-    CloseAsked, CloseFailed, MessageAccepted, MessagesPassedOn, SessionWanted, StoreDamaged,
-    StoreSetAside, WorkerClosed, WorkerHalted, WorkerOpened, WorkerResumed, WorkerSetUp,
-    WorkerStopped, WorktreeMade, WorktreeRefused,
+    CloseAsked, CloseFailed, MessageAccepted, MessagesLeft, MessagesPassedOn, SessionWanted,
+    StoreDamaged, StoreSetAside, WorkerClosed, WorkerHalted, WorkerOpened, WorkerResumed,
+    WorkerSetUp, WorkerStopped, WorktreeMade, WorktreeRefused,
 };
 
 use crate::Patch;
@@ -234,8 +234,8 @@ impl WorkerList for DefaultWorkerList {
         e: &MessageAccepted,
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
-        // A message that no session has is held: it waits.
-        if e.session == 0 {
+        // A message that goes to no run waits for the next one.
+        if e.run.is_empty() {
             return self.worker(&e.name, ctx, Patch::Waiting).await;
         }
         self.worker(&e.name, ctx, Patch::Accepted).await
@@ -246,17 +246,17 @@ impl WorkerList for DefaultWorkerList {
         e: &MessagesPassedOn,
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
-        // What was held goes to a session, or to none (it is held again): what waits is what no session has.
-        self.worker(
-            &e.name,
-            ctx,
-            Patch::Waits(if e.session == 0 {
-                u32::try_from(e.messages.len()).unwrap_or(u32::MAX)
-            } else {
-                0
-            }),
-        )
-        .await
+        // All that was owed is with a run: nothing waits for one.
+        self.worker(&e.name, ctx, Patch::Waits(0)).await
+    }
+
+    async fn messages_left(
+        &mut self,
+        e: &MessagesLeft,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        // The run refused: what was posted to it waits again, for the next one.
+        self.worker(&e.name, ctx, Patch::Waiting).await
     }
 
     async fn worker_stopped(

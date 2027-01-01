@@ -12,7 +12,6 @@ use std::sync::Arc;
 use engine_ports::{ConversationAt, Holding};
 use file_system::Fs;
 use test_dir::TestDir;
-use worker_ports::{MessageId, WorkerName};
 
 use crate::programs::{chosen, lent};
 
@@ -35,7 +34,7 @@ fn at(home: &Path) -> ConversationAt {
 
 /// The line that says the conversation holds the message `m1`.
 fn line() -> String {
-    let id = worker_runner::program_id(&WorkerName::from(WORKER), &MessageId::from("m1"));
+    let id = worker_rules::program_id(WORKER, "m1");
     format!(r#"{{"type":"user","uuid":"{id}","message":{{"role":"user","content":"x"}}}}"#) + "\n"
 }
 

@@ -129,6 +129,37 @@ pub enum ChildObservation {
     Exited { exit: Exit, detail: String },
 }
 
+/// What one line of a child's own words, or one hook of a terminal, says of a turn: pure, asks nobody whether a turn runs, and keeps
+/// nothing. What a word means in its time is the run's to say (an echo outside a turn is nothing; an `Idle` for a turn that is over is
+/// nothing). Measured with Claude Code 2.1.358.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TurnWord {
+    /// A turn began. A child: `init`, naming the messages it takes (none for a turn of its own, say after a background command).
+    /// A terminal: `UserPromptSubmit`, naming those that stand in its text, and the `prompt_id`.
+    Started {
+        message_ids: Vec<String>,
+        prompt_id: String,
+        native_id: Option<String>,
+    },
+    /// A child echoed a message it submitted (`isReplay`). In a turn, of a message not yet taken: that one joined. Outside a turn
+    /// it is nothing: the bare echo of a repeat. The run says which.
+    Echoed { message_id: String },
+    /// A turn ended: everything that had begun is over. A child: the ids its `result` names. A terminal: `prompt_id`.
+    Ended {
+        message_ids: Vec<String>,
+        prompt_id: String,
+        outcome: TurnOutcome,
+        /// A child's `error_during_execution` with no API status: a turn that ctxloom asked to stop ends so, and the run, which knows
+        /// whether a cut was asked, says whether it was cut.
+        during_execution: bool,
+    },
+    /// A terminal's `Notification` `idle_prompt`: the program's own word that it has been idle for about 60 seconds. It ends the turn
+    /// of `prompt_id` if that still runs for us.
+    Idle { prompt_id: String },
+    /// The provider refused for its usage limit; `resets_at` is when it lifts, in seconds since the epoch, if the program said.
+    Limit { resets_at: Option<u64> },
+}
+
 /// How an ended child went.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ended {
@@ -244,6 +275,23 @@ pub trait ChildEngine: Send + Sync {
         launch: &Launch,
         launcher: &dyn RunnerLauncher,
     ) -> Result<StartedChild, ChildError>;
+
+    /// What one line of the child's stdout says of a turn: pure, with no state. A program whose adapter says nothing here is not
+    /// served by a body that reads the words itself.
+    fn word(&self, _line: &str) -> Option<TurnWord> {
+        None
+    }
+
+    /// The line to write to the child's stdin for a message with this id, text and delivery: pure. `None`: the program takes
+    /// nothing in that way.
+    fn message_line(&self, _id: &str, _text: &str, _delivery: MessageDelivery) -> Option<String> {
+        None
+    }
+
+    /// The line that asks the child to cut the turn that runs: pure. `None`: the program cannot be asked.
+    fn interrupt_line(&self) -> Option<String> {
+        None
+    }
 }
 
 /// An engine's own tool a child's grant may deny it, named engine-neutrally:

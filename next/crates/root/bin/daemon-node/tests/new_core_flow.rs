@@ -55,6 +55,7 @@ impl Fake {
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         Ok(Admission {
+            ways: Vec::new(),
             library_home: String::new(),
             leave_out: Vec::new(),
             program: "claude".into(),
@@ -103,6 +104,7 @@ impl Gate for TheDaemon {
         let allowed = Allowlist::none()
             .send(BodyKind::Command, url::<BeginRun>())
             .send(BodyKind::Command, url::<StopRun>())
+            .send(BodyKind::Command, url::<run_v2::domain::PostMessage>())
             .send(BodyKind::Fact, url::<run_v2::domain::RecordAskAnswered>());
         Box::pin(std::future::ready(Ok(Principal::new((), allowed))))
     }
@@ -145,6 +147,12 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             Remote::new(GrpcReports::for_session(fs(), record.to_owned(), SESSION)).limit(LIMIT),
         )
         .expect("the session is remote");
+    registry
+        .remote(
+            "worker",
+            Remote::new(GrpcReports::for_session(fs(), record.to_owned(), SESSION)).limit(LIMIT),
+        )
+        .expect("the worker is remote");
     for name in session_views::NAMES {
         registry
             .described_projector(
@@ -332,9 +340,10 @@ impl Rig {
         client()
             .record_prepared(root())
             .servers(vec![])
-            .held(vec![])
-            .answered(vec![])
-            .differs(vec![])
+            .from_conversation(false)
+            .from_start(vec![])
+            .by_hooks(vec![])
+            .gone(vec![])
             .send_with(angzarr_embedded::SendOptions::new("prepared").within(LIMIT))
             .await
             .expect("prepared");
@@ -344,6 +353,7 @@ impl Rig {
             .pid(1)
             .process_started(String::new())
             .container(String::new())
+            .empty(false)
             .send_with(angzarr_embedded::SendOptions::new("started").within(LIMIT))
             .await
             .expect("started");
@@ -452,6 +462,8 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
+        .prompt(String::new())
+        .joins(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -459,7 +471,9 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .record_turn_ended(root())
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
-        .goes_on(false)
+        .names(Vec::<String>::new())
+        .prompt(String::new())
+        .during_execution(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
@@ -519,6 +533,9 @@ async fn a_daemon_stop_counts_the_runs_of_the_new_core_and_with_agents_ends_them
             .code(0)
             .signal(0)
             .goes_on_as(String::new())
+            .reason(String::new())
+            .differs(vec![])
+            .conversation(String::new())
             .run(RUN.to_owned())
             .send_with(angzarr_embedded::SendOptions::new("ended-by-stop").within(LIMIT))
             .await
@@ -540,6 +557,9 @@ async fn what_the_run_records_reaches_its_session_and_a_one_off_session_ends_wit
         .code(0)
         .signal(0)
         .goes_on_as(String::new())
+        .reason(String::new())
+        .differs(vec![])
+        .conversation(String::new())
         .run(RUN.to_owned())
         .send_with(angzarr_embedded::SendOptions::new("ended").within(LIMIT))
         .await
@@ -663,6 +683,8 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
+        .prompt(String::new())
+        .joins(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -675,7 +697,9 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .record_turn_ended(root())
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
-        .goes_on(false)
+        .names(Vec::<String>::new())
+        .prompt(String::new())
+        .during_execution(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
@@ -695,11 +719,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
             .any(|s| s.kind == "answer" && s.text == "the tests pass"),
         "{said:?}"
     );
-    // What the turn settled is told to the session, which owes nothing any more.
-    let events = rig.session_events().await;
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, SessionEvent::MessagesSettled(_))));
+    // A one-off request has no worker: what its turn answered is crossed off nowhere, and the session holds no message.
     rig.end().await;
 }
 
@@ -919,6 +939,8 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
+        .prompt(String::new())
+        .joins(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -929,7 +951,9 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .record_turn_ended(root())
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
-        .goes_on(false)
+        .names(Vec::<String>::new())
+        .prompt(String::new())
+        .during_execution(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
@@ -1455,4 +1479,121 @@ async fn a_one_off_request_in_a_container_that_is_refused_when_judged_leaves_no_
     );
     let made = fs().read_dir(&doors).map_or(0, |entries| entries.len());
     assert_eq!(made, 0, "a key or a door was made");
+}
+
+// ---- what the one mailbox relies on: a run that is over answers, and its reports keep their order
+
+/// A command to a run that is over is refused, and a fact to it records nothing and is not refused: the way that a policy's sends take.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_post_to_a_run_that_is_over_is_refused_and_a_fact_to_it_records_nothing() {
+    let rig = rig("flow-over-answers").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    RunClient::new(Arc::clone(&rig.runner))
+        .record_run_ended(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
+        .how(Ending::Exited)
+        .code(0)
+        .signal(0)
+        .goes_on_as(String::new())
+        .reason(String::new())
+        .differs(vec![])
+        .conversation(String::new())
+        .run(RUN.to_owned())
+        .send_with(angzarr_embedded::SendOptions::new("ended").within(LIMIT))
+        .await
+        .expect("ended");
+    rig.settle().await;
+    let before = rig.runner_events().await.len();
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    // The runner is still attached: the run itself refuses. Then it is gone: the daemon says that the run is over.
+    for (id, attached) in [(5, true), (6, false)] {
+        if !attached {
+            rig.attached.abort();
+            rig.settle().await;
+        }
+        let posted = RunClient::new(rig.core.app())
+            .post_message(root())
+            .items(vec![words_v2::domain::Item {
+                id: "m1".into(),
+                text: "now the docs".into(),
+                urgency: words_v2::domain::Urgency::Wake,
+                guidance: false,
+                place: 0,
+                from: "boss".into(),
+                accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                passed_before: false,
+            }])
+            .run(RUN.to_owned())
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([id; 16])).within(LIMIT))
+            .await
+            .expect("answered");
+        assert!(
+            posted.refused().is_some() && posted.accepted().is_none(),
+            "a command to a run that is over comes back as a refusal"
+        );
+    }
+    let told = RunClient::new(rig.core.app())
+        .record_ask_answered(root())
+        .call("c1".to_owned())
+        .option("yes".to_owned())
+        .who(run_v2::domain::Who::User)
+        .send_with(angzarr_embedded::SendOptions::new("fact-1").within(LIMIT))
+        .await
+        .expect("answered");
+    assert!(
+        told.events().expect("answered with its events").is_empty(),
+        "a fact to a run that is over is not refused, and records nothing"
+    );
+    assert_eq!(rig.runner_events().await.len(), before);
+    rig.end().await;
+}
+
+/// What a run reports reaches the daemon in the order of the run's stream, also when the daemon is away for some of it and for the
+/// moment between.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_run_reports_reaches_the_daemon_in_the_order_of_its_stream_over_a_daemon_that_was_away(
+) {
+    let mut rig = rig("flow-report-order").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    let runner = Arc::clone(&rig.runner);
+    let choose = |model: &'static str| {
+        let (runner, id) = (Arc::clone(&runner), model);
+        async move {
+            RunClient::new(runner)
+                .record_model_chosen(root())
+                .model(model.to_owned())
+                .effort(String::new())
+                .send_with(angzarr_embedded::SendOptions::new(id).within(LIMIT))
+                .await
+                .expect("chosen");
+        }
+    };
+    choose("m1").await;
+    rig.quiet().await;
+    rig.core.shutdown(Duration::ZERO).await;
+    choose("m2").await;
+    choose("m3").await;
+    choose("m4").await;
+    rig.core = NewCore::start((rig.settings)())
+        .await
+        .expect("started again");
+    rig.attached.abort();
+    rig.attached = attach(&rig.asks, &rig.routes);
+    choose("m5").await;
+    tokio::time::timeout(LIMIT, rig.quiet())
+        .await
+        .expect("all that the run recorded is told");
+    let models: Vec<String> = rig
+        .session_events()
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            SessionEvent::ModelChosen(m) => Some(m.model),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(models, ["m1", "m2", "m3", "m4", "m5"]);
+    rig.end().await;
 }

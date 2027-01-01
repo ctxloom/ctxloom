@@ -2,14 +2,15 @@
 //! event was recorded (it can be told hours later). It sees the event alone; what it sends stands in the event.
 
 use run_v2::domain::{
-    AgentStarted, ModelChosen, RunBegun, RunEnded, RunPrepared, TitleMade, TookOver, TurnEnded,
+    AgentStarted, MessageGiven, ModelChosen, RunBegun, RunEnded, TitleMade, TookOver, TurnEnded,
     TurnStarted,
 };
 use session::domain::{
-    RecordFirstWords, RecordMessagesSettled, RecordModelChosen, RecordRunEnded, RecordRunStarted,
-    RecordRunTakenOver, RecordTitle, SessionRoot, TitleBy,
+    RecordFirstWords, RecordModelChosen, RecordRunEnded, RecordRunStarted, RecordRunTakenOver,
+    RecordTitle, SessionRoot, TitleBy,
 };
 use words_v2::domain::Setup;
+use worker_v2::domain::{RecordMessagesSettled, WorkerRoot};
 
 use crate::domain::*;
 use crate::session_of;
@@ -41,7 +42,6 @@ pub fn taken_over(event: &RunBegun) -> Option<RecordRunTakenOver> {
     Some(RecordRunTakenOver {
         run: launch.run.clone(),
         conversation: event.took_over.conversation.clone(),
-        guidance: launch.guidance.iter().map(|g| g.id.clone()).collect(),
         opening: launch.opening.clone(),
         setup: Setup {
             program: launch.program.clone(),
@@ -51,11 +51,34 @@ pub fn taken_over(event: &RunBegun) -> Option<RecordRunTakenOver> {
     })
 }
 
-/// The fact that these messages are done with, or none if there are none.
-pub fn settled(run: &str, ids: &[String]) -> Option<RecordMessagesSettled> {
-    (!ids.is_empty()).then(|| RecordMessagesSettled {
+/// The worker of a run (`<worker>.<session>.<run>`), or none: a one-off request has no worker, and nothing goes to one.
+pub fn worker_of(run: &str) -> Option<&str> {
+    let session = session_of(run);
+    let (worker, number) = session.rsplit_once('.')?;
+    (!worker.contains('.') && number.parse::<u32>().is_ok()).then_some(worker)
+}
+
+fn worker_root_of(run: &str) -> Option<WorkerRoot> {
+    worker_of(run).map(|worker| {
+        WorkerRoot::of(angzarr_embedded::v1::Uuid::from_bytes(
+            worker_rules::worker_root(worker),
+        ))
+    })
+}
+
+/// The fact that these messages are done with: those that a turn answered, and those that a cut turn had taken, with whether it was cut on
+/// purpose. None if there are none.
+pub fn settled(
+    run: &str,
+    answered: &[String],
+    cut: &[String],
+    on_purpose: bool,
+) -> Option<RecordMessagesSettled> {
+    (!answered.is_empty() || !cut.is_empty()).then(|| RecordMessagesSettled {
         run: run.to_owned(),
-        ids: ids.to_vec(),
+        answered: answered.to_vec(),
+        cut: cut.to_vec(),
+        on_purpose,
     })
 }
 
@@ -72,8 +95,7 @@ pub fn ended(event: &RunEnded, when: angzarr_embedded::Timestamp) -> RecordRunEn
         problem: String::new(),
         limit_until: event.until,
         differs: event.differs.clone(),
-        unanswered: event.unanswered.clone(),
-        cut_on_purpose: event.cut_on_purpose,
+        left: event.left,
         turn_completed: event.turn_completed,
         turn_cut: event.turn_cut,
         when,
@@ -100,26 +122,37 @@ impl ToDaemon for DefaultToDaemon {
         Ok(Outputs::new().send_to(root_of(&event.run), started(event)))
     }
 
-    fn run_prepared(
+    /// A message that the conversation held and had answered already is answered: the worker crosses it off.
+    fn message_given(
         &self,
-        event: &RunPrepared,
+        event: &MessageGiven,
         _: &PolicyContext,
     ) -> Result<Outputs<ToDaemonSends>, Bug> {
-        Ok(match settled(&event.run, &event.answered) {
-            Some(fact) => Outputs::new().send_to(root_of(&event.run), fact),
-            None => Outputs::new(),
-        })
+        if !event.answered {
+            return Ok(Outputs::new());
+        }
+        let (Some(root), Some(fact)) = (
+            worker_root_of(&event.run),
+            settled(&event.run, std::slice::from_ref(&event.id), &[], false),
+        ) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(root, fact))
     }
 
+    /// What a turn answered goes straight to the worker, and what a cut turn had taken, with whether it was cut on purpose.
     fn turn_ended(
         &self,
         event: &TurnEnded,
         _: &PolicyContext,
     ) -> Result<Outputs<ToDaemonSends>, Bug> {
-        Ok(match settled(&event.run, &event.settles) {
-            Some(fact) => Outputs::new().send_to(root_of(&event.run), fact),
-            None => Outputs::new(),
-        })
+        let (Some(root), Some(fact)) = (
+            worker_root_of(&event.run),
+            settled(&event.run, &event.settles, &event.took, event.on_purpose),
+        ) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(root, fact))
     }
 
     fn title_made(
@@ -156,12 +189,12 @@ impl ToDaemon for DefaultToDaemon {
         event: &TurnStarted,
         _: &PolicyContext,
     ) -> Result<Outputs<ToDaemonSends>, Bug> {
-        Ok(if event.first_words {
+        Ok(if !event.beginning.is_empty() {
             Outputs::new().send_to(
                 root_of(&event.run),
                 RecordFirstWords {
                     run: event.run.clone(),
-                    beginning: event.typed.clone(),
+                    beginning: event.beginning.clone(),
                 },
             )
         } else {

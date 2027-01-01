@@ -884,6 +884,303 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then its agent was given "be brief" once, no later than "one"
       And since its launch it was given no other guidance
 
+  @RUN-FEED-012
+  Rule: An agent whose last turn was over when its run was lost is not told to go on; it takes its next message at once.
+
+    An agent that is told to go on with nothing says nothing, and whoever
+    waited for it would wait for ever. Going on with a turn that was cut is
+    WORKER-LOST's.
+
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
+    @every-agent
+    Scenario: The runner is killed after the answer, before that is recorded
+      # new: the record says that a turn runs, and the conversation says that it is over.
+      Given a child "brisk-copper-moth" whose agent has answered "check the tests"
+      And its runner was killed outright before it had recorded that answer
+      And the wake "now the docs" waits for it
+      When the next run of "brisk-copper-moth" has started
+      Then its agent received "now the docs" once, and has answered it
+      And it was not given "check the tests" again
+
+  @RUN-FEED-013
+  Rule: A message that an agent has and does not take up holds up no other message, and is not given again in the same conversation.
+
+    Why a program leaves a message lying is its own affair. The agent has it
+    in its conversation and sees it with the next one.
+
+    Scenario Outline: One message lies, and the next one comes
+      # new: one row for each way in which a message is left lying.
+      Given <a message lies>
+      When "<name>" is sent the wake "now the docs"
+      Then its agent received "now the docs" once, and has answered it
+      And "check the tests" was given to it 1 time in all
+
+      Examples:
+        | a message lies                                                                                                                                      | name              |
+        | Alice's own worker "amber-quiet-heron", whose agent was given "check the tests", which a hook of Alice's own did not let through                    | amber-quiet-heron |
+
+      Examples:
+        | a message lies                                                                                                                                      | name              |
+        | Alice's own worker "amber-quiet-heron", whose agent was given the steer "check the tests" in a turn, and whose program never said that it took it   | amber-quiet-heron |
+
+      # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+      @pending
+      Examples:
+        | a message lies                                                                                                                                      | name              |
+        | a child "brisk-copper-moth" whose runner was killed in a turn on "check the tests", and whose program does not go on with that turn in the next run | brisk-copper-moth |
+
+  @RUN-FEED-014
+  Rule: When a turn ends, only the messages that it had taken count as answered; one that the agent was given and has not read is still owed.
+
+    Otherwise a crash just after that turn would lose it. What happens to the
+    messages of a turn that was cut is RUN-FEED-002's and WORKER-LOST's.
+
+    Scenario: Alice presses Enter at the moment at which a message is handed over
+      # new: her turn began without the message, and its end must not cross it off.
+      Given Alice's own worker "amber-quiet-heron" whose agent waits at its prompt
+      And the wake "now the docs" was handed over just as Alice sent "check the tests", and waits in the program
+      When the turn on "check the tests" has ended, and the program is killed before it takes up "now the docs"
+      And Alice resumes "amber-quiet-heron"
+      Then the agent of the next run received "now the docs" once
+      And it was not given "check the tests"
+
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
+    Scenario: A steer comes too late for the turn
+      # new: the other side: what the first turn answered is not held back by the second.
+      Given a child "brisk-copper-moth" whose agent has answered "check the tests"
+      And the steer "now the docs" came too late for that turn, and its agent is held in a new turn on it
+      When the runner of "brisk-copper-moth" is killed outright
+      Then "check the tests" counts as answered, and "now the docs" does not
+      And the agent of the next run goes on with the turn on "now the docs", and was given no message
+
+  @RUN-FEED-015
+  Rule: After a turn that failed, an agent that is still there is given the next message that waits; after a usage limit it is not, until a turn has ended again.
+
+    A failed turn says nothing about the next one. A limit does. A program
+    that waits out its limit does so within the turn (RUN-LIMIT-001).
+
+    Scenario Outline: The turn fails while a message waits
+      # new: from the owner's answer. A child, and a worker at a terminal.
+      Given <worker> whose agent is held in a turn on "check the tests"
+      And the wake "now the docs" waits for it
+      When that turn fails with an error of the provider, and its agent is still there
+      Then its agent has received "now the docs" once
+      And its agent has been started 1 time
+
+      Examples:
+        | worker                                 |
+        | Alice's own worker "amber-quiet-heron" |
+
+      # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+      @pending
+      Examples:
+        | worker                                 |
+        | a child "brisk-copper-moth"            |
+
+    Scenario: A usage limit at Alice's terminal
+      # new: the other side; there the program is left to itself (RUN-LIMIT-004).
+      Given Alice's own worker "amber-quiet-heron" whose agent is held in a turn on "check the tests"
+      And the wake "now the docs" waits for it
+      When that turn ends at a usage limit
+      Then its agent has not been given "now the docs"
+      When the limit has lifted, and its agent has ended another turn
+      Then its agent has received "now the docs" once
+
+  @RUN-FEED-016
+  Rule: With its next prompt an agent is told, once, which guidance of its role was changed, added or taken out, and that the earlier text of it no longer holds; what cannot be read counts as unchanged.
+
+    An agent that has two texts of one rule may follow the old one. It is told
+    quietly: no turn begins for it, and Alice is told nothing. That only what
+    changed is given is RUN-FEED-011's. What a compaction takes is
+    RUN-FEED-006's and RUN-FEED-017's.
+
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
+    Scenario Outline: The library changes while the agent is idle
+      # new: from the owner's answer. One row for each kind of change, and one for what is no change. Two prompts show that it is told once.
+      Given a child "brisk-copper-moth" that was launched with the guidance "naming" and "errors", and is idle
+      When <the library changes>
+      Then no turn of its agent begins
+      When "brisk-copper-moth" is sent the wake "one", and after that turn the wake "two"
+      Then with "one" its agent was told <what it is told>
+      And with "two" it was told nothing of its guidance
+
+      Examples:
+        | the library changes                                  | what it is told                                                      |
+        | "naming" gets another text                           | that every earlier text of "naming" no longer holds, and the new one |
+        | "naming" gets another text, and then its first again | nothing of its guidance                                              |
+        | "tests" is added to the role                         | that "tests" is new and holds from now on, and its text              |
+        | "errors" is taken out of the role                    | that "errors" no longer holds and that nothing replaces it           |
+        | the bundle of "errors" can no longer be read         | nothing of its guidance                                              |
+
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
+    Scenario: A change is taken back after the agent was told of it
+      # new: the first text is due again, though the agent had it once.
+      Given a child "brisk-copper-moth" that was launched with the guidance "naming", and was told of another text of it
+      When "naming" gets its first text again
+      And "brisk-copper-moth" is sent the wake "one"
+      Then with "one" its agent was told that every earlier text of "naming" no longer holds, and the first text
+
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
+    Scenario: The runner is killed before the agent has been told
+      # new: it is on record by then (RUN-LIFE-001), and the conversation does not hold it.
+      Given a child "brisk-copper-moth" whose guidance "naming" has changed
+      And its runner will be killed outright after it has recorded the new text of "naming", before its agent has it
+      When "brisk-copper-moth" is sent the wake "one"
+      And the runner of "brisk-copper-moth" has been killed at that moment
+      Then the agent of the next run is told the new text of "naming" once
+
+  @RUN-FEED-017
+  Rule: What a compaction took of an agent's guidance in the middle of a turn is given to it again after its next tool call; any other change waits for the next prompt.
+
+    The text of the start survives a compaction and a later correction does
+    not, so the old rule would hold again until the turn ends.
+
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
+    Scenario: A compaction in a long turn
+      # new: from the owner's answer. The second change shows that only what was taken comes back early.
+      Given a child "brisk-copper-moth" that was launched with the guidance "naming" and "errors", and was told of a new text of "naming"
+      And its agent is held in a turn, and "errors" has changed since that turn began
+      When its agent compacts its conversation, which removes the new text of "naming"
+      And its agent makes 2 more tool calls in that turn
+      Then it was told the new text of "naming" once, after the first of them, and nothing of "errors"
+      When that turn has ended, and "brisk-copper-moth" is sent the wake "one"
+      Then with "one" its agent was told the new text of "errors", and nothing of "naming"
+
+  @RUN-FEED-018
+  Rule: A changed text that is too long for one answer comes in parts, one with each prompt, and the earlier text holds until the last part has come.
+
+    Half a rule is none. The program says how long an answer may be.
+
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
+    Scenario: A text in three parts
+      # new: from the trial with the real program.
+      Given a child "brisk-copper-moth" that was launched with the guidance "naming"
+      And "naming" gets a text that needs 3 answers of its program
+      When "brisk-copper-moth" is sent the wakes "one", "two" and "three", each after the turn before it
+      Then with "one" and "two" its agent was given a part each, and told that the earlier text of "naming" still holds
+      And with "three" it was given the last part, and told that the new text holds and the earlier one no longer
+
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
+    Scenario: The text changes again between two parts
+      # new: parts of two texts must not be mixed.
+      Given a child "brisk-copper-moth" that has been given the first of 3 parts of a new text of "naming"
+      When "naming" gets another text, which fits into one answer
+      And "brisk-copper-moth" is sent the wake "two"
+      Then with "two" its agent was told that every earlier text of "naming" no longer holds, and the last text
+
+  @RUN-FEED-019
+  Rule: After a clear that Alice types, the first prompt of the new conversation brings the guidance that has changed since her agent was started, and no message waits for it.
+
+    The program goes on with the guidance that it was started with. That the new
+    conversation begins empty is RUN-FEED-009's.
+
+    Scenario Outline: The first prompt after the clear
+      # new: a prompt of Alice's and a message, and the daemon is not needed for either.
+      Given Alice's own worker "amber-quiet-heron" whose guidance "naming" has changed since its agent was started
+      And its agent was told of that before the clear
+      When Alice types her program's own clear in her terminal, and the daemon cannot be reached
+      And <the first prompt>
+      Then with it the agent was told the new text of "naming" once
+
+      Examples:
+        | the first prompt    |
+        | Alice types "go on" |
+
+      # pending: the row is said after the clear and speaks of what came before it; with no daemon to reach, a wake cannot be sent after the clear, and the steps run in the order they are written.
+      @pending
+      Examples:
+        | the first prompt                                                         |
+        | the wake "now the docs", which had reached the program before the clear |
+
+  @RUN-TERMINAL-004
+  Rule: A message to an agent at a terminal reaches it while the agent waits at its prompt and while it works, at the moment its way of delivery says.
+
+    Not through hooks: a hook cannot wake a program that waits. The program's own way in is used,
+    and the sender is told if the program has none for the way asked.
+
+    # pending: a scenario tagged @probe needs a real program; the stand-in cannot show what her program does with each way of delivery, and the sender of the rows is a child, whose tool that opens one is not built (F2).
+    @pending
+    @probe @every-agent
+    Scenario Outline: The agent is at its prompt, or in a turn
+      # new: from the owner's answer. One row for each way and each state.
+      Given Alice's own worker "amber-quiet-heron" at her terminal, <in this state>
+      When "brisk-copper-moth" sends it "now the docs" by the way <the way>
+      Then its agent has <what it has> "now the docs"
+
+      Examples:
+        | in this state         | the way   | what it has                                              |
+        | waiting at its prompt | wake      | begun a turn with                                        |
+        | in a turn             | wake      | been given, after that turn,                             |
+        | in a turn             | steer     | been given, at its next step,                            |
+        | in a turn             | urgent    | been given, at once, ending that turn at its next point, |
+        | in a turn             | interrupt | been given, at once, with that turn cut,                 |
+
+    # pending: a steer is given as a wake (the launch lists only the wake, the session's `compose`), so it is not read inside the turn that runs; and the sender of the scenario is a child, whose tool that opens one is not built (F2).
+    @pending
+    Scenario: A steer comes while the word that the message before was given is still on its way
+      # new: the turn has begun, so the steer need not wait for that word.
+      Given Alice's own worker "amber-quiet-heron" has been given "check the tests", and the word of it is held on its way
+      And its agent is held in a turn on "check the tests"
+      When "brisk-copper-moth" sends it "now the docs" by the way steer
+      Then its agent has been given "now the docs" in that turn, before that word is let go
+
+  @RUN-TERMINAL-006
+  Rule: A wake for an agent that is in a turn at a terminal waits in ctxloom until that turn is over, and shows as waiting until then.
+
+    What is still in ctxloom's hands is not lost with the program. If ctxloom
+    misses the end of a turn, the wake waits longer; that is accepted.
+
+    Scenario Outline: The turn ends, or the program does
+      # new: from the owner's answer. Both ways in which the wait ends.
+      Given the agent of Alice's own worker "amber-quiet-heron" is held in a turn on "check the tests"
+      When "amber-quiet-heron" is sent the wake "now the docs"
+      Then its program has not been given "now the docs"
+      And "ctxloom worker show amber-quiet-heron" shows "now the docs" as waiting
+      When <what ends the wait>
+      Then <which agent> has received "now the docs" once
+
+      Examples:
+        | what ends the wait                                           | which agent               |
+        | its agent is let go and ends its turn                        | the same agent            |
+        | its program is killed, and Alice resumes "amber-quiet-heron" | the agent of the next run |
+
+    Scenario Outline: ctxloom does not hear that the turn has ended
+      # new: the accepted cost, and what ends it.
+      Given the agent of Alice's own worker "amber-quiet-heron" has ended a turn, and the word of that end was lost
+      And the wake "now the docs" waits for it
+      When <what is heard next>
+      Then its agent has received "now the docs" once
+
+      Examples:
+        | what is heard next                                  |
+        | its program says that it is idle                    |
+        | Alice types "go on", and the turn on that has ended |
+
+  @RUN-TERMINAL-007
+  Rule: When Alice breaks a turn off on her program's screen, that turn is over, and the next message that waits is given.
+
+    She ends the turn and not the work that waits. What the turn had taken is
+    not given again.
+
+    # pending: a scenario tagged @probe needs a real program; the stand-in cannot show what her program does with its own key.
+    @pending
+    @probe @every-agent
+    Scenario: She breaks off a turn while a wake waits
+      # new: a program may not report such an end as it reports others.
+      Given the agent of Alice's own worker "amber-quiet-heron" is in a turn on "check the tests"
+      And the wake "now the docs" waits for it
+      When Alice breaks the turn off with the key that her program has for it
+      Then its agent has received "now the docs" once, in a new turn
+      And it was not given "check the tests" again
+
   # ---- Stopping ----
 
   @RUN-STOP-001
@@ -1574,6 +1871,23 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | worker                                 | name              | the worker would go on                            |
         | a child "brisk-copper-moth"            | brisk-copper-moth | its orchestrator sends "brisk-copper-moth" a wake |
 
+    Scenario: A resume that comes before the worker has heard of the damage starts nothing, and Alice is told to set the record aside
+      # new: the policy that tells the worker is held, so that only the session has the damage; the session refuses a start by its own record.
+      Given Alice's own worker "amber-quiet-heron" whose agent and runner were killed, and whose run record is damaged
+      And the worker "amber-quiet-heron" is held from hearing that its run record is damaged
+      When Alice resumes "amber-quiet-heron"
+      Then no agent of "amber-quiet-heron" is running
+      And her command says that the run record of "amber-quiet-heron" cannot be opened
+      When Alice resumes "amber-quiet-heron"
+      Then no agent of "amber-quiet-heron" is running
+      And her command says that the run record of "amber-quiet-heron" cannot be opened
+      And the damaged record is unchanged and in its place
+      When the worker "amber-quiet-heron" is let hear that its run record is damaged
+      And Alice has the run record of "amber-quiet-heron" set aside, and resumes "amber-quiet-heron"
+      Then a new agent of "amber-quiet-heron" was started
+      And its run is on record in a new record
+      And the damaged record is unchanged, and Alice was told where it is
+
   @DAEMON-STOP
   Rule: Stopping the daemon stops no agent and says how many are still running; one option stops them all as well.
 
@@ -1688,3 +2002,110 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | the time after which a child that keeps crashing is given up  | 24 hours   |
         | the longest wait before a new start                           | 5 minutes  |
         | the time that an agent and its runner have to react to a stop | 10 seconds |
+
+  @WORKER-MAIL-001
+  Rule: After a clear, the new conversation is given what no turn had answered before it, once, and nothing that was answered.
+
+    The new conversation knows nothing of the old one, so an agent that is told
+    an answered thing there would do it again. That the new conversation begins
+    empty is RUN-FEED-009's.
+
+    Accepted exceptions, in which it can be given a message again: the message
+    was answered, but the runner was killed before that was recorded, and then
+    came the clear. And at a terminal: nobody can tell whether the message had
+    reached the program or still waited in it, or the disk was full at that
+    moment.
+
+    # pending: no moment of the run's report to hold: what is held "on its way" is the word of a turn's end and of a run's beginning, and the program has no named moment for either. One put before the body tells the record would hold the program's own hook too, for the word is told on the hook's thread and the program waits for the hook's answer: the turn would not end, and the clear could not be typed.
+    @pending
+    Scenario Outline: Alice types a clear just after an answer, and the word of the answer comes late
+      # new: the new conversation is known before the old one has told what it answered. The program goes on through a clear that is typed.
+      Given Alice's own worker "amber-quiet-heron", whose agent has answered "check the tests"
+      And "now the docs" waits for it
+      And <what comes late>
+      When Alice types her program's own clear in her terminal
+      And what was held is let go
+      Then the agent received "now the docs" once, in the new conversation
+      And it was not given "check the tests" in the new conversation
+
+      Examples:
+        | what comes late                                                 |
+        | the word that "check the tests" is answered is held on its way  |
+        | the word that the new conversation has begun is held on its way |
+
+    Scenario: The program itself takes a message along into the new conversation
+      # new: a message that was handed over just as Alice pressed Enter waits in the program, and outlives the clear.
+      Given Alice's own worker "amber-quiet-heron", whose program holds "now the docs" for after its turn
+      When Alice types her program's own clear in her terminal
+      And its agent begins a turn on "now the docs" in the new conversation, before ctxloom gives it anything there
+      Then the agent received "now the docs" once in all
+
+    Scenario: The old conversation has read a message and not answered it
+      # new: that the old conversation holds it is not enough; the new one knows nothing of it.
+      Given Alice's own worker "amber-quiet-heron", whose turn on "check the tests" has failed with an error of the provider
+      When Alice types her program's own clear in her terminal
+      Then the agent received "check the tests" once in the new conversation
+
+  @WORKER-MAIL-004
+  Rule: A message that no turn had taken when its worker was stopped goes to the worker's next run, unless the conversation holds it; then it is not given again.
+
+    She stopped the work, not the message. What a turn had taken when it was
+    cut is not given again: whoever stopped it had a reason (RUN-FEED-002).
+
+    Scenario Outline: Alice stops the worker just after her message
+      # new: from the owner's answer. The program has the message, and no turn has begun on it.
+      Given Alice's own worker "amber-quiet-heron", whose agent has been given "now the docs"
+      And no turn has begun on it, and the conversation <holds it or not>
+      When Alice stops "amber-quiet-heron", and then resumes it
+      Then the agent of the next run received "now the docs" <how often>
+
+      Examples:
+        | holds it or not  | how often |
+        | does not hold it | 1 times   |
+
+      Examples:
+        | holds it or not  | how often |
+        | holds it         | 0 times   |
+
+  @WORKER-GOON-001
+  Rule: When a worker goes on, its permissions are those of its role as it is now, and its model and effort those that it was opened with.
+
+    A permission that was tightened should reach a worker that is open; a model
+    is the one that the person chose.
+
+    Scenario: The role changed meanwhile
+      # new: from the owner's answer. Permissions, model and effort each in one row.
+      Given a worker in the role "developer", opened with the model "sonnet" and the effort "low"
+      And the role is then edited to give the model "opus", the effort "high" and one more permission to deny
+      When the worker is resumed
+      Then its agent has the model "sonnet" and the effort "low"
+      And its agent has the permission that was added
+
+    Scenario: The guidance changed meanwhile
+      # new: from the owner's answer. Guidance, skills and servers as they are now, and what changed is said.
+      Given a worker in the role "developer" whose fragment "naming" was edited, and whose server "search" was removed, since it was opened
+      When the worker is resumed
+      Then its agent is given the fragment "naming" as it is now, and has no server "search"
+      And it is told that "naming" changed and that "search" is gone
+
+  @SESSION-START-002
+  Rule: No agent is started with a server whose entry is not the one that was judged; the start is made anew, and if the entry differs each time it is refused, naming that server.
+
+    Between the judging and the start the entry can change, and it says what is run
+    on the machine. Three starts at most `[inferred]`. An entry can hold a secret, so
+    nothing of it is shown.
+
+    # pending: the agent that is started is a child's, whose tool that opens one is not built (F2); and no moment of the runner is there between the judging and the runner's own read of the entry, at which a test could change it.
+    @pending
+    Scenario Outline: A server's entry changes between the judging and the start
+      # new: a change that is over by the next start, and one that never ends.
+      Given the role of "brisk-copper-moth" brings the server "search", whose entry holds "made-up" as a secret
+      When "brisk-copper-moth" is started, and the entry of "search" is changed after the judging <how often>
+      Then <what follows>
+      And no agent was started with an entry that had not been judged
+      And "made-up" stands in nothing that Alice reads of it
+
+      Examples:
+        | how often           | what follows                                                                  |
+        | once                | its agent is started with the entry as it is now                              |
+        | at each of 3 starts | the start is refused, and the inbox says that the server "search" had changed |

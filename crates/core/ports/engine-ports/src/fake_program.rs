@@ -93,6 +93,10 @@ impl Model for Nothing {
 }
 
 impl AgentProgram for FakeProgram {
+    fn child_deliveries(&self) -> &'static [agent_feed_port::MessageDelivery] {
+        &[agent_feed_port::MessageDelivery::Wake]
+    }
+
     fn name(&self) -> &'static str {
         self.name
     }
@@ -151,10 +155,11 @@ impl AgentProgram for FakeProgram {
 
     fn hear(&self, _: &str, _: &str, _: &dyn Fn(&str) -> Vec<String>) -> Heard {
         Heard {
+            word: None,
             seen: None,
             context_lost: false,
-            compaction: false,
-            takes_context: false,
+            compacted: false,
+            guidance: None,
         }
     }
 

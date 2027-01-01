@@ -24,6 +24,7 @@ fn wanted(setup: Setup) -> StartWanted {
         conversation: String::new(),
         resumes_cut_turn: false,
         until: angzarr_embedded::Timestamp::constant(0, 0),
+        for_message: false,
     }
 }
 
@@ -37,6 +38,7 @@ fn setup(program: &str) -> Setup {
 
 fn admission() -> Admission {
     Admission {
+        ways: Vec::new(),
         library_home: String::new(),
         leave_out: Vec::new(),
         program: "claude".into(),

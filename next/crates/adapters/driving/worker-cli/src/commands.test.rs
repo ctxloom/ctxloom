@@ -559,6 +559,7 @@ fn shown() -> workers::Shown {
         line: Some(own_line("brisk-copper-moth", "developer", "working")),
         folder: "/trees/brisk".into(),
         children: vec![],
+        waiting: vec![],
         runs: vec![
             run(1, 16 * 3600 + 40 * 60, 17 * 3600 + 120, "stopped", 0),
             run(2, 17 * 3600 + 120, 18 * 3600 + 19 * 60, "killed", 9),

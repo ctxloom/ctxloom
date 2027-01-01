@@ -48,7 +48,11 @@ fn exit() -> Seen {
 }
 
 fn turn() -> Seen {
-    Seen::TurnGoesOn
+    Seen::TurnStarted {
+        names: Vec::new(),
+        prompt: String::new(),
+        joins: false,
+    }
 }
 
 #[tokio::test]

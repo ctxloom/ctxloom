@@ -33,8 +33,8 @@ message Worker {
     RecordStartRefused record_start_refused = 25;
     RecordSessionGivenUp record_session_given_up = 26;
     RecordSessionEnded record_session_ended = 27;
-    RecordMessagesReturned record_messages_returned = 28;
-    RecordMessageTurnedDown record_message_turned_down = 29;
+    RecordMessagesSettled record_messages_settled = 28;
+    RecordMessagesLeft record_messages_left = 29;
     RecordStoreDamaged record_store_damaged = 30;
     RecordPersonAnswered record_person_answered = 31;
     RecordChangeMade record_change_made = 32;
@@ -75,6 +75,7 @@ message OpenWorker {
     NameTaken name_taken = 1;
     BadName bad_name = 2;
     NoSuchRole no_such_role = 3;
+    MessageTooLarge message_too_large = 4;
   }
   string name = 1;
   ctxloom.next.words.v2.Kind kind = 2;
@@ -98,13 +99,13 @@ message SendToWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
     MessageAccepted message_accepted = 1;
-    MessagesPassedOn messages_passed_on = 2;
     WorktreeWanted worktree_wanted = 3;
   }
   message Refuses {
     IsClosed is_closed = 1;
     IsClosing is_closing = 2;
     NoSuchWorker no_such_worker = 3;
+    MessageTooLarge message_too_large = 4;
   }
   // id, text, urgency, who sends.
   ctxloom.next.words.v2.Message message = 1;
@@ -130,7 +131,6 @@ message ResumeWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
     WorkerResumed worker_resumed = 1;
-    MessagesPassedOn messages_passed_on = 2;
     WorktreeWanted worktree_wanted = 3;
   }
   message Refuses {
@@ -200,6 +200,7 @@ message SendMessage {
   }
   message Refuses {
     IsClosed is_closed = 1;
+    MessageTooLarge message_too_large = 2;
   }
   string to = 1;
   string id = 2;
@@ -215,6 +216,7 @@ message OpenChild {
   message Refuses {
     NoSuchRole no_such_role = 1;
     IsClosing is_closing = 2;
+    MessageTooLarge message_too_large = 3;
   }
   // The name is made at the door.
   string name = 1;
@@ -289,7 +291,6 @@ message RecordStoreSetAside {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     StoreSetAside store_set_aside = 1;
-    MessagesPassedOn messages_passed_on = 2;
     StoreDamaged store_damaged = 3;
   }
   // The file that was set aside, as StoreAsideWanted named it.
@@ -297,6 +298,27 @@ message RecordStoreSetAside {
   // Or why it could not be moved: then `where` is empty.
   string why = 3;
   string where = 1;
+}
+
+message RecordMessagesSettled {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessagesSettled messages_settled = 1;
+  }
+  string run = 1;
+  // The ids that a turn answered, or that the conversation held and had answered already.
+  repeated string answered = 2;
+  // The ids that a turn had taken and that was cut, and whether on purpose.
+  repeated string cut = 3;
+  bool on_purpose = 4;
+}
+
+message RecordMessagesLeft {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessagesLeft messages_left = 1;
+  }
+  string run = 1;
 }
 
 message RecordWorkerSetUp {
@@ -350,29 +372,13 @@ message RecordSessionEnded {
     MessagesPassedOn messages_passed_on = 4;
   }
   uint32 session = 1;
-  repeated ctxloom.next.words.v2.Message never_handed = 3;
+  reserved 3;
+  reserved "never_handed";
   // The run that goes on in the next session after a typed clear.
   string run_goes_on = 4;
 }
 
-message RecordMessagesReturned {
-  option (io.angzarr.v1.fact) = {};
-  message Emits {
-    MessagesPassedOn messages_passed_on = 1;
-    MessageTurnedDown message_turned_down = 2;
-  }
-  uint32 session = 1;
-  repeated ctxloom.next.words.v2.Message messages = 2;
-}
 
-message RecordMessageTurnedDown {
-  option (io.angzarr.v1.fact) = {};
-  message Emits {
-    MessageTurnedDown message_turned_down = 1;
-  }
-  ctxloom.next.words.v2.Message message = 1;
-  TurnDownWhy why = 2;
-}
 
 message RecordStoreDamaged {
   option (io.angzarr.v1.fact) = {};
@@ -388,7 +394,6 @@ message RecordPersonAnswered {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     PersonAnswered person_answered = 1;
-    MessagesPassedOn messages_passed_on = 2;
     WorkerHalted worker_halted = 3;
     MessageAccepted message_accepted = 4;
   }
@@ -499,32 +504,53 @@ message SessionWanted {
   string run_goes_on = 8;
   // For the first one: the title.
   string title = 9;
-  // The messages held, whole.
-  repeated ctxloom.next.words.v2.Message messages = 10;
+  reserved 10;
+  reserved "messages";
 }
 
 message MessageAccepted {
   ctxloom.next.words.v2.Message message = 1;
-  // The session it goes to, or none.
+  // For the policy `ToSession`: the present session, whose start is asked for if one is wanted; none before the first.
   uint32 session = 2;
   // For the policy: this worker's name, which the session's name is made of `[inferred]`.
   string name = 3;
+  // The run it goes to, or none: the present run, which the policy `MessagesToRun` posts it to.
+  string run = 4;
+  // Whether a start is wanted for it: no run, and nothing that rests the worker or waits for the next session.
+  bool start = 5;
 }
 
+// One message that is passed to a run, with whether it was passed to a run before.
+message Passed {
+  ctxloom.next.words.v2.Message message = 1;
+  bool passed_before = 2;
+}
+
+// All that is owed, passed to a run: the most urgent first and then the oldest. Also with none, since the next message needs the name
+// of the run.
 message MessagesPassedOn {
-  repeated ctxloom.next.words.v2.Message messages = 1;
-  uint32 session = 2;
-  // For the policy: this worker's name, which the session's name is made of `[inferred]`.
+  reserved 1, 2;
+  reserved "session";
+  // For the list (`worker-list`, "waits" is none now): this worker's name, which the list's row is found by. The policy `MessagesToRun` uses
+  // only `run` and `messages`.
   string name = 3;
+  repeated Passed messages = 4;
+  string run = 5;
 }
 
-message MessageTurnedDown {
-  string id = 1;
-  string sender = 2;
-  TurnDownWhy why = 3;
-  // For the policy: this worker's name, which RecordNews names.
-  string name = 4;
+// What a turn answered, or what a cut turn had taken on purpose: owed no more.
+message MessagesSettled { repeated string ids = 1; }
+
+// The present run refused a message because it is ending or over: no present run, and the messages are owed as before.
+message MessagesLeft {
+  // The run that is over.
+  string run = 1;
+  // For the policy: the present session and this worker's name, and whether a start is wanted.
+  uint32 session = 2;
+  string name = 3;
+  bool start = 4;
 }
+
 
 message WorkerStopped {
   uint32 session = 1;
@@ -590,6 +616,8 @@ message StoreSetAside {
   string name = 3;
   string orchestrator = 4;
   bool still_waits = 5;
+  // For the policy: the run whose store it was.
+  string run = 6;
 }
 
 message PersonAsked {
@@ -722,6 +750,11 @@ message OpenChildren { string names = 1; }
 message StoreIsNotDamaged {}
 message NotInItsWorktree {}
 message NotFromAChild {}
+// A message of more than the limit: how large it is and what the limit is, in bytes. The one answer says to put the text into a file.
+message MessageTooLarge {
+  uint64 size = 1;
+  uint64 limit = 2;
+}
 
 // ---- enums
 
@@ -755,8 +788,3 @@ enum WorktreeHow {
   WORKTREE_HOW_FAILED = 4;
 }
 
-enum TurnDownWhy {
-  TURN_DOWN_WHY_UNSPECIFIED = 0;
-  TURN_DOWN_WHY_TOO_MUCH_WAITING = 1;
-  TURN_DOWN_WHY_CLOSED = 2;
-}

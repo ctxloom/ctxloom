@@ -170,6 +170,18 @@ impl ChildEngine for Claude {
         drive::with_deny(parsed, &denied).map(|laid| laid.compact())
     }
 
+    fn word(&self, line: &str) -> Option<engine_ports::TurnWord> {
+        crate::turn_words::child_word(line)
+    }
+
+    fn message_line(&self, id: &str, text: &str, delivery: MessageDelivery) -> Option<String> {
+        Some(crate::turn_words::message_line(id, text, delivery))
+    }
+
+    fn interrupt_line(&self) -> Option<String> {
+        Some(crate::turn_words::interrupt_line())
+    }
+
     fn start(
         &self,
         _: &ChildSpec,

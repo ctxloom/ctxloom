@@ -6,9 +6,9 @@ use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use worker_v2::domain::{
     Asks, Caller, ChildWanted, CloseAsked, CloseDelayed, CloseFailed, CloseWorker, MessageSent,
-    MessageTurnedDown, OpenWorker, PersonAsked, RecordChildClosed, RecordChildNotOpened,
-    RecordNews, SendToWorker, StoreDamaged, StoreSetAside, WorkerClosed, WorkerHalted, WorkerRoot,
-    WorktreeEnded, WorktreeHow, WorktreeRefused,
+    OpenWorker, PersonAsked, RecordChildClosed, RecordChildNotOpened, RecordNews, SendToWorker,
+    StoreDamaged, StoreSetAside, WorkerClosed, WorkerHalted, WorkerRoot, WorktreeEnded,
+    WorktreeHow, WorktreeRefused,
 };
 
 use crate::domain::*;
@@ -113,6 +113,7 @@ impl Family for DefaultFamily {
             from: e.from.clone(),
             accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
             may_wake: false,
+            place: 0,
         };
         Ok(Outputs::new().send_to(
             root(&e.to),
@@ -261,21 +262,6 @@ impl Family for DefaultFamily {
             );
         }
         Ok(out)
-    }
-
-    fn message_turned_down(&self, e: &MessageTurnedDown, ctx: &PolicyContext) -> Said {
-        if e.sender.is_empty() {
-            return Ok(Outputs::new());
-        }
-        Ok(Outputs::new().send_to(
-            root(&e.sender),
-            news(
-                &e.name,
-                &format!("did not take your message {} ({:?})", e.id, e.why),
-                "write it again later",
-                &format!("turned-down:{}:{}", e.id, at(ctx)),
-            ),
-        ))
     }
 
     fn close_failed(&self, e: &CloseFailed, ctx: &PolicyContext) -> Said {

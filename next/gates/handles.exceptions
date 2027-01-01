@@ -1,0 +1,6 @@
+# The exceptions of the check `handles` (next-gates, src/handles.rs): one line for each finding that is let through, `key | reason`. This list
+# only shrinks (`count` is the number of entries); a finding that is mended has its line removed. What stands here is named, with its reason,
+# (the reactor and its body were made in one go, `reactor-without-ledger`, unit 4):
+# Nothing is let through any more: the guidance that changes is the run's (unit 4b), the time that an ask waits is read from the run's own
+# record at each ask, and what the start read of the library goes with the order.
+count: 0

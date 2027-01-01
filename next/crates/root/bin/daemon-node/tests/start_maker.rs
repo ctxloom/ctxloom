@@ -14,7 +14,7 @@ use session::domain::{OpensAs, SessionClient, SessionEvent, SessionRoot};
 use session_app::default_start_maker::DefaultStartMaker;
 use session_app::{Admission, Making, Refused, StartMaking};
 use test_dir::TestDir;
-use words_v2::domain::{Kind, Message, Opening, Piece, Place, Server, Setup, Urgency, Waits};
+use words_v2::domain::{Kind, Opening, Piece, Place, Server, Setup, Waits};
 
 const SESSION: &str = "call-9";
 
@@ -53,6 +53,7 @@ impl Making for Fake {
 
 fn admission() -> Admission {
     Admission {
+        ways: Vec::new(),
         library_home: String::new(),
         leave_out: Vec::new(),
         program: "claude".into(),
@@ -152,14 +153,7 @@ async fn open_as(app: &Arc<App<Arc<SqliteStore>>>, session: &str, id: u8) {
             effort: String::new(),
         })
         .title(String::new())
-        .messages(vec![Message {
-            id: session.into(),
-            text: "check the tests".into(),
-            urgency: Urgency::Wake,
-            from: "you".into(),
-            accepted: at(1),
-            may_wake: true,
-        }])
+        .request("check the tests".to_owned())
         .yes(false)
         .may_miss(false)
         .opens_as(OpensAs::AtOnce)
@@ -211,9 +205,8 @@ async fn a_start_that_is_wanted_is_made_with_the_launch_the_reading_gave() {
     assert_eq!(made[0].launch.model, "haiku");
     assert_eq!(made[0].launch.servers[0].id, "s1");
     assert_eq!(
-        made[0].launch.owed.len(),
-        1,
-        "the session added what it owes"
+        made[0].launch.request, "check the tests",
+        "the session added the request of the one-off session"
     );
     let _ = app.shutdown(Duration::ZERO).await;
 }

@@ -29,24 +29,30 @@ pub fn clear_secret_files(fs: &dyn Fs, home: &std::path::Path) {
     }
 }
 
-pub struct HostSurroundings {
-    pub places: Places,
-    pub fs: Arc<dyn Fs>,
-    pub homes: WorkerHomes,
-    pub engine: Arc<dyn engine_ports::Engine>,
-    /// The same program's, for an agent in a container, where ctxloom's own program is not: its home names none of ctxloom's callbacks,
-    /// servers or tools.
-    pub in_box: Arc<dyn engine_ports::Engine>,
-    pub door: Arc<RunningDoor>,
-    /// The person's own home, for the link to their login in a worker with a terminal.
-    pub user_home: PathBuf,
-    /// More for the agent's environment, when a test names it.
-    pub more: BTreeMap<String, String>,
-    /// What the role brings besides its guidance, made from the library's files at the moment of the launch; none where the order has
-    /// no library.
-    pub brought: Option<Arc<std::sync::OnceLock<super::brought::Brought>>>,
-    /// The environment of whoever starts the agent (for a one-off request, the command's): what a role's `env:` reads.
-    pub environ: Vec<(String, String)>,
+/// What the start read of the library: nothing where the order has none. A reading that is not of the type that this host makes is a
+/// start that does not happen: an agent must not run without the hooks, the denials and the servers that it was to have.
+fn brought_of_read(
+    read: Option<&worker_ports::Read>,
+) -> Result<Option<&super::brought::Brought>, StartError> {
+    let Some(read) = read else {
+        return Ok(None);
+    };
+    read.0
+        .downcast_ref::<super::brought::Brought>()
+        .map(Some)
+        .ok_or_else(|| {
+            StartError::new("the reading of the start is not one that this host can use".to_owned())
+        })
+}
+
+/// What the reading of the start brings besides the guidance.
+fn surfaces_of_read(
+    read: Option<&worker_ports::Read>,
+) -> Result<engine_ports::LaunchSurfaces, StartError> {
+    match brought_of_read(read)? {
+        Some(brought) => brought.surfaces().map_err(StartError::new),
+        None => Ok(engine_ports::LaunchSurfaces::default()),
+    }
 }
 
 /// The engine whose home an agent has: in a container, ctxloom's own program is not there, so the one whose home names none of it.
@@ -61,6 +67,23 @@ fn engine_for<'a>(
     }
 }
 
+pub struct HostSurroundings {
+    pub places: Places,
+    pub fs: Arc<dyn Fs>,
+    pub homes: WorkerHomes,
+    pub engine: Arc<dyn engine_ports::Engine>,
+    /// The same program's, for an agent in a container, where ctxloom's own program is not: its home names none of ctxloom's callbacks,
+    /// servers or tools.
+    pub in_box: Arc<dyn engine_ports::Engine>,
+    pub door: Arc<RunningDoor>,
+    /// The person's own home, for the link to their login in a worker with a terminal.
+    pub user_home: PathBuf,
+    /// More for the agent's environment, when a test names it.
+    pub more: BTreeMap<String, String>,
+    /// The environment of whoever starts the agent (for a one-off request, the command's): what a role's `env:` reads.
+    pub environ: Vec<(String, String)>,
+}
+
 impl Surroundings for HostSurroundings {
     fn make(&self, order: &StartOrder) -> Result<Surrounded, StartError> {
         let failed = |e: &dyn std::fmt::Display| StartError::new(e.to_string());
@@ -68,10 +91,9 @@ impl Surroundings for HostSurroundings {
         if let Ok(home) = self.places.worker_home(&order.worker) {
             clear_secret_files(&*self.fs, &home);
         }
-        let surfaces = match self.brought.as_ref().and_then(|brought| brought.get()) {
-            Some(brought) => brought.surfaces().map_err(|e| failed(&e))?,
-            None => engine_ports::LaunchSurfaces::default(),
-        };
+        // What the role brings besides its guidance is what the start read and compared, which its order carries; none where the order
+        // has no library.
+        let surfaces = surfaces_of_read(order.read.as_ref())?;
         let engine = engine_for(order.role.place, &self.engine, &self.in_box);
         let made = self
             .homes
@@ -87,7 +109,7 @@ impl Surroundings for HostSurroundings {
             .map_err(|e| failed(&e))?;
         let mut agent_env = self.more.clone();
         agent_env.insert(DOOR_VARIABLE.to_owned(), door_file.display().to_string());
-        let role_env = match self.brought.as_ref().and_then(|brought| brought.get()) {
+        let role_env = match brought_of_read(order.read.as_ref())? {
             Some(brought) => brought
                 .role_env(self.environ.clone())
                 .map_err(|e| failed(&e))?,

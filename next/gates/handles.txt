@@ -1,0 +1,56 @@
+# What a handle is, for the check `handles` (next-gates, src/handles.rs): `type | what outside the program it holds`. A reactor keeps
+# nothing but handles: what ends with the process or lives outside it. A type of our own is listed only if its own fields are handles too.
+# The check is proved by its fixtures and holds the tree: the reactor and the body were made in one go (the design `reactor-without-ledger`,
+# unit 4), and this list names what they hold. What it lets through is in `handles.exceptions`, which only shrinks.
+Child | a process that this program started
+ChildStdin | the writing end of a process's pipe
+ChildStdout | the reading end of a process's pipe
+ChildStderr | the reading end of a process's error pipe
+UnixStream | a socket
+UnixListener | a socket that waits for connections
+# Ports that the reactor and its body act through: what stands behind them is outside, and what they hold is not the reactor's.
+RunnerLauncher | port: starts the program's process
+TerminalWake | port: how the program is fed at its terminal, through its socket
+AgentFeed | port: the feed of a terminal program, a socket
+ProcessControl | port: a process that this program started, to wait for, end and kill
+Conversations | port: reads the program's own conversation files, which the program wrote
+Surroundings | port: makes the agent's home and files on the host
+Ending | port: ends a process through the host, by its number and start
+Moments | port: the seam that holds a thread at a named moment, in a test home
+RunRecord | port: tells the run's record what the program said
+Clock | port: the time, and waiting for it
+Program | port: the program's adapter, its pure knowledge of lines, commands and launch
+Engine | port: the program's adapter, what its launch is made of
+ChildEngine | port: the program's adapter for a child, its pure knowledge of lines
+Fs | port: the host's file system
+RunClient | port: the run's aggregate, to which facts are sent
+BoxStart | port: what an agent's box is made of and the runtime that starts it, ends it and takes away what was made for it: all of it outside, by the box's name
+Handle | std: the runtime that the acts of the reactor run on
+# Locks, cells and channels around handles: what they hold is looked at on its own.
+Mutex | std: a lock around a handle or around nothing
+OnceLock | std: a handle that is filled once, when what it holds is there
+Sender | std: the way into a thread of ours, or to whoever waits
+Receiver | std: the way from a thread of ours, or from whoever waits
+Semaphore | std: closed when the run's application is going, so that nothing waits for it
+Write | std: the writing end of a process's pipe
+Read | std: the reading end of a process's pipe
+# Acts, and calls that wait, each of which ends when it is done or with the process.
+Job | an act handed to the thread that writes, consumed as it is done
+ClearSink | tells the process that serves the next run that the person typed a clear
+TerminalGone | asks the host whether the terminal of her command is gone
+PromptsOff | the program's adapter reads a role's settings: a pure function
+OpenCalls | the calls of the agent that wait for an answer to an ask; a call is let go with its answer, and the run's record has it for a repeat
+# Values that are given when the reactor is made and never changed; nothing in them can change (the check looks through every type of
+# ours that they hold for a lock, a cell, an atomic, a channel or a notifier).
+DrivingSetting | fixed: where the agent runs, its worker's name, the address of its door and the times of its grace and its asks
+RunOwn | fixed: the run's name and stream, and whether it is a one-off request's
+Process | fixed: the number and the start time of a process, as the host names it
+ChildEnv | fixed: the variables that the agent draws its credentials from, as the runner was given them
+WorkerName | fixed: the name of the worker, as the files of its home are named
+WorkerHome | fixed: the folder of the worker's home, as it was given when its reader was made
+EarlierRuns | fixed: the folders of the run stores of the runs before this one, as they were given when its reader was made
+Noted | fixed: what the person was told already of the start, as it was given when the reader was made
+AskTime | port: reads the run's own record for the time an ask waits
+AskWait | fixed: what an ask waits when the record of the start says nothing, given when the desk is made
+Where | fixed: where the companions of a run are asked from (the places of this process and its PATH), given when the reader was made
+Whereabouts | fixed: where a start in a container is made from (this process's places, environment and files, the worker's home, the stand-in agent of a test), given when the reader was made

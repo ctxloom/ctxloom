@@ -394,7 +394,7 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
     );
 }
 
-/// The terminal session registers the per-turn events plus the session start and end events and the notification and instruction-load events.
+/// The terminal session registers the per-turn events plus the session start and end events, the notification, the interrupt and the instruction-load events.
 #[test]
 fn an_interactive_home_registers_the_session_start_too() {
     assert_eq!(
@@ -403,6 +403,7 @@ fn an_interactive_home_registers_the_session_start_too() {
             "Elicitation",
             "ElicitationResult",
             "InstructionsLoaded",
+            "Interrupt",
             "MessageDisplay",
             "Notification",
             "PermissionDenied",

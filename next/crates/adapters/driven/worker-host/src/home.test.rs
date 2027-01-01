@@ -118,9 +118,12 @@ fn order(at: WorkerAt, directory: &Path) -> StartOrder {
         directory: directory.to_path_buf(),
         at,
         door: DoorAddress::new("http://127.0.0.1:1", "r.key"),
-        continues: Vec::new(),
+        goes_on: false,
         ask_wait: std::time::Duration::ZERO,
         trusted: true,
+        started_empty: false,
+        waits_out_limit: true,
+        read: None,
     }
 }
 

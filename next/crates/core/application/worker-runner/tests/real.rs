@@ -153,8 +153,7 @@ impl Rig {
 
     fn start(&self, body: &RunnerBody, at: WorkerAt) {
         let program = stand_in_exe();
-        body.start(order(self.home.path(), at, program.to_str().unwrap()))
-            .unwrap();
+        common::started(body, order(self.home.path(), at, program.to_str().unwrap())).unwrap();
     }
 
     /// The process the agent said it was, once it is ready.
@@ -181,6 +180,7 @@ impl Drop for Rig {
 fn wake(id: &str, text: &str) -> HandOver {
     HandOver {
         message: MessageId::from(id),
+        worker: worker_ports::WorkerName::from("brave-otter"),
         text: text.to_string(),
         way: Way::Wake,
     }
@@ -321,7 +321,9 @@ fn a_stop_ends_an_agent_that_ignores_it_and_the_command_it_started() {
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body, WorkerAt::Pipes);
     let agent = rig.started();
-    body.hand_over(wake("m1", "check the tests")).unwrap();
+    body.hand_over(wake("m1", "check the tests"))
+        .wait()
+        .unwrap();
     rig.agent.wait_for("turn-begun", 1).unwrap();
     rig.agent
         .order(&json!({"op":"command","name":"build","tool":true}))
@@ -352,7 +354,6 @@ fn a_stop_ends_an_agent_that_ignores_it_and_the_command_it_started() {
         matches!(exits.as_slice(), [Seen::AgentExited { code: None, signal: Some(s), .. }] if *s == libc::SIGKILL),
         "{exits:?}"
     );
-    assert_eq!(body.trouble(), []);
 }
 
 /// An agent that obeys is not made to wait out the grace: it is asked to stop, and goes.
@@ -362,7 +363,9 @@ fn a_stop_of_an_agent_that_obeys_does_not_wait_for_the_grace() {
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body, WorkerAt::Pipes);
     rig.started();
-    body.hand_over(wake("m1", "check the tests")).unwrap();
+    body.hand_over(wake("m1", "check the tests"))
+        .wait()
+        .unwrap();
     rig.agent.wait_for("turn-begun", 1).unwrap();
     let begun = Instant::now();
     body.stop(Duration::from_secs(60));
@@ -417,7 +420,10 @@ fn a_stop_does_not_wait_for_a_write_that_hangs_in_the_program() {
     let giver = {
         let body = Arc::clone(&body);
         // More than any pipe holds: the write blocks, with the program's lock held.
-        std::thread::spawn(move || body.hand_over(wake("m1", &"x".repeat(8 * 1024 * 1024))))
+        std::thread::spawn(move || {
+            body.hand_over(wake("m1", &"x".repeat(8 * 1024 * 1024)))
+                .wait()
+        })
     };
     // Whether the write has begun is not seen from outside; a stop that comes before it is the same test one step earlier.
     let grace = Duration::from_millis(500);
@@ -448,7 +454,9 @@ fn a_terminal_worker_is_fed_through_the_messaging_socket() {
     assert!(!body.ways().contains(&Way::Interrupt));
     rig.start(&body, WorkerAt::Terminal);
     rig.agent.wait_for("ready", 1).unwrap();
-    body.hand_over(wake("m1", "check the tests")).unwrap();
+    body.hand_over(wake("m1", "check the tests"))
+        .wait()
+        .unwrap();
     let events = rig.agent.wait_for("turn-begun", 1).unwrap();
     let begun: Vec<&Value> = events.iter().filter(|e| e["ev"] == "turn-begun").collect();
     assert_eq!(begun[0]["texts"], json!(["check the tests"]));
@@ -458,7 +466,7 @@ fn a_terminal_worker_is_fed_through_the_messaging_socket() {
         ..wake("m2", "now")
     };
     assert!(matches!(
-        body.hand_over(interrupt),
+        body.hand_over(interrupt).wait(),
         Err(NotGiven::NotTaken(_))
     ));
     body.stop(Duration::from_secs(5));
@@ -553,38 +561,50 @@ fn what_a_terminals_hooks_say_is_what_the_run_learns_of_its_agent() {
     body.observe(ChildObservation::Started {
         native_id: "S2".to_string(),
     });
-    body.hand_over(wake("m1", "check the tests")).unwrap();
-    body.observe(ChildObservation::TurnStarted {
+    body.hand_over(wake("m1", "check the tests"))
+        .wait()
+        .unwrap();
+    // What a hook says of a turn is a word, told as it is: the prompt names the message by the id in its text, and the end names none.
+    body.word(engine_ports::TurnWord::Started {
         message_ids: vec!["m1".to_owned()],
+        prompt_id: "P1".to_owned(),
+        native_id: None,
     });
-    body.observe(ChildObservation::TurnEnded {
+    body.word(engine_ports::TurnWord::Ended {
         message_ids: Vec::new(),
+        prompt_id: "P1".to_owned(),
         outcome: TurnOutcome::Answered {
             answer: "all pass".to_string(),
             native_id: None,
         },
+        during_execution: false,
     });
     let seen = rig.record.all();
     let started: Vec<&Seen> = seen
         .iter()
         .filter(|s| matches!(s, Seen::AgentStarted { .. }))
         .collect();
-    assert_eq!(started.len(), 1, "{seen:?}");
+    // A session that starts again (a compaction) is told again: the run knows it has its agent, and takes the first word.
+    assert_eq!(started.len(), 2, "{seen:?}");
     assert!(
         matches!(started[0], Seen::AgentStarted { conversation, .. } if *conversation == ConversationId::from("S1")),
         "{seen:?}"
     );
     assert!(
         seen.contains(&Seen::TurnStarted {
-            messages: vec![MessageId::from("m1")]
+            names: vec!["m1".to_owned()],
+            prompt: "P1".to_owned(),
+            joins: false,
         }),
         "{seen:?}"
     );
     assert!(
         seen.contains(&Seen::TurnEnded {
-            messages: vec![MessageId::from("m1")],
+            names: vec![],
+            prompt: "P1".to_owned(),
             how: TurnEnd::Answered,
-            text: "all pass".to_string()
+            text: "all pass".to_string(),
+            during_execution: false,
         }),
         "{seen:?}"
     );
@@ -633,12 +653,15 @@ fn a_terminal_launch_that_cannot_identify_its_process_ends_the_process_it_starte
     rig.wiring.ending = Arc::new(Nobody(HostEnding::new(real_fs())));
     let body = rig.wiring.body(WorkerAt::Terminal);
     let program = stand_in_exe();
-    let failed = body.start(order(
+    body.start(order(
         rig.home.path(),
         WorkerAt::Terminal,
         program.to_str().unwrap(),
-    ));
-    assert!(failed.is_err(), "the start says that it failed");
+    ))
+    .unwrap();
+    rig.record.wait("the start says that it failed", |s| {
+        s.iter().any(|x| matches!(x, Seen::CouldNotStart { .. }))
+    });
     let started = rig
         .agent
         .wait_for("start", 1)
@@ -690,15 +713,12 @@ fn a_message_a_terminal_program_cannot_take_is_told_as_refused() {
     let body = wiring.body(WorkerAt::Terminal);
     rig.start(&body, WorkerAt::Terminal);
     rig.agent.wait_for("ready", 1).unwrap();
-    let answer = body.hand_over(wake("m1", "check the tests")).unwrap_err();
+    // The refusal is the answer of the write: the reactor tells the run that it was not taken.
+    let answer = body
+        .hand_over(wake("m1", "check the tests"))
+        .wait()
+        .unwrap_err();
     assert!(matches!(answer, NotGiven::NotTaken(_)), "{answer:?}");
-    let seen = rig.record.wait("the refusal", |s| {
-        s.iter().any(|x| matches!(x, Seen::MessageRefused { .. }))
-    });
-    assert!(matches!(
-        seen.last(),
-        Some(Seen::MessageRefused { message, .. }) if message == &MessageId::from("m1")
-    ));
     body.stop(Duration::from_secs(5));
 }
 
@@ -728,7 +748,6 @@ fn a_stop_of_a_terminal_worker_ends_the_agent_and_its_command() {
             .count(),
         1
     );
-    assert_eq!(body.trouble(), []);
 }
 
 /// A terminal agent that is gone before it is identified did start: the start goes on, and the watch reads its exit.

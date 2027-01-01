@@ -35,6 +35,9 @@ pub struct Admitted {
     pub prompts_off: bool,
     /// The names in the blocks of the fragments given, in order; none where the guidance does not come from a library.
     pub fragments: Vec<String>,
+    /// The blocks of the fragments given, in order: the start carries one piece for each. None where the guidance does not come from a
+    /// library.
+    pub blocks: Vec<loadout::Block>,
     /// Everything the role's profiles reach, each with its state and why (every kind of item); none where the guidance does not come from
     /// a library.
     pub items: Vec<loadout::Item>,

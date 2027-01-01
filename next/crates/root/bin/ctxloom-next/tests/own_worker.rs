@@ -511,6 +511,9 @@ fn a_resume_after_a_typed_clear_goes_on_in_the_conversation_that_the_clear_began
         .d
         .wait_gone(agent, next_acceptance::agent_handle::deadline()));
     her_command_is_over(&world, &mut terminal);
+    // The agent is gone, but the daemon has not heard of the end until its runner has settled: a resume before that is refused, since the
+    // worker is in use (WORKER-RESUME-001), which is what it is. The resume comes when the list says that the worker is stopped.
+    waits_for_the_list_to_say_stopped(&mut world);
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
@@ -1355,7 +1358,9 @@ fn a_resume_gives_the_guidance_as_it_is_now_and_her_terminal_says_what_changed()
     assert!(!given[1].contains("Always say what you ran."), "{given:?}");
     let screen = second.screen();
     assert!(
-        screen.contains("the guidance developer changed since the worker was last started"),
+        screen.contains(
+            "the guidance guidance-developer#g00 changed since the worker was last started"
+        ),
         "{screen}"
     );
 }
@@ -1375,7 +1380,9 @@ fn the_first_resume_after_a_typed_clear_says_what_the_role_brings_differently() 
     let second = resume_for(&mut world, 2);
     let screen = second.screen();
     assert!(
-        screen.contains("the guidance developer changed since the worker was last started"),
+        screen.contains(
+            "the guidance guidance-developer#g00 changed since the worker was last started"
+        ),
         "after a clear nothing of the role is said: {screen}"
     );
 }
@@ -1400,9 +1407,94 @@ fn the_first_resume_after_two_typed_clears_says_what_the_role_brings_differently
     let second = resume_for(&mut world, 2);
     let screen = second.screen();
     assert!(
-        screen.contains("the guidance developer changed since the worker was last started"),
+        screen.contains(
+            "the guidance guidance-developer#g00 changed since the worker was last started"
+        ),
         "after two clears nothing of the role is said: {screen}"
     );
+}
+
+/// One hook of the stand-in agent, as Claude calls it, waited for until it is done and what it gave is in the conversation.
+fn hook_of(world: &World, event: &str) {
+    let before = world.agent(PLACE).events_of("hooked").len();
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"hook","event":event,"payload":{}}))
+        .expect("ordered");
+    world
+        .wait_event(PLACE, "hooked", before + 1)
+        .expect("the hook is done");
+}
+
+/// What the agent was given by hooks, each text, in order.
+fn given_by_hooks(world: &World) -> Vec<String> {
+    world
+        .agent(PLACE)
+        .events_of("given")
+        .iter()
+        .filter(|e| e["by"] == "hook")
+        .map(|e| e["text"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// RUN-FEED-019: the program goes on after a clear that she types with the guidance that it was started with, and what hooks gave is gone
+/// from the new conversation. The first prompt of it brings what changed since the start, once.
+#[test]
+fn after_a_clear_that_she_types_the_first_prompt_brings_the_guidance_that_changed_since_the_start_once(
+) {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let (mut terminal, _agent) = running(&mut world);
+    world.role("developer").guidance = vec!["Always say what you saw.".to_owned()];
+    world.d.write_files();
+    // Told before the clear, in the first conversation.
+    hook_of(&world, "UserPromptSubmit");
+    assert_eq!(
+        given_by_hooks(&world).len(),
+        1,
+        "{:?}",
+        given_by_hooks(&world)
+    );
+    terminal.type_line("/clear").expect("typed");
+    world.wait_event(PLACE, "cleared", 1).expect("cleared");
+    shown_with(&mut world, &["cleared", "  2  "]);
+    // The first prompt of the new conversation: the agent has the start's text again, and is told what changed since, once.
+    hook_of(&world, "UserPromptSubmit");
+    let told = given_by_hooks(&world);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(
+        told[1].starts_with("[ctxloom] Every earlier text of the guidance block")
+            && told[1].contains("Always say what you saw."),
+        "{told:?}"
+    );
+    hook_of(&world, "UserPromptSubmit");
+    assert_eq!(given_by_hooks(&world).len(), 2, "once");
+}
+
+/// WORKER-GOON-001, RUN-LIFE-001: a resumed conversation has the system prompt it began with, whatever the new launch says; the run is told
+/// what that holds by its file, and the first prompt brings the difference.
+#[test]
+fn a_resumed_conversation_is_told_at_its_first_prompt_what_the_role_says_now_and_it_did_not_begin_with(
+) {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let (terminal, agent) = running(&mut world);
+    rest(&mut world, terminal, agent);
+    world.role("developer").guidance = vec!["Always say what you saw.".to_owned()];
+    world.d.write_files();
+    let _second = resume_for(&mut world, 2);
+    hook_of(&world, "UserPromptSubmit");
+    let told = given_by_hooks(&world);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("[ctxloom] Every earlier text of the guidance block")
+            && told[0].contains("Always say what you saw."),
+        "{told:?}"
+    );
+    hook_of(&world, "UserPromptSubmit");
+    assert_eq!(given_by_hooks(&world).len(), 1, "once");
 }
 
 /// What the list says of the worker: `starting` is a state that nothing alarms, so it must not be one that lasts.
@@ -1940,6 +2032,8 @@ fn a_turn_that_ended_just_before_its_runner_was_killed_is_not_given_to_the_agent
         second.screen()
     );
     assert_eq!(world.agent(PLACE).events_of("turn-begun").len(), 1);
+    // The turn on the answered message is over in the conversation, so nobody waits for it: the next message is given at once.
+    the_message_after_is_given(&mut world, "check the tests", &second.screen());
 }
 
 /// The runner is killed after the run has decided to hand a message over and before it wrote it to the agent: the conversation does not
@@ -2322,11 +2416,16 @@ fn a_stop_behind_a_message_that_cannot_be_given_still_reaches_the_run() {
     drop(terminal);
 }
 
+/// The stand-in is held in its turns (`world`): a wake that comes while a turn runs waits for that turn's end, as the page says (a wake is
+/// handed over when the turn has ended). Whether the second of two waiting messages is handed over before the run has heard that the first
+/// one's turn began depends on which report reaches the run first, so the test ends the turn once it has begun, and in either order both
+/// are given, once and in order.
 #[test]
 fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive_once_and_in_order()
 {
     let mut world = world();
     rested(&mut world);
+    // The clock that ctxloom reads stands still in a test: both messages have one moment, and the order is the one they were accepted in.
     for text in ["first words", "second words"] {
         world
             .cmd(&format!("ctxloom worker send {WORKER} wake \"{text}\""))
@@ -2335,6 +2434,13 @@ fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive
     kill_the_daemon(&mut world);
     // The resume starts a daemon again, and the run that it makes is given what waited.
     let _second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("a turn begins on the first");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"end"}))
+        .expect("the turn ends");
     world
         .wait_event(PLACE, "received", 2)
         .expect("both messages are given");
@@ -2346,6 +2452,40 @@ fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive
         "{:?}",
         runs.iter().map(|r| r.received.clone()).collect::<Vec<_>>()
     );
+    assert_eq!(handed(&world, "first words"), 1);
+    assert_eq!(handed(&world, "second words"), 1);
+}
+
+/// The order forced: the turn on the first message has begun and is held when the second is sent. A wake waits behind that turn, and is
+/// given once the turn has ended.
+#[test]
+fn a_wake_that_comes_in_a_turn_that_is_held_is_given_when_the_turn_has_ended_and_not_before() {
+    let mut world = world();
+    rested(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"first words\""
+        ))
+        .expect("sent");
+    kill_the_daemon(&mut world);
+    let _second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("a turn begins on the first");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"second words\""
+        ))
+        .expect("sent");
+    world.settle();
+    assert_eq!(handed(&world, "second words"), 0, "given in a held turn");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"end"}))
+        .expect("the turn ends");
+    world
+        .wait_event(PLACE, "received", 2)
+        .expect("the second is given after the end");
     assert_eq!(handed(&world, "first words"), 1);
     assert_eq!(handed(&world, "second words"), 1);
 }
@@ -2426,4 +2566,415 @@ fn a_daemon_that_is_away_and_back_while_her_agent_runs_writes_nothing_of_the_con
         "the log has what the runner said of the daemon that was away: {:?}",
         logs[0].1
     );
+}
+
+// --- the mailbox and the run, killed at each step of a hand-over (the table of "The agent's reactor without a ledger", section 4) -----
+//
+// Each moment is forced, never left to load: a process that is stopped cannot hear; a moment of the runner that is held keeps it between
+// two steps; a kill at the moment is a kill outright. What the next run does is asked after each: the message is given once, or not again
+// when the conversation holds it, and the message that comes after it is given too, so that nothing is blocked for ever.
+
+/// The runner's pids, the agent's and her command's: what her worker runs as.
+fn runner_and_command(world: &World, terminal: &next_acceptance::driver::Terminal) -> Vec<u32> {
+    let mut all = world.runner_of(WORKER);
+    all.push(terminal.child.id());
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+/// One message more is sent to the worker that runs, and is given, once: nothing was blocked for ever by what came before it.
+fn the_message_after_is_given(world: &mut World, owed: &str, screen: &str) {
+    let after = "and the notes after it";
+    world
+        .cmd(&format!("ctxloom worker send {WORKER} wake \"{after}\""))
+        .expect("sent");
+    let began = std::time::Instant::now();
+    while handed(world, after) == 0 {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the message after {owed} was not given: {:?}; {screen}",
+            world
+                .runs_of(PLACE)
+                .iter()
+                .map(|r| r.received.clone())
+                .collect::<Vec<_>>()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    world.settle();
+    assert_eq!(handed(world, after), 1, "{after} is given once");
+}
+
+/// The resume, and one message after the one that is owed, which is given and answered: nothing was blocked.
+fn resumed_and_not_blocked(world: &mut World, owed: &str, held: bool) {
+    let second = resume_for(world, 2);
+    if held {
+        world
+            .wait_event(PLACE, "turn-begun", 1)
+            .unwrap_or_else(|e| panic!("{e:?}: {owed} was not given; {}", second.screen()));
+        world.agent(PLACE).end_turn().expect("ended");
+    }
+    the_message_after_is_given(world, owed, &second.screen());
+}
+
+/// The runner is stopped before the daemon's post reaches it, and is killed: the run never heard of the message, so it is owed, and the
+/// next run is given it, once. Nothing starts by itself for her worker.
+#[test]
+fn a_runner_killed_before_the_run_heard_of_a_message_leaves_it_owed_and_the_resume_gives_it_once() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    idle(&mut world);
+    let all = runner_and_command(&world, &terminal);
+    World::signal(&all, libc::SIGSTOP);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    World::signal(&all, libc::SIGKILL);
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a runner that was killed is left running"
+    );
+    waits_to_rest(&mut world);
+    assert_eq!(world.agent(PLACE).events_of("start").len(), 1);
+    assert_eq!(handed(&world, "check the tests"), 0);
+    let second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .unwrap_or_else(|e| panic!("{e:?}: it was not given; {}", second.screen()));
+    assert_eq!(handed(&world, "check the tests"), 1);
+    world.agent(PLACE).end_turn().expect("ended");
+    world.wait_event(PLACE, "turn-ended", 1).expect("answered");
+}
+
+/// The runner has written the message into the program's socket and is killed before it has said so; the program was stopped and never
+/// read it, so its conversation does not hold it. The next run gives it once.
+#[test]
+fn a_runner_killed_after_writing_to_a_program_that_never_read_it_leaves_it_owed_and_the_resume_gives_it_once(
+) {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    idle(&mut world);
+    let all = runner_and_command(&world, &terminal);
+    world.d.moments.hold("hand-over-after-write").expect("held");
+    World::signal(&[agent], libc::SIGSTOP);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world
+        .d
+        .wait_held("hand-over-after-write", 1)
+        .expect("the runner is held with the message written");
+    World::signal(&all, libc::SIGKILL);
+    World::signal(&[agent], libc::SIGKILL);
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    assert_eq!(handed(&world, "check the tests"), 0, "the program read it");
+    waits_to_rest(&mut world);
+    let second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .unwrap_or_else(|e| panic!("{e:?}: it was not given; {}", second.screen()));
+    assert_eq!(handed(&world, "check the tests"), 1);
+}
+
+/// The runner has written the message, the program has taken it up (its conversation holds it, in a turn that is open), and the runner is
+/// killed before it has said that it gave it. The next run does not give it again.
+#[test]
+fn a_runner_killed_between_giving_a_message_and_saying_so_does_not_give_it_again_and_blocks_nothing(
+) {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    idle(&mut world);
+    let all = runner_and_command(&world, &terminal);
+    world.d.moments.hold("hand-over-after-write").expect("held");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world
+        .d
+        .wait_held("hand-over-after-write", 1)
+        .expect("the runner is held with the message written");
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("the program has taken it up");
+    World::signal(&all, libc::SIGKILL);
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    waits_to_rest(&mut world);
+    resumed_and_not_blocked(&mut world, "check the tests", false);
+    assert_eq!(
+        handed(&world, "check the tests"),
+        1,
+        "the conversation held it, and it was given again: {:?}",
+        world
+            .runs_of(PLACE)
+            .iter()
+            .map(|r| r.received.clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// The daemon is killed after it took the message and while the runner, stopped, has not heard of it: a new daemon brings the message
+/// again, and the run that wakes hears it twice and gives it once.
+#[test]
+fn a_daemon_killed_after_it_took_a_message_and_before_the_stopped_runner_heard_it_gives_it_once() {
+    let mut world = world();
+    let (terminal, _agent) = running(&mut world);
+    idle(&mut world);
+    let all = runner_and_command(&world, &terminal);
+    World::signal(&all, libc::SIGSTOP);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    kill_the_daemon(&mut world);
+    World::signal(&all, libc::SIGCONT);
+    // A command starts a daemon again: its policy brings the message again to the run that lives.
+    world.cmd("ctxloom worker list").expect("the list");
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("the message is given");
+    world.settle();
+    assert_eq!(handed(&world, "check the tests"), 1);
+    assert_eq!(world.agent(PLACE).events_of("turn-begun").len(), 1);
+}
+
+/// The daemon is killed between the runner's giving and its saying so: what the runner reports waits in its own store, and the message
+/// is neither lost nor given again when a daemon is back.
+#[test]
+fn a_daemon_killed_between_the_giving_and_the_report_of_it_leaves_the_message_given_once_and_answered(
+) {
+    let mut world = world();
+    let (_terminal, _agent) = running(&mut world);
+    idle(&mut world);
+    world.d.moments.hold("hand-over-after-write").expect("held");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world
+        .d
+        .wait_held("hand-over-after-write", 1)
+        .expect("the runner is held with the message written");
+    kill_the_daemon(&mut world);
+    world
+        .d
+        .moments
+        .release("hand-over-after-write")
+        .expect("released");
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("the program took it up");
+    world.agent(PLACE).write("the tests pass").expect("written");
+    world.agent(PLACE).end_turn().expect("ended");
+    world.wait_event(PLACE, "turn-ended", 1).expect("answered");
+    // A command starts the daemon again; the reports of the run reach it, in their order. The list says "idle" from the run's beginning, before
+    // the report of the turn has come: what is waited for is the turn itself, in the transcript, and then the list.
+    world.cmd("ctxloom worker list").expect("the list");
+    let began = std::time::Instant::now();
+    loop {
+        let said = world
+            .d
+            .run(&[
+                "worker".into(),
+                "transcript".into(),
+                "show".into(),
+                WORKER.into(),
+            ])
+            .expect("ran");
+        if said.said().matches("the tests pass").count() == 1 {
+            break;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the turn is not read: {}",
+            said.said()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let began = std::time::Instant::now();
+    loop {
+        let row = world.worker_row(WORKER).expect("listed");
+        if row.kind == "idle" {
+            break;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the worker is {:?}, not idle",
+            row.kind
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    all_there_after_the_daemon_came_back(&mut world, 1);
+    assert_eq!(handed(&world, "check the tests"), 1);
+    // Answered: it is not owed any more, so a kill of the runner now and a resume give it nothing.
+    assert_eq!(world.agent(PLACE).events_of("turn-begun").len(), 1);
+}
+
+/// The daemon, her command and the agent are all killed while the runner is held between the giving and the report of it, with the
+/// program in the turn on the message: the next run does not give it again, and the message after it is given.
+#[test]
+fn everything_killed_between_the_giving_and_the_report_of_it_does_not_give_the_message_again() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    idle(&mut world);
+    world.d.moments.hold("hand-over-after-write").expect("held");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world
+        .d
+        .wait_held("hand-over-after-write", 1)
+        .expect("the runner is held with the message written");
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("the program took it up");
+    let supervisors: Vec<u32> = world.d.runs("supervise").iter().map(|p| p.pid).collect();
+    World::signal(&supervisors, libc::SIGKILL);
+    for pid in &supervisors {
+        assert!(world
+            .d
+            .wait_gone(*pid, next_acceptance::agent_handle::deadline()));
+    }
+    let mut all: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
+    all.extend(runner_and_command(&world, &terminal));
+    all.push(agent);
+    World::signal(&all, libc::SIGKILL);
+    for pid in all {
+        assert!(
+            world
+                .d
+                .wait_gone(pid, next_acceptance::agent_handle::deadline()),
+            "the process {pid} did not die"
+        );
+    }
+    world.cmd("ctxloom worker list").expect("the list");
+    waits_for_the_list_to_say_stopped(&mut world);
+    resumed_and_not_blocked(&mut world, "check the tests", false);
+    assert_eq!(handed(&world, "check the tests"), 1);
+}
+
+/// What was assumed of a run that is over: the daemon's policy is told "refused" for a message sent to a run that has ended, with the
+/// daemon killed in between. The message is owed; nothing starts by itself for her worker (a refused post starts no session that was
+/// stopped); the resume gives it once.
+#[test]
+fn a_message_sent_to_a_run_that_is_over_while_the_daemon_is_killed_is_owed_and_nothing_starts_by_itself(
+) {
+    let mut world = world();
+    rested(&mut world);
+    kill_the_daemon(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    kill_the_daemon(&mut world);
+    world.cmd("ctxloom worker list").expect("the list");
+    waits_for_the_list_to_say_stopped(&mut world);
+    world.settle();
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "a start by itself"
+    );
+    let second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .unwrap_or_else(|e| panic!("{e:?}: it was not given; {}", second.screen()));
+    assert_eq!(handed(&world, "check the tests"), 1);
+}
+
+/// A steer goes into the turn that runs: the program reads it inside that turn, at her terminal as in a child.
+#[test]
+fn a_steer_sent_to_her_worker_in_a_turn_is_given_to_the_agent_in_that_turn() {
+    let mut world = world();
+    let (_terminal, _agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"read the plan\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} steer \"and the docs\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "joined", 1).unwrap_or_else(|e| {
+        panic!(
+            "{e:?}: the run said: {:?}; the list: {:?}",
+            run_logs(&world),
+            world.worker_row(WORKER)
+        )
+    });
+}
+
+/// RUN-TERMINAL-007 with the stand-in (the scenario itself is a probe of the real program): Esc ends the turn by the hook `Interrupt`, and
+/// the wake that waits is given in a turn of its own, at once; what the turn had taken is not given again.
+#[test]
+fn esc_at_her_terminal_ends_the_turn_and_the_wake_that_waits_is_given_and_nothing_again() {
+    let mut world = world();
+    let (_terminal, _agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"now the docs\""
+        ))
+        .expect("sent");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"esc"}))
+        .expect("ordered");
+    world
+        .wait_event(PLACE, "turn-begun", 2)
+        .unwrap_or_else(|e| panic!("{e:?}: the wake that waited was not given after Esc"));
+    assert_eq!(handed(&world, "now the docs"), 1);
+    world.settle();
+    assert_eq!(handed(&world, "check the tests"), 1);
+    assert_eq!(handed(&world, "now the docs"), 1);
+}
+
+/// An urgent message ends the turn at its next point and is the next turn, and an interrupt is given as the urgent one at a terminal, which
+/// cannot cut a running tool: each is one write, and neither waits for the turn's end like a wake.
+#[test]
+fn an_urgent_message_and_an_interrupt_at_her_terminal_end_the_turn_and_begin_the_next() {
+    for way in ["urgent", "interrupt"] {
+        let mut world = world();
+        let (_terminal, _agent) = running(&mut world);
+        world
+            .cmd(&format!(
+                "ctxloom worker send {WORKER} wake \"check the tests\""
+            ))
+            .expect("sent");
+        world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+        world
+            .cmd(&format!(
+                "ctxloom worker send {WORKER} {way} \"now the docs\""
+            ))
+            .expect("sent");
+        world
+            .wait_event(PLACE, "turn-begun", 2)
+            .unwrap_or_else(|e| panic!("{way}: {e:?}: waited for the turn's end like a wake"));
+        assert_eq!(handed(&world, "now the docs"), 1, "{way}");
+    }
 }

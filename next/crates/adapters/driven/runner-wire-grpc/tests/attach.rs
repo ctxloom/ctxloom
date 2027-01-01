@@ -344,8 +344,10 @@ fn wake(id: &str, text: &str) -> Item {
         text: text.to_owned(),
         urgency: Urgency::Wake,
         guidance: false,
+        place: 0,
         from: "daemon".to_owned(),
         accepted: angzarr_embedded::Timestamp::constant(0, 0),
+        passed_before: false,
     }
 }
 
@@ -424,6 +426,7 @@ async fn a_command_of_fifty_six_mebibytes_crosses() {
     RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
         .items(vec![wake("m1", &"x".repeat(size))])
+        .run(A.1.to_owned())
         .send_with(angzarr_embedded::SendOptions::new(id(2)).within(LIMIT))
         .await
         .expect("answered");
@@ -537,6 +540,7 @@ async fn a_message_told_to_a_run_that_just_ended_is_refused_and_the_next_run_is_
     let told = RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
         .items(vec![wake("late", "accepted just before the end")])
+        .run(A.1.to_owned())
         .send_with(angzarr_embedded::SendOptions::new(id(5)).within(LIMIT))
         .await
         .expect("answered, not held");
@@ -549,6 +553,7 @@ async fn a_message_told_to_a_run_that_just_ended_is_refused_and_the_next_run_is_
     let given = RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A2.1))))
         .items(vec![wake("next", "for the next run")])
+        .run(A2.1.to_owned())
         .send_with(angzarr_embedded::SendOptions::new(id(6)).within(LIMIT))
         .await
         .expect("answered");

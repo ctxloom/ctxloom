@@ -294,6 +294,7 @@ fn message(id: &str, from: &str) -> x::Message {
         from: from.to_owned(),
         accepted: at(1),
         may_wake: false,
+        place: 0,
     }
 }
 
@@ -349,7 +350,7 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
                 opening: e.opening.clone(),
                 setup: e.setup.clone(),
                 title: e.title.clone(),
-                messages: e.messages.clone(),
+                request: String::new(),
                 yes: e.yes,
                 may_miss: e.may_miss,
                 opens_as,
@@ -358,12 +359,25 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
             };
             d.open(&cmd, now).unwrap_or_default()
         })],
-        E::MessageAccepted(a) if a.session > 0 => vec![take(to_session, a.session, a.message)],
-        E::MessagesPassedOn(p) if p.session > 0 => p
+        // The policy `ToSession`: a start for a message, when one is wanted; `MessagesToRun`: the message to the run that is the present one.
+        E::MessageAccepted(a) => {
+            let mut out = Vec::new();
+            if a.start && a.session > 0 {
+                out.push(start_for_message(to_session, a.session, ""));
+            }
+            if !a.run.is_empty() {
+                out.push(post_to_run(&a.run, item_of(&a.message, false)));
+            }
+            out
+        }
+        E::MessagesPassedOn(p) => p
             .messages
-            .into_iter()
-            .map(|msg| take(to_session, p.session, msg))
+            .iter()
+            .map(|passed| post_to_run(&p.run, item_of(&passed.message, passed.passed_before)))
             .collect(),
+        E::MessagesLeft(l) if l.start && l.session > 0 => {
+            vec![start_for_message(to_session, l.session, &l.run)]
+        }
         E::WorkerStopped(st) if st.session > 0 => {
             vec![se(to_session, st.session, move |d, _| {
                 d.stop(&s::StopSession { until: st.until })
@@ -377,6 +391,7 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
                         why: x::StartWhy::Resume,
                         yes: rs.yes,
                         may_miss: rs.may_miss,
+                        over_run: String::new(),
                     },
                     now,
                 )
@@ -392,6 +407,7 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
                         why: x::StartWhy::Yes,
                         yes: true,
                         may_miss: false,
+                        over_run: String::new(),
                     },
                     now,
                 )
@@ -456,19 +472,19 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
             });
             world.do_worker(events)
         })],
+        // The policy `ToSession` tells the session always, with the run and whether the worker rests all the same.
         E::StoreSetAside(a) => {
             let mut out = vec![told("store-set-aside")];
-            if a.session > 0 && !a.still_waits {
-                out.push(se("ToSession:worker", a.session, |d, now| {
-                    d.start(
-                        &s::StartSession {
-                            why: x::StartWhy::StoreAside,
-                            yes: false,
-                            may_miss: false,
+            if a.session > 0 {
+                let (run, still_waits) = (a.run.clone(), a.still_waits);
+                out.push(se("ToSession:worker", a.session, move |d, now| {
+                    d.store_set_aside(
+                        &s::RecordStoreSetAside {
+                            run: run.clone(),
+                            still_waits,
                         },
                         now,
                     )
-                    .unwrap_or_default()
                 }));
             }
             out
@@ -495,16 +511,39 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
     }
 }
 
-fn take(queue: &str, n: u32, msg: x::Message) -> Msg {
+/// The policy `ToSession`: a start for a message, which the session answers by its state (a run that is over is named).
+fn start_for_message(queue: &str, n: u32, over_run: &str) -> Msg {
+    let over_run = over_run.to_owned();
     se(queue, n, move |d, now| {
-        d.take(
-            &s::TakeMessage {
-                message: msg.clone(),
-                session: n,
+        d.start(
+            &s::StartSession {
+                why: x::StartWhy::Message,
+                yes: false,
+                may_miss: false,
+                over_run: over_run.clone(),
             },
             now,
         )
         .unwrap_or_default()
+    })
+}
+
+/// The policy `MessagesToRun`: the message is posted to the run; a run that refuses (it is ending, or over) is told to the worker as a fact.
+fn post_to_run(run: &str, item: x::Item) -> Msg {
+    let run = run.to_owned();
+    m("MessagesToRun:worker", move |world| {
+        match world.run_of(&run).post(&r::PostMessage {
+            items: vec![item.clone()],
+            run: run.clone(),
+        }) {
+            Ok(events) => world.do_run(&run, events),
+            Err(_) => {
+                let events = world
+                    .worker()
+                    .messages_left(&w::RecordMessagesLeft { run: run.clone() });
+                world.do_worker(events)
+            }
+        }
     })
 }
 
@@ -525,8 +564,7 @@ fn bare_launch(opening: &x::Opening) -> x::Launch {
         run: String::new(),
         why: x::StartWhy::First,
         conversation: String::new(),
-        owed: vec![],
-        given_before: vec![],
+        request: String::new(),
         guidance: vec![],
         commands: vec![],
         skills: vec![],
@@ -553,14 +591,16 @@ fn bare_launch(opening: &x::Opening) -> x::Launch {
     }
 }
 
-fn item_of(msg: &x::Message) -> x::Item {
+fn item_of(msg: &x::Message, passed_before: bool) -> x::Item {
     x::Item {
         id: msg.id.clone(),
         text: msg.text.clone(),
         urgency: msg.urgency,
         guidance: false,
+        place: 0,
         from: msg.from.clone(),
         accepted: msg.accepted,
+        passed_before,
     }
 }
 
@@ -681,21 +721,17 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
                 }),
             ]
         }
-        E::MessageTaken(t) if !t.run.is_empty() => {
-            vec![post(&q("ToRun"), &t.run, item_of(&t.message))]
-        }
+        // The policy `ToWorker`: the run alone, for a run that goes on after a typed clear. Guidance is asked for by the runner's door, and
+        // no reactor of the daemon gives it.
         E::RunTakenOver(t) => {
-            let mut out: Vec<Msg> = t
-                .owed
-                .iter()
-                .map(|msg| post(&q("ToRun"), &t.run, item_of(msg)))
-                .collect();
-            // The reactor `start-maker`: the guidance that the run lacks, sent straight to it, and always with an answer: here none.
-            out.push(ru(&q("start-maker"), &t.run, |d| {
-                d.post(&r::PostMessage { items: vec![] })
-                    .unwrap_or_default()
-            }));
-            out
+            let run = t.run.clone();
+            vec![wk(&q("ToWorker"), move |d, _| {
+                d.worker_set_up(&w::RecordWorkerSetUp {
+                    run: run.clone(),
+                    setup: x::Setup::default(),
+                    image: String::new(),
+                })
+            })]
         }
         E::ClearAsked(c) if !c.run.is_empty() => {
             vec![ru(&q("ToRun"), &c.run, |d| {
@@ -746,7 +782,6 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
             d.session_ended(
                 &w::RecordSessionEnded {
                     session: session_of_name(&en.session),
-                    never_handed: en.never_handed.clone(),
                     run_goes_on: en.run_goes_on.clone(),
                 },
                 now,
@@ -788,15 +823,6 @@ fn alarms_of(n: u32, e: &s::SessionEvent) -> Vec<Msg> {
     }
 }
 
-fn post(queue: &str, run: &str, i: x::Item) -> Msg {
-    ru(queue, run, move |d| {
-        d.post(&r::PostMessage {
-            items: vec![i.clone()],
-        })
-        .unwrap_or_default()
-    })
-}
-
 // ---- the policies and reactors that follow a run
 
 /// The reactor `agent-driver` acts on the stream that it follows; the policy `ToDaemon` has only the event, and the event names its run.
@@ -812,7 +838,15 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
         // The reactor `agent-driver`.
         E::RunBegun(b) if b.took_over == r::TookOver::default() => vec![own(
             &agent,
-            Box::new(|d| d.prepared(&r::RecordPrepared::default())),
+            Box::new(move |d| {
+                d.prepared(&r::RecordPrepared {
+                    servers: vec![],
+                    from_conversation: false,
+                    from_start: vec![],
+                    by_hooks: vec![],
+                    gone: vec![],
+                })
+            }),
         )],
         // The policy `ToDaemon`: a run that took over reports it, with all that a session opens with.
         E::RunBegun(b) => {
@@ -821,7 +855,6 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                 d.run_taken_over(&s::RecordRunTakenOver {
                     run: run.clone(),
                     conversation: b.took_over.conversation.clone(),
-                    guidance: b.launch.guidance.iter().map(|g| g.id.clone()).collect(),
                     opening: b.launch.opening.clone(),
                     setup: x::Setup {
                         program: b.launch.program.clone(),
@@ -839,6 +872,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                         conversation: "c1".into(),
                         pid: 7,
                         process_started: "t".into(),
+                        empty: false,
                         container: String::new(),
                     })
                 }),
@@ -849,6 +883,8 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
             Box::new(move |d| {
                 d.message_given(&r::RecordMessageGiven {
                     id: h.item.id.clone(),
+                    held: false,
+                    answered: false,
                 })
             }),
         )],
@@ -861,6 +897,9 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                     code: 0,
                     signal: 0,
                     goes_on_as: String::new(),
+                    reason: String::new(),
+                    differs: vec![],
+                    conversation: String::new(),
                 })
             }),
         ))],
@@ -873,6 +912,9 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                     code: 0,
                     signal: 0,
                     goes_on_as: String::new(),
+                    reason: String::new(),
+                    differs: vec![],
+                    conversation: String::new(),
                 })
             }),
         )],
@@ -882,11 +924,11 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                 conversation: a.conversation.clone(),
             })
         })],
-        E::TurnStarted(t) if t.first_words => {
+        E::TurnStarted(t) if !t.beginning.is_empty() => {
             vec![se(&daemon, session_of_run(&t.run), move |d, _| {
                 d.first_words(&s::RecordFirstWords {
                     run: t.run.clone(),
-                    beginning: t.typed.clone(),
+                    beginning: t.beginning.clone(),
                 })
             })]
         }
@@ -903,11 +945,24 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                 effort: c.effort.clone(),
             })
         })],
-        E::TurnEnded(t) if !t.settles.is_empty() => {
-            vec![se(&daemon, session_of_run(&t.run), move |d, _| {
-                d.messages_settled(&s::RecordMessagesSettled {
+        // The policy `ToDaemon`: what a turn answered, and what a cut turn had taken, go straight to the worker.
+        E::TurnEnded(t) if !t.settles.is_empty() || !t.took.is_empty() => {
+            vec![wk(&daemon, move |d, _| {
+                d.messages_settled(&w::RecordMessagesSettled {
                     run: t.run.clone(),
-                    ids: t.settles.clone(),
+                    answered: t.settles.clone(),
+                    cut: t.took.clone(),
+                    on_purpose: t.on_purpose,
+                })
+            })]
+        }
+        E::MessageGiven(g) if g.answered => {
+            vec![wk(&daemon, move |d, _| {
+                d.messages_settled(&w::RecordMessagesSettled {
+                    run: g.run.clone(),
+                    answered: vec![g.id.clone()],
+                    cut: vec![],
+                    on_purpose: false,
                 })
             })]
         }
@@ -925,8 +980,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                         problem: String::new(),
                         limit_until: re.until,
                         differs: re.differs.clone(),
-                        unanswered: re.unanswered.clone(),
-                        cut_on_purpose: re.cut_on_purpose,
+                        left: re.left,
                         turn_completed: re.turn_completed,
                         turn_cut: re.turn_cut,
                         // The policy gives each fact the time at which the event was recorded.
@@ -947,6 +1001,8 @@ fn turn_started(run: &str, took: &'static [&'static str]) -> Msg {
         d.turn_started(&r::RecordTurnStarted {
             took: took.iter().map(|t| (*t).to_owned()).collect(),
             typed: String::new(),
+            prompt: String::new(),
+            joins: false,
         })
     })
 }
@@ -956,7 +1012,10 @@ fn turn_ended(run: &str, how: x::TurnHow) -> Msg {
         d.turn_ended(&r::RecordTurnEnded {
             how,
             text: "said".into(),
-            goes_on: false,
+            // What a child's `result` names: all that was handed over and no turn has answered.
+            names: d.unanswered(),
+            prompt: String::new(),
+            during_execution: false,
         })
     })
 }
@@ -971,6 +1030,9 @@ fn runner_ends(queue: &str, run: &str, how: x::Ending, signal: i32, goes_on_as: 
             code: 0,
             signal,
             goes_on_as: goes_on_as.clone(),
+            reason: String::new(),
+            differs: vec![],
+            conversation: String::new(),
         })
     })
 }
@@ -1314,13 +1376,13 @@ fn first_start(world: &World, tag: &str) {
     let se = world.session();
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert!(
-        se.owed().is_empty(),
+        world.worker().owed().is_empty(),
         "{tag}: the turn settled the message: {:?}",
-        se.owed()
+        world.worker().owed()
     );
     let wk = world.worker();
     assert_eq!(
-        (wk.session(), wk.rests(), wk.held()),
+        (wk.session(), wk.rests(), wk.owed()),
         (1, false, vec![]),
         "{tag}"
     );
@@ -1353,7 +1415,7 @@ fn second_message(world: &World, tag: &str) {
         "{tag}: handed over at the turn's end"
     );
     assert_eq!(
-        world.session().owed(),
+        world.worker().owed(),
         ["m2"],
         "{tag}: the first is settled, the second is owed"
     );
@@ -1381,7 +1443,7 @@ fn restarted(world: &World, tag: &str) {
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
     assert_eq!(
-        se.owed(),
+        world.worker().owed(),
         ["task"],
         "{tag}: what is owed stays until a turn answers it"
     );
@@ -1473,7 +1535,7 @@ fn given_up_or_waiting(world: &World, tag: &str) {
 
 fn limit_planned(world: &World, tag: &str) {
     let se = world.session();
-    assert_eq!(se.owed(), ["task"], "{tag}\n{}", dump(world));
+    assert_eq!(world.worker().owed(), ["task"], "{tag}\n{}", dump(world));
     assert!(
         matches!(
             se.phase_name(),
@@ -1603,7 +1665,7 @@ fn started_again_by_the_order(world: &World, tag: &str) {
         "{tag}: {}",
         se.phase_name()
     );
-    assert_eq!(se.owed(), ["m2"], "{tag}\n{}", dump(world));
+    assert_eq!(world.worker().owed(), ["m2"], "{tag}\n{}", dump(world));
     assert!(!se.sleeps(), "{tag}\n{}", dump(world));
     assert!(!world.worker().rests(), "{tag}\n{}", dump(world));
 }
@@ -1659,10 +1721,18 @@ fn a_stop_and_at_once_a_resume_starts_the_session_again() {
 
 fn cleared(world: &World, tag: &str) {
     let wk = world.worker();
+    // What was held goes to the run of the next session: it is owed until a turn there answers it.
     assert_eq!(
-        (wk.session(), wk.awaits_session(), wk.held()),
-        (2, false, vec![]),
-        "{tag}"
+        (wk.session(), wk.awaits_session(), wk.owed(), wk.run()),
+        (2, false, vec!["m2".to_owned()], run_name(2, 1).as_str()),
+        "{tag}\n{}",
+        dump(world)
+    );
+    let next = world.run_of(&run_name(2, 1));
+    assert!(
+        next.waiting().contains(&"m2".to_owned()) || next.unanswered().contains(&"m2".to_owned()),
+        "{tag}: the next run has it\n{}",
+        dump(world)
     );
     assert!(
         world.run_of(&run_name(1, 1)).is_over(),
@@ -1802,6 +1872,7 @@ fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_s
                 pid: 7,
                 process_started: "t".into(),
                 conversation: "c2".into(),
+                old_conversation: String::new(),
             },
         })
         .unwrap_or_default()
@@ -1812,7 +1883,6 @@ fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_s
             d.run_taken_over(&s::RecordRunTakenOver {
                 run: run_name(2, 1),
                 conversation: "c2".into(),
-                guidance: vec![],
                 opening: opening.clone(),
                 setup: x::Setup::default(),
             })
@@ -1840,6 +1910,134 @@ fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_s
             stage(vec![taken_over_again]),
         ]),
         check: typed_clear_done,
+    }
+    .play(WALKS);
+}
+
+// ---- W1: what the old run answered is not given to the new, empty conversation
+
+/// The ids that a run was posted, handed over or given, whatever order the world played in.
+fn seen_by(world: &World, run: &str) -> BTreeSet<String> {
+    world
+        .r
+        .get(run)
+        .map(|events| {
+            events
+                .iter()
+                .filter_map(|e| match e {
+                    r::RunEvent::MessagePosted(p) if !p.item.id.is_empty() => {
+                        Some(p.item.id.clone())
+                    }
+                    r::RunEvent::MessageHandedOver(h) => Some(h.item.id.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn answered_before_the_clear_is_not_given_again(world: &World, tag: &str) {
+    let second = seen_by(world, &run_name(2, 1));
+    assert!(
+        !second.contains("task"),
+        "{tag}: the old run answered it, and the new conversation knows nothing of it\n{}",
+        dump(world)
+    );
+    assert!(
+        second.contains("m2"),
+        "{tag}: what was owed goes to the new run\n{}",
+        dump(world)
+    );
+    assert_eq!(world.worker().owed(), ["m2"], "{tag}\n{}", dump(world));
+}
+
+#[test]
+fn w1_a_message_that_the_old_run_answered_just_before_a_typed_clear_is_not_given_in_the_new_conversation(
+) {
+    let first = run_name(1, 1);
+    let second = run_name(2, 1);
+    let end = runner_ends("runner:1", &first, x::Ending::Cleared, 0, second.clone());
+    let opening = x::Opening {
+        name: format!("{NAME}.2"),
+        worker: NAME.into(),
+        kind: x::Kind::Child,
+        role: "worker".into(),
+        orchestrator: BOSS.into(),
+        orchestrator_in_container: false,
+        project: "/work".into(),
+        directory: "/work/wt".into(),
+        own_directory: false,
+        branch: String::new(),
+    };
+    let launch = x::Launch {
+        run: second.clone(),
+        model: "m".into(),
+        ..bare_launch(&opening)
+    };
+    let begin = ru("runner:2", &second, move |d| {
+        d.begin(&r::BeginRun {
+            launch: launch.clone(),
+            took_over: r::TookOver {
+                from_run: run_name(1, 1),
+                pid: 7,
+                process_started: "t".into(),
+                conversation: "c2".into(),
+                old_conversation: String::new(),
+            },
+        })
+        .unwrap_or_default()
+    });
+    Scenario {
+        name: "w1: a typed clear just after an answer",
+        stages: after_up(vec![
+            // "task" is answered, and "m2" waits; the clear is typed, and the new run begins, in either order of the reports.
+            stage(vec![
+                turn_started(&first, &["task"]),
+                turn_ended(&first, x::TurnHow::Completed),
+            ]),
+            stage(vec![send("m2", BOSS)]),
+            stage(vec![end, begin]),
+        ]),
+        check: answered_before_the_clear_is_not_given_again,
+    }
+    .play(WALKS);
+}
+
+// ---- W2: a message that a run that is stopping refuses is not lost, and the child is started for it
+
+fn not_lost_behind_a_stop(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert!(
+        wk.owed().contains(&"m2".to_owned()),
+        "{tag}\n{}",
+        dump(world)
+    );
+    // Some run that does not end holds it: the stopped one refused it, or never had it.
+    let held = world.r.iter().any(|(name, events)| {
+        !DefaultRun::folded(events.clone()).is_over() && seen_by(world, name).contains("m2")
+    });
+    assert!(held, "{tag}: a run that lives has it\n{}", dump(world));
+    // The run that was stopped, if one had begun, is over; a stop that came before any start made none.
+    assert!(
+        world
+            .r
+            .get(&run_name(1, 1))
+            .is_none_or(|events| DefaultRun::folded(events.clone()).is_over()),
+        "{tag}: the stop was carried out\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn w2_a_message_that_comes_when_the_worker_has_been_stopped_before_its_start_was_heard_of_starts_the_next_run_and_is_not_lost(
+) {
+    Scenario {
+        name: "w2: stop, then a message, before the start is heard of",
+        stages: vec![
+            // The child is opened, and at once stopped and written to, with no order between the three.
+            stage(vec![open_child(true), stop_cmd(), send("m2", PERSON)]),
+        ],
+        check: not_lost_behind_a_stop,
     }
     .play(WALKS);
 }
@@ -2015,7 +2213,7 @@ fn worktree_refused_and_resting(world: &World, tag: &str) {
     assert!(world.s.is_empty(), "{tag}: no session\n{}", dump(world));
     assert!(world.r.is_empty(), "{tag}: no run\n{}", dump(world));
     assert_eq!(
-        world.worker().held(),
+        world.worker().owed(),
         ["task"],
         "{tag}: the message is kept"
     );
@@ -2047,7 +2245,7 @@ fn worktree_made_by_the_second_try(world: &World, tag: &str) {
     let wk = world.worker();
     assert!(!wk.rests(), "{tag}\n{}", dump(world));
     assert_eq!(
-        (wk.session(), wk.held()),
+        (wk.session(), wk.owed()),
         (1, vec![]),
         "{tag}\n{}",
         dump(world)
@@ -2059,7 +2257,10 @@ fn worktree_made_by_the_second_try(world: &World, tag: &str) {
     );
     let se = world.session();
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
-    assert!(se.owed().is_empty(), "{tag}: the turn answered the message");
+    assert!(
+        world.worker().owed().is_empty(),
+        "{tag}: the turn answered the message"
+    );
 }
 
 #[test]
@@ -2348,7 +2549,7 @@ fn close_failed_and_worker_goes_on(world: &World, tag: &str) {
         dump(world)
     );
     assert!(
-        world.session().owed().contains(&"after".to_owned()),
+        world.worker().owed().contains(&"after".to_owned()),
         "{tag}: it takes a message again\n{}",
         dump(world)
     );
@@ -2591,9 +2792,12 @@ fn title_asked_anew(world: &World, tag: &str) {
 
 #[test]
 fn a_new_title_that_is_asked_for_replaces_one_that_was_set_by_hand() {
+    let first = run_name(1, 1);
     Scenario {
         name: "title anew",
         stages: after_up(vec![
+            // The first words come from the run, with the turn that takes the first message.
+            stage(vec![turn_started(&first, &["task"])]),
             stage(vec![retitle(1, "mine")]),
             stage(vec![retitle(1, "")]),
         ]),
@@ -2657,9 +2861,14 @@ fn model_gives_none(world: &World, tag: &str) {
 
 #[test]
 fn a_model_that_gives_no_title_in_its_time_is_given_up_and_not_asked_again() {
+    let first = run_name(1, 1);
     Scenario {
         name: "title: the model is silent",
-        stages: after_up(vec![late(100, vec![]), late(3 * 24 * HOUR, vec![])]),
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            late(100, vec![]),
+            late(3 * 24 * HOUR, vec![]),
+        ]),
         check: model_gives_none,
     }
     .play_in(titles_by(false, true, ModelSays::Silent), WALKS);
@@ -2683,9 +2892,11 @@ fn model_limited(world: &World, tag: &str) {
 
 #[test]
 fn a_model_that_is_stopped_by_a_limit_is_asked_once_more_after_it_and_then_no_more() {
+    let first = run_name(1, 1);
     Scenario {
         name: "title: the model is limited",
         stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
             late(100, vec![]),
             late(2 * HOUR, vec![]),
             late(2 * HOUR, vec![]),
@@ -2717,8 +2928,7 @@ fn unreadable(run: &str) -> Msg {
                     problem: String::new(),
                     limit_until: at(0),
                     differs: vec![],
-                    unanswered: vec![],
-                    cut_on_purpose: false,
+                    left: false,
                     turn_completed: false,
                     turn_cut: false,
                     when: now,
@@ -2765,7 +2975,7 @@ fn store_damaged_and_waiting(world: &World, tag: &str) {
         dump(world)
     );
     assert!(
-        wk.held().contains(&"m2".to_owned()),
+        wk.owed().contains(&"m2".to_owned()),
         "{tag}: what came after is kept by the worker\n{}",
         dump(world)
     );
@@ -2822,7 +3032,7 @@ fn store_repaired(world: &World, tag: &str) {
     let wk = world.worker();
     assert!(!wk.rests(), "{tag}\n{}", dump(world));
     assert!(
-        wk.held().is_empty(),
+        wk.owed().is_empty(),
         "{tag}: what was kept is passed on\n{}",
         dump(world)
     );
@@ -2835,7 +3045,7 @@ fn store_repaired(world: &World, tag: &str) {
         dump(world)
     );
     assert!(
-        se.owed().is_empty(),
+        world.worker().owed().is_empty(),
         "{tag}: the turn answered both\n{}",
         dump(world)
     );
@@ -2873,7 +3083,10 @@ fn store_given_up(world: &World, tag: &str) {
     assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
     assert!(world.session().is_over(), "{tag}\n{}", dump(world));
     assert!(
-        world.r.values().all(Vec::is_empty),
+        world
+            .r
+            .values()
+            .all(|events| !events.iter().any(|e| matches!(e, r::RunEvent::RunBegun(_)))),
         "{tag}: no run ever lived\n{}",
         dump(world)
     );
@@ -2904,7 +3117,7 @@ fn store_repaired_by_itself(world: &World, tag: &str) {
     let se = world.session();
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
-    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+    assert!(world.worker().owed().is_empty(), "{tag}\n{}", dump(world));
     assert!(!world.worker().rests(), "{tag}");
 }
 
@@ -2923,6 +3136,238 @@ fn a_repair_starts_the_session_that_waited_even_if_the_worker_kept_no_message() 
             ]),
         ],
         check: store_repaired_by_itself,
+    }
+    .play(WALKS);
+}
+
+/// A resume that comes while the worker has not yet heard of the damage: the session refuses it by its own record, so whatever the order
+/// of the deliveries between the streams, no run begins beside the one whose store cannot be read, and the person's words are kept.
+fn nothing_began_beside_the_damage(world: &World, tag: &str) {
+    assert!(
+        world.r.keys().all(|k| k == &run_name(1, 1)),
+        "{tag}: a run began beside the damage\n{}",
+        dump(world)
+    );
+    let se = world.session();
+    assert_eq!(se.phase_name(), "resting", "{tag}\n{}", dump(world));
+    assert!(
+        se.damaged_store().is_some(),
+        "{tag}: the session knows\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::StoreDamaged(_))),
+        1,
+        "{tag}: the worker heard once\n{}",
+        dump(world)
+    );
+    assert!(
+        world.worker().owed().contains(&"m2".to_owned()),
+        "{tag}\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_resume_before_the_worker_has_heard_of_the_damage_starts_nothing_in_any_order() {
+    Scenario {
+        name: "resume before the worker has heard",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true), send("m2", BOSS), resume_cmd()]),
+        ],
+        check: nothing_began_beside_the_damage,
+    }
+    .play(WALKS);
+}
+
+#[test]
+fn a_resume_before_the_worker_has_heard_is_refused_again_after_it_has_and_a_set_aside_then_starts_a_new_run(
+) {
+    let second = run_name(1, 2);
+    Scenario {
+        name: "resume before the worker has heard, and again, then set aside",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true), send("m2", BOSS), resume_cmd()]),
+            stage(vec![resume_cmd(), resume_cmd()]).then(nothing_began_beside_the_damage),
+            stage(vec![set_store_aside_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task", "m2"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: store_repaired,
+    }
+    .play(WALKS);
+}
+
+/// The fact of the set aside, sent again by hand at the end, changes nothing: the session has its run, and records nothing twice.
+fn the_fact_again(n: u32, run: String) -> Msg {
+    se("ToSession:worker:again", n, move |d, now| {
+        d.store_set_aside(
+            &s::RecordStoreSetAside {
+                run: run.clone(),
+                still_waits: false,
+            },
+            now,
+        )
+    })
+}
+
+#[test]
+fn the_fact_that_the_store_was_set_aside_sent_again_starts_and_records_nothing_more() {
+    let second = run_name(1, 2);
+    Scenario {
+        name: "set aside, the fact again",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true), resume_cmd()]),
+            stage(vec![set_store_aside_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+            late(7200, vec![the_fact_again(1, run_name(1, 1))]),
+        ],
+        check: |world, tag| {
+            store_repaired_by_itself(world, tag);
+            assert_eq!(
+                world.count_s(1, |e| matches!(e, s::SessionEvent::StoreSetAside(_))),
+                1,
+                "{tag}: recorded once\n{}",
+                dump(world)
+            );
+            assert_eq!(
+                world.starts(1).len(),
+                2,
+                "{tag}: two starts, no third\n{}",
+                dump(world)
+            );
+        },
+    }
+    .play(WALKS);
+}
+
+/// A worker of her own: a set aside starts nothing, and her next resume does, in a new run; before it the refusal stands, from whoever.
+#[test]
+fn a_worker_of_her_own_is_refused_until_the_store_is_set_aside_and_then_starts_by_her_resume_only()
+{
+    let second = run_name(1, 2);
+    Scenario {
+        name: "own worker, damaged",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_own()]),
+            stage(vec![resume_cmd(), resume_cmd()]),
+            stage(vec![resume_cmd()]),
+            stage(vec![set_store_aside_cmd()]).then(|world, tag| {
+                assert!(
+                    world.r.keys().all(|k| k == &run_name(1, 1)),
+                    "{tag}: nothing starts by itself\n{}",
+                    dump(world)
+                );
+                assert_eq!(world.session().phase_name(), "resting", "{tag}");
+                assert!(world.session().damaged_store().is_none(), "{tag}");
+            }),
+            stage(vec![resume_cmd()]),
+            stage(vec![
+                turn_started(&second, &[]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: |world, tag| {
+            assert_eq!(
+                world.session().run(),
+                run_name(1, 2),
+                "{tag}\n{}",
+                dump(world)
+            );
+            assert!(world.session().damaged_store().is_none(), "{tag}");
+        },
+    }
+    .play(WALKS);
+}
+
+/// A worker that is stopped when the store is set aside: the session records it, and starts nothing; the resume does.
+#[test]
+fn a_stopped_worker_whose_store_is_set_aside_is_not_started_by_it_and_its_resume_starts_it() {
+    let second = run_name(1, 2);
+    Scenario {
+        name: "stopped, damaged, set aside",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true), resume_cmd()]),
+            stage(vec![stop_cmd()]),
+            stage(vec![set_store_aside_cmd()]).then(|world, tag| {
+                assert!(world.session().damaged_store().is_none(), "{tag}: recorded");
+                assert!(
+                    world.r.keys().all(|k| k == &run_name(1, 1)),
+                    "{tag}: the stop holds\n{}",
+                    dump(world)
+                );
+            }),
+            stage(vec![resume_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: |world, tag| {
+            assert_eq!(
+                world.session().run(),
+                run_name(1, 2),
+                "{tag}\n{}",
+                dump(world)
+            );
+        },
+    }
+    .play(WALKS);
+}
+
+/// A clear between the damage and the set aside: the next session opens with a store of its own, which is not damaged, and runs; the
+/// set aside that comes later is for the run of the session before, which this one does not know: it records and starts nothing.
+#[test]
+fn a_clear_between_the_damage_and_the_set_aside_leaves_the_next_session_as_it_is() {
+    Scenario {
+        name: "damaged, cleared, set aside",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true)]),
+            stage(vec![m("outside", |world| {
+                world.store_broken = false;
+                Vec::new()
+            })]),
+            stage(vec![clear_cmd()]),
+            stage(vec![set_store_aside_cmd()]),
+        ],
+        check: |world, tag| {
+            let wk = world.worker();
+            assert!(!wk.rests(), "{tag}\n{}", dump(world));
+            assert!(
+                wk.session() > 1,
+                "{tag}: a session after the clear\n{}",
+                dump(world)
+            );
+            let next = world.session_of(wk.session());
+            assert!(next.damaged_store().is_none(), "{tag}\n{}", dump(world));
+            assert_eq!(next.phase_name(), "running", "{tag}\n{}", dump(world));
+            assert_eq!(
+                world.count_s(wk.session(), |e| matches!(
+                    e,
+                    s::SessionEvent::StoreSetAside(_)
+                )),
+                0,
+                "{tag}: not its run\n{}",
+                dump(world)
+            );
+            assert_eq!(
+                world.starts(wk.session()).len(),
+                1,
+                "{tag}\n{}",
+                dump(world)
+            );
+        },
     }
     .play(WALKS);
 }
@@ -2992,7 +3437,7 @@ fn settled_in_the_end(world: &World, tag: &str) {
     let se = world.session();
     assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
-    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+    assert!(world.worker().owed().is_empty(), "{tag}\n{}", dump(world));
     assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
     assert!(!world.run_of(&run_name(1, 2)).is_over(), "{tag}");
     assert!(
@@ -3076,7 +3521,7 @@ fn old_agent_gone(world: &World, tag: &str) {
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
     assert!(!world.worker().rests(), "{tag}\n{}", dump(world));
-    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+    assert!(world.worker().owed().is_empty(), "{tag}\n{}", dump(world));
 }
 
 #[test]
@@ -3286,6 +3731,8 @@ fn typed(run: &str, took: &'static [&'static str], text: &'static str) -> Msg {
         d.turn_started(&r::RecordTurnStarted {
             took: took.iter().map(|t| (*t).to_owned()).collect(),
             typed: text.to_owned(),
+            prompt: String::new(),
+            joins: false,
         })
     })
 }
@@ -3358,7 +3805,7 @@ fn not_started_yet(world: &World, tag: &str) {
 fn message_is_kept(world: &World, tag: &str) {
     not_started_yet(world, tag);
     assert!(
-        world.session().owed().contains(&"m2".to_owned()),
+        world.worker().owed().contains(&"m2".to_owned()),
         "{tag}: the session holds it\n{}",
         dump(world)
     );
@@ -3395,7 +3842,7 @@ fn own_worker_life(world: &World, tag: &str) {
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
     assert!(
-        se.owed().is_empty(),
+        world.worker().owed().is_empty(),
         "{tag}: what came while she was away is answered\n{}",
         dump(world)
     );
@@ -3579,6 +4026,7 @@ fn a_clear_that_she_types_goes_on_in_the_same_process_and_the_conversation_and_t
                 pid: 7,
                 process_started: "t".into(),
                 conversation: "c2".into(),
+                old_conversation: String::new(),
             },
         })
         .unwrap_or_default()

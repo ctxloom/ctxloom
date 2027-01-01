@@ -23,7 +23,7 @@ message Run {
     RecordAgentStarted record_agent_started = 21;
     RecordMessageGiven record_message_given = 22;
     RecordMessageNotTaken record_message_not_taken = 23;
-    RecordReadyForHandOver record_ready_for_hand_over = 24;
+    RecordGuidanceAsked record_guidance_asked = 24;
     RecordTurnStarted record_turn_started = 25;
     RecordTurnEnded record_turn_ended = 26;
     RecordConversationShortened record_conversation_shortened = 27;
@@ -58,13 +58,16 @@ message PostMessage {
   message Emits {
     MessagePosted message_posted = 1;
     MessageHandedOver message_handed_over = 2;
-    MessageNotTaken message_not_taken = 3;
+    // 3 was MessageNotTaken: an interrupt no longer displaces the message on its way.
+    CutAsked cut_asked = 4;
   }
   message Refuses {
     RunIsOver run_is_over = 1;
   }
-  // A message, or guidance: items with content ids, or none after a typed clear.
+  // Messages. Guidance is no message: the door asks for it with RecordGuidanceAsked.
   repeated ctxloom.next.words.v2.Item items = 1;
+  // For the policy that sees a refusal: the run's name, which it needs to say whom the message was refused by.
+  string run = 2;
 }
 
 message StopRun {
@@ -114,6 +117,7 @@ message SendMessage {
   }
   message Refuses {
     RunIsOver run_is_over = 1;
+    MessageTooLarge message_too_large = 2;
   }
   string to = 1;
   string id = 2;
@@ -130,11 +134,28 @@ message RecordPrepared {
     RunEnded run_ended = 2;
   }
   repeated ctxloom.next.words.v2.Server servers = 1;
-  // The messages that the conversation holds, and of these which it has answered.
-  repeated string held = 2;
-  repeated string answered = 3;
-  // Names of the servers that are not the one that was judged.
-  repeated string differs = 4;
+  // Numbers 2 and 3 were the messages that the conversation holds and has answered: that is looked at when a message is handed over.
+  reserved 2, 3;
+  reserved "held", "answered";
+  // 4 was the names of the servers that are not the one that was judged: that is told by RecordRunEnded, for nothing was launched.
+  reserved 4;
+  reserved "differs";
+  // 5 was the launch: the run's fold keeps it from RunBegun until RunPrepared, and what a later event carries, an earlier fold has kept.
+  reserved 5;
+  reserved "launch";
+  // If the run goes on with a conversation whose file could be read: what that conversation holds of the guidance, by name and content id,
+  // from its system prompt and from hooks since its last compaction. Else the launch's guidance is what the agent has.
+  bool from_conversation = 6;
+  repeated Held from_start = 7;
+  repeated Held by_hooks = 8;
+  // Servers that the earlier start of the conversation had and this one has not: the agent is told.
+  repeated string gone = 9;
+}
+
+// A block of guidance by its name and the content id of its text. Where a list says "no longer holds", the id is empty.
+message Held {
+  string name = 1;
+  string id = 2;
 }
 
 message RecordAgentStarted {
@@ -146,8 +167,9 @@ message RecordAgentStarted {
   string conversation = 1;
   uint32 pid = 2;
   string process_started = 3;
-  // An agent in a container is known by the container's name, in place of the process number and the start time (4 is the mailbox's
-  // `empty`).
+  // The conversation that was to be resumed was gone or could not be read, and the program started with an empty one.
+  bool empty = 4;
+  // An agent in a container is known by the container's name, in place of the process number and the start time.
   string container = 5;
 }
 
@@ -158,6 +180,10 @@ message RecordMessageGiven {
     MessageHandedOver message_handed_over = 2;
   }
   string id = 1;
+  // Whether the conversation held it already, and whether it had answered it: the program's own record, asked when a message that was
+  // passed to a run before is handed over.
+  bool held = 2;
+  bool answered = 3;
 }
 
 message RecordMessageNotTaken {
@@ -165,28 +191,44 @@ message RecordMessageNotTaken {
   message Emits {
     MessageNotTaken message_not_taken = 1;
     MessageHandedOver message_handed_over = 2;
+    EndBegun end_begun = 4;
   }
   string id = 1;
   NotTaken why = 2;
 }
 
-message RecordReadyForHandOver {
+message RecordGuidanceAsked {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     MessageHandedOver message_handed_over = 1;
-    EndBegun end_begun = 2;
   }
-  // The hook's call, if it is one.
+  // The hook's call: a repeat of it records nothing, and is answered with what the first was.
   string call = 1;
+  // The hook comes after a tool's call in the middle of a turn: only what a compaction took is due.
+  bool mid_turn = 2;
+  // The blocks that the role has now, each with its name, its content id and the fragment's text.
+  repeated ctxloom.next.words.v2.Piece blocks = 3;
+  // The names among those that the run holds which the reading says are out of the role now: left out, or no longer in the role, or its
+  // companion no longer registered or trusted. What could not be read is not here.
+  repeated string out = 4;
+  // How many characters the program takes from one answer of this hook.
+  uint32 room = 5;
 }
 
 message RecordTurnStarted {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     TurnStarted turn_started = 1;
+    CutAsked cut_asked = 2;
+    MessageHandedOver message_handed_over = 3;
   }
   repeated string took = 1;
   string typed = 2;
+  // At a terminal: the program's id of the prompt. A prompt that joins a turn that runs is noted beside it.
+  string prompt = 3;
+  // A child's echo of a message: it joins the turn that runs, naming what that turn had not taken; outside a turn it is the bare echo of
+  // a repeat, and nothing is recorded.
+  bool joins = 4;
 }
 
 message RecordTurnEnded {
@@ -194,22 +236,32 @@ message RecordTurnEnded {
   message Emits {
     TurnEnded turn_ended = 1;
     AskEnded ask_ended = 2;
-    EndBegun end_begun = 3;
-    MessageHandedOver message_handed_over = 4;
+    EndAsked end_asked = 3;
+    EndBegun end_begun = 4;
+    MessageHandedOver message_handed_over = 5;
   }
   ctxloom.next.words.v2.TurnHow how = 1;
   string text = 2;
-  bool goes_on = 3;
+  // 3 was `goes_on`: the run says whether the program goes on, from what it holds as given.
+  reserved 3;
+  reserved "goes_on";
+  // The ids that the program names as answered: a child's `result` names them. A terminal's hook names none.
+  repeated string names = 4;
+  // At a terminal: the program's id of the prompt whose turn ended, or none for whatever runs.
+  string prompt = 5;
+  // A child's `error_during_execution` with no API status: a turn that was asked to be cut ends so, and the run, which knows whether a
+  // cut was asked (or a stop), says whether it was cut; else it failed.
+  bool during_execution = 6;
 }
 
 message RecordConversationShortened {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     ConversationShortened conversation_shortened = 1;
-    MessageHandedOver message_handed_over = 2;
   }
-  // From the engine's adapter: the guidance that the conversation holds no more, by content id.
-  repeated string lost = 2;
+  // 2 was `lost`, the content ids of what the conversation holds no more: a compaction takes all that hooks gave.
+  reserved 2;
+  reserved "lost";
 }
 
 message RecordTitle {
@@ -259,6 +311,7 @@ message RecordAskOverdue {
 message RecordRunEnded {
   option (io.angzarr.v1.fact) = {};
   message Emits {
+    TurnEnded turn_ended = 3;
     AskEnded ask_ended = 1;
     RunEnded run_ended = 2;
   }
@@ -269,6 +322,13 @@ message RecordRunEnded {
   string goes_on_as = 4;
   // The run that ends: a run that never began has no name of its own.
   string run = 5;
+  // What the program said of why it could not start or has gone, in its own words: the run's end is told to whoever waits by this.
+  string reason = 6;
+  // If nothing was launched since a server is not the one that was judged: which. The run's end carries them to the session.
+  repeated string differs = 7;
+  // After a typed clear: the program's new conversation, which the run that goes on is in. A run that is in it already (the clear was told
+  // twice) records nothing.
+  string conversation = 8;
 }
 
 // ---- events
@@ -285,17 +345,26 @@ message TookOver {
   uint32 pid = 2;
   string process_started = 3;
   string conversation = 4;
+  // The program's id of the conversation before the clear: a message that may be held there is looked for in it and in the new one.
+  string old_conversation = 5;
 }
 
 // Only what was added.
 message RunPrepared {
   repeated ctxloom.next.words.v2.Server servers = 1;
-  // Held by the conversation and answered: off what waits.
-  repeated string answered = 2;
-  // Held and not answered: handed over and not answered.
-  repeated string cut = 3;
+  reserved 2, 3;
+  reserved "answered", "cut";
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 4;
+  // For the reactor, which has no fold: the launch, whole, as RunBegun has it.
+  ctxloom.next.words.v2.Launch launch = 5;
+  // If it goes on with a conversation that could be read: what that holds of the guidance. The fold takes these two lists in place of the
+  // launch's.
+  bool from_conversation = 6;
+  repeated Held from_start = 7;
+  repeated Held by_hooks = 8;
+  // The servers that the conversation's earlier start had and this has not: the fold keeps them until the agent is told.
+  repeated string gone = 9;
 }
 
 message AgentStarted {
@@ -304,26 +373,55 @@ message AgentStarted {
   string process_started = 3;
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 4;
-  // 5 is the mailbox's `empty`. An agent in a container: its container's name, and then no process number and no start time: the process
-  // that the runner sees is the runtime's, and its end says nothing of the agent.
+  // For the policy: whether it started empty because its conversation was gone or unreadable.
+  bool empty = 5;
+  // An agent in a container: its container's name, and then no process number and no start time: the process that the runner sees is
+  // the runtime's, and its end says nothing of the agent.
   string container = 6;
 }
 
 message MessagePosted {
   ctxloom.next.words.v2.Item item = 1;
-  // No item: after a typed clear the present guidance is complete, and the messages need not wait for it any more.
-  bool complete = 2;
+  // 2 was `complete`: after a typed clear the messages no longer wait for guidance, which is no message.
+  reserved 2;
+  reserved "complete";
 }
 
 // The intent, before the agent is given anything. `way` is the urgency lowered to what the program has.
 message MessageHandedOver {
   ctxloom.next.words.v2.Item item = 1;
   ctxloom.next.words.v2.Urgency way = 2;
-  // The hook's call, if one asked.
+  // The hook's call, if one asked. [kept for now: how guidance that came during a run reaches the agent is with the owner]
   string call = 3;
+  // For the reactor: the conversations in which it looks first, if the program may hold the message already (it was passed to a run before,
+  // or it could not be told): what one of them holds is never written. After a typed clear the old and the new one.
+  repeated string look = 4;
+  // For the reactor, with `look`: the folder the agent works in, where those conversations are found.
+  string directory = 5;
+  // Guidance (the item is guidance: its text is what the agent reads, and it is never on its way): the blocks that the agent holds as told
+  // with it, by name and content id, none for a block that no longer holds; the block whose parts are begun; the servers that it was told are
+  // gone. The fold keeps them. The door answers the hook of `call` with the text.
+  repeated Held told = 6;
+  Parts parts = 7;
+  repeated string servers_told = 8;
 }
 
-message MessageGiven {}
+// How far the parts of one long text have come.
+message Parts {
+  string name = 1;
+  string id = 2;
+  uint32 given = 3;
+  uint32 of = 4;
+}
+
+message MessageGiven {
+  // Whether the conversation held it already, and whether it had answered it.
+  bool held = 1;
+  bool answered = 2;
+  // For the policy, if it had answered it: the id, which the worker crosses off, and the run's name, which says whose it is.
+  string id = 3;
+  string run = 4;
+}
 
 message MessageNotTaken {
   string id = 1;
@@ -334,10 +432,14 @@ message TurnStarted {
   uint32 turn = 1;
   repeated string took = 2;
   string typed = 3;
-  // For the policy: these are the first words of a conversation that has no title.
-  bool first_words = 4;
+  reserved 4;
+  reserved "first_words";
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 5;
+  // For the policy, at the first turn of a conversation that has no title: the first words, of a message or typed. Empty otherwise.
+  string beginning = 6;
+  // At a terminal: the program's id of the prompt.
+  string prompt = 7;
 }
 
 message TurnEnded {
@@ -349,10 +451,17 @@ message TurnEnded {
   bool goes_on = 5;
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 6;
+  // For the policy, if it was cut or stopped by a limit: the ids that it had taken, and whether it was cut on purpose.
+  repeated string took = 7;
+  bool on_purpose = 8;
+  // At a terminal: the prompt whose end this is, or none for whatever ran: the fold ends it and what began before it.
+  string prompt = 9;
 }
 
+// What hooks gave into the conversation is gone from it. The fold knows what that was.
 message ConversationShortened {
-  repeated string lost = 1;
+  reserved 1;
+  reserved "lost";
 }
 
 message TitleMade {
@@ -378,6 +487,9 @@ message MessageSent {
 }
 
 message LimitReached { google.protobuf.Timestamp until = 1; }
+
+// An interrupt waits while a turn runs: the reactor writes it, and the turn's end then follows from the program.
+message CutAsked {}
 
 message StopAsked {}
 
@@ -412,20 +524,29 @@ message RunEnded {
   google.protobuf.Timestamp until = 4;
   repeated string differs = 5;
   string goes_on_as = 6;
-  // For the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way.
-  repeated string unanswered = 7;
-  bool cut_on_purpose = 8;
-  string on_its_way = 9;
+  // For the session: whether something is left with it, that is a message that it was passed and that is neither answered nor cut on
+  // purpose.
+  reserved 7, 8, 9;
+  reserved "unanswered", "cut_on_purpose", "on_its_way";
   bool turn_completed = 10;
+  // Whether a turn was cut, never one that was cut on purpose.
   bool turn_cut = 11;
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 12;
+  bool left = 13;
+  // What the program said of why it could not start or has gone: for whoever waits for the end, who sees no standard error.
+  string reason = 14;
 }
 
 // ---- refusals
 
 message AlreadyBegun {}
 message RunIsOver {}
+// A message of the agent of more than the limit: how large it is and what the limit is, in bytes. The answer says to put the text into a file.
+message MessageTooLarge {
+  uint64 size = 1;
+  uint64 limit = 2;
+}
 
 // ---- enums
 

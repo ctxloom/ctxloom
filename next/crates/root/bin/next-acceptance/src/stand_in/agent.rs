@@ -18,7 +18,7 @@ use std::thread;
 use serde_json::{json, Value};
 
 use super::dir::{AgentDir, Config};
-use super::transcript::{Found, Transcript};
+use super::transcript::{Found, Holds, Transcript};
 use super::Bell;
 use super::{hooks, mcp, wire};
 
@@ -57,6 +57,8 @@ enum Input {
     },
     /// The time named at a usage limit has come.
     LimitLifted,
+    /// A minute has passed at the prompt since the prompt that this names (the number of prompts then) was blocked.
+    IdleFor(u64),
 }
 
 struct Turn {
@@ -94,9 +96,19 @@ struct Agent {
     reply_seq: u64,
     started: std::time::Instant,
     transcript: Transcript,
+    /// The text of the system prompt file that this process was started with: what a new conversation has (a clear, a compaction).
+    prompt_file_text: Option<String>,
     /// Claude's stream says nothing, not even that it has started, until it is first written to: this agent's `init` and its
     /// `ready` are owed until the first line of its input (a terminal's, and a turn that it goes on with by itself, say them at once).
     hello_due: bool,
+    /// The messages whose `init` was said with the first line that was written to it: the turn that they begin does not say it again.
+    init_said: Vec<String>,
+    /// Every message, by its id and text, that this process has taken, queued or joined: an id given again is a repeat (measured).
+    had: Vec<(String, String)>,
+    /// The prompts that this process has made a turn of, so that each has an id of its own (the hooks name it).
+    prompts: u64,
+    /// The id of the prompt of the turn that runs, or of the last turn.
+    prompt_id: String,
 }
 
 /// Writes `text` as the whole of `path` at once: a reader sees the file as it was or as it is, never half written (the program's own
@@ -217,7 +229,12 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
     let transcript = Transcript::new(env("CLAUDE_CONFIG_DIR"), &real_cwd, &session);
     let mut agent = Agent {
         transcript,
+        prompt_file_text: None,
         hello_due: false,
+        init_said: Vec::new(),
+        had: Vec::new(),
+        prompts: 0,
+        prompt_id: String::new(),
         dir,
         test_home,
         form,
@@ -298,6 +315,11 @@ impl Agent {
         if let Some(file) = arg_after(args, "--append-system-prompt-file") {
             let text = std::fs::read_to_string(file).unwrap_or_default();
             self.event(json!({"ev":"guidance","text":text}));
+            // A conversation that begins carries the prompt; one that is resumed keeps the one it began with.
+            if arg_after(args, "--resume").is_none() {
+                self.transcript.snapshot(&text);
+            }
+            self.prompt_file_text = Some(text);
         }
         // As Claude: a conversation that was never written to is not there to be resumed, and it says so and ends at once.
         if let (Some(id), Form::Pipes) = (arg_after(args, "--resume"), self.form) {
@@ -325,12 +347,15 @@ impl Agent {
         );
         self.given_by_hook(&started);
         let goes_on = env(GO_ON_VARIABLE).as_deref() == Some("1");
-        self.hello_due =
-            !self.config.silent && self.form == Form::Pipes && !(source == "resume" && goes_on);
-        if !self.config.silent && !self.hello_due {
-            self.hello();
+        let resumed = source == "resume" && self.form == Form::Pipes;
+        // Told to go on with a last turn that is over, it says nothing (measured 6 of 6): no `init`, no `result`, until it is written to.
+        // With a turn that was cut it goes on by itself, and the `init` is that turn's.
+        let continues = resumed && goes_on && matches!(self.transcript.found(), Found::Cut { .. });
+        self.hello_due = !self.config.silent && self.form == Form::Pipes && !continues;
+        if !self.config.silent && !self.hello_due && !continues {
+            self.hello(&[]);
         }
-        if source == "resume" && self.form == Form::Pipes {
+        if resumed {
             self.find_cut_turn(goes_on);
         }
         let code = self.run(&rx);
@@ -372,6 +397,13 @@ impl Agent {
                 self.command_ended(&name);
                 None
             }
+            // Only if no prompt has come since and no turn runs: it is the program's word about the prompt that it has waited at.
+            Input::IdleFor(prompts) => {
+                if prompts == self.prompts && self.turn.is_none() {
+                    self.idle_prompt();
+                }
+                None
+            }
             Input::LimitLifted => {
                 self.event(json!({"ev":"limit-lifted"}));
                 if self.turn.as_ref().is_some_and(|t| t.limit_waiting) {
@@ -384,10 +416,11 @@ impl Agent {
 
     // --- what comes in -------------------------------------------------------------------------------------------
 
-    /// Says that the agent has started, once, if it has not.
-    fn hello(&mut self) {
+    /// Says that the agent has started, once, if it has not; `takes` are the messages of the turn that this begins.
+    fn hello(&mut self, takes: &[String]) {
         self.hello_due = false;
-        self.emit(&wire::init(&self.session, &self.cwd));
+        self.emit(&wire::init(&self.session, &self.cwd, takes));
+        self.init_said = takes.to_vec();
         self.screen("stand-in agent ready");
         self.event(json!({"ev":"ready"}));
     }
@@ -399,9 +432,7 @@ impl Agent {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             return None;
         };
-        if self.hello_due && value.get("type").and_then(Value::as_str) == Some("user") {
-            self.hello();
-        }
+
         match value.get("type").and_then(Value::as_str) {
             Some("control_request") => {
                 let id = value
@@ -418,6 +449,9 @@ impl Agent {
                     .map(str::to_string)
                     .unwrap_or_else(|| content.to_string());
                 if text == "/clear" {
+                    if self.hello_due {
+                        self.hello(&[]);
+                    }
                     self.clear();
                 } else {
                     self.message(Msg {
@@ -475,6 +509,16 @@ impl Agent {
             }
             return;
         }
+        if self.repeated(&msg) {
+            return;
+        }
+        // The first line that wakes the program is answered with its `init`, naming the message; a repeat wakes nothing.
+        if self.hello_due {
+            self.hello(&msg.id.iter().cloned().collect::<Vec<_>>());
+        }
+        if let Some(id) = &msg.id {
+            self.had.push((id.clone(), msg.text.clone()));
+        }
         let Some(turn) = &mut self.turn else {
             self.begin_turn(vec![msg]);
             return;
@@ -501,6 +545,35 @@ impl Agent {
         }
     }
 
+    /// An id that the agent has, given again (measured, 2.1.358). It makes no turn. The same text comes back as a bare echo, with no `init`
+    /// (17 of 17), also while the first is queued or running and after a restart; another text under the id is dropped without a
+    /// word. An id that the conversation holds, unanswered, and that the program did not go on with, is swallowed without a word: not
+    /// even an echo (2 of 2).
+    fn repeated(&mut self, msg: &Msg) -> bool {
+        let Some(id) = &msg.id else { return false };
+        if let Some((_, text)) = self.had.iter().find(|(had, _)| had == id) {
+            if *text == msg.text {
+                self.emit(&wire::echo(&self.session, Some(id), &msg.text));
+                self.event(json!({"ev":"echoed-again","id":id}));
+            } else {
+                self.event(json!({"ev":"dropped","id":id}));
+            }
+            return true;
+        }
+        match self.transcript.holds(id) {
+            Holds::No => false,
+            Holds::Answered => {
+                self.emit(&wire::echo(&self.session, Some(id), &msg.text));
+                self.event(json!({"ev":"echoed-again","id":id}));
+                true
+            }
+            Holds::Unanswered => {
+                self.event(json!({"ev":"swallowed","id":id}));
+                true
+            }
+        }
+    }
+
     fn join(&mut self, msg: Msg) {
         self.transcript.joined(msg.id.as_deref(), &msg.text);
         self.emit(&wire::echo(&self.session, msg.id.as_deref(), &msg.text));
@@ -515,6 +588,8 @@ impl Agent {
     fn begin_turn(&mut self, msgs: Vec<Msg>) {
         // A hook that blocks the prompt (exit status 2) ends it before it is submitted (measured, Claude Code, Haiku): no echo, nothing in
         // the conversation, no model turn; only a `result` that is no error and names none of the messages, with what the hook said.
+        self.prompts += 1;
+        self.prompt_id = format!("{:08x}-0000-4000-8000-{:012}", self.pid, self.prompts);
         let answers: Vec<hooks::HookAnswer> = msgs
             .iter()
             .map(|msg| self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text})))
@@ -526,10 +601,15 @@ impl Agent {
                 "UserPromptSubmit operation blocked by hook:\nblocked by a hook",
                 &[],
             ));
+            self.idle_after_a_minute();
             return;
         }
         let ids: Vec<String> = msgs.iter().filter_map(|m| m.id.clone()).collect();
         let texts: Vec<&str> = msgs.iter().map(|m| m.text.as_str()).collect();
+        // Every turn begins with an `init` that names what it takes; the first said it with the line that woke the program.
+        if self.form == Form::Pipes && std::mem::take(&mut self.init_said) != ids {
+            self.emit(&wire::init(&self.session, &self.cwd, &ids));
+        }
         self.turn = Some(Turn {
             ids,
             written: String::new(),
@@ -543,7 +623,7 @@ impl Agent {
         for msg in &msgs {
             self.transcript.took(msg.id.as_deref(), &msg.text);
         }
-        self.event(json!({"ev":"turn-begun","texts":texts}));
+        self.event(json!({"ev":"turn-begun","texts":texts,"session":self.session}));
         self.update_process_file("busy");
         for (msg, answer) in msgs.iter().zip(&answers) {
             self.emit(&wire::echo(&self.session, msg.id.as_deref(), &msg.text));
@@ -580,7 +660,15 @@ impl Agent {
             self.event(json!({"ev":"cut-turn-left","texts":texts}));
             return;
         }
-        // As the real program does (measured): the result of the turn it took up names the messages that were cut with it.
+        // As the real program does (measured): the `init` and the result of the turn it took up name the messages that were cut with it.
+        if !self.config.silent {
+            self.hello(&ids);
+        }
+        self.prompts += 1;
+        self.prompt_id = format!("{:08x}-0000-4000-8000-{:012}", self.pid, self.prompts);
+        for (id, text) in ids.iter().zip(&texts) {
+            self.had.push((id.clone(), text.clone()));
+        }
         self.turn = Some(Turn {
             ids,
             written: String::new(),
@@ -629,6 +717,17 @@ impl Agent {
                 self.event(
                     json!({"ev":"turn-ended","text":turn.written,"how":"failed","status":status}),
                 );
+                // A terminal is told by the hook, with the kind of the error (a usage limit is `rate_limit`).
+                let kind = if status == 429 {
+                    "rate_limit"
+                } else {
+                    "server_error"
+                };
+                let _ = self.hook(
+                    "StopFailure",
+                    None,
+                    &json!({"error":kind,"error_details":text}),
+                );
             }
             Ending::Interrupted { in_tool } => {
                 self.transcript.interrupted();
@@ -636,6 +735,15 @@ impl Agent {
                     self.emit(&line);
                 }
                 self.event(json!({"ev":"turn-ended","text":turn.written,"how":"interrupted"}));
+            }
+            Ending::Quiet => {
+                self.transcript.ended_turn(&turn.written);
+                self.event(json!({"ev":"turn-ended","text":turn.written,"how":"done"}));
+            }
+            Ending::Escaped => {
+                self.transcript.interrupted();
+                self.event(json!({"ev":"turn-ended","text":turn.written,"how":"interrupted"}));
+                let _ = self.hook("Interrupt", None, &json!({}));
             }
         }
         self.update_process_file("idle");
@@ -665,6 +773,11 @@ impl Agent {
 
     /// `/clear`, as recorded: the old conversation is over, and a new one begins empty.
     fn clear(&mut self) {
+        // What waits in the program's queue survives a clear, and begins a turn in the new conversation (measured 3 of 3).
+        let queued = std::mem::take(&mut self.queue);
+        if self.turn.is_some() {
+            self.end_turn(Ending::Interrupted { in_tool: false });
+        }
         let old = self.session.clone();
         self.reply_seq += 1;
         self.session = format!(
@@ -672,6 +785,9 @@ impl Agent {
             u64::from(self.pid) + 1000 * self.reply_seq
         );
         self.transcript.begin_session(&self.session);
+        if let Some(text) = &self.prompt_file_text {
+            self.transcript.snapshot(text);
+        }
         for line in wire::cleared(&old, &self.session, &self.cwd) {
             self.emit(&line);
         }
@@ -680,6 +796,12 @@ impl Agent {
         let _ = self.hook("SessionEnd", None, &json!({"reason":"clear"}));
         let started = self.hook("SessionStart", None, &json!({"source":"clear"}));
         self.given_by_hook(&started);
+        self.queue = queued;
+        if self.turn.is_none() {
+            if let Some(next) = self.queue.pop_front() {
+                self.begin_turn(vec![next]);
+            }
+        }
     }
 
     // --- hooks, tools, commands ----------------------------------------------------------------------------------
@@ -688,14 +810,37 @@ impl Agent {
         if !self.config.hooks {
             return hooks::HookAnswer::default();
         }
-        let payload = hooks::payload(&self.session, event, own);
+        let payload = hooks::payload(&self.session, &self.prompt_id, event, own);
         let answer = hooks::call(&self.settings, event, tool, &payload);
         if answer.ran {
             self.event(
-                json!({"ev":"hook","event":event,"stdout":answer.stdout,"status":answer.status}),
+                json!({"ev":"hook","event":event,"stdout":answer.stdout,"status":answer.status,
+                       "prompt_id":payload.get("prompt_id")}),
             );
         }
         answer
+    }
+
+    /// The program compacts its conversation.
+    fn compact(&mut self) {
+        let _ = self.hook("PreCompact", None, &json!({"trigger":"manual"}));
+        // What hooks gave is gone, and the system prompt stays with the text it had: a new snapshot stands after the boundary.
+        self.transcript.compacted();
+        if let Some(text) = &self.prompt_file_text {
+            self.transcript.snapshot(text);
+        }
+        self.event(json!({"ev":"compacted"}));
+        let started = self.hook("SessionStart", None, &json!({"source":"compact"}));
+        self.given_by_hook(&started);
+        let _ = self.hook("PostCompact", None, &json!({"trigger":"manual"}));
+    }
+
+    /// A hook that a test orders, as Claude calls it. It is done, and what it gave is in the conversation, when `hooked` is said.
+    fn ordered_hook(&self, order: &Value) {
+        let event = order.get("event").and_then(Value::as_str).unwrap_or("Stop");
+        let answer = self.hook(event, None, order.get("payload").unwrap_or(&Value::Null));
+        self.given_by_hook(&answer);
+        self.event(json!({"ev":"hooked","event":event}));
     }
 
     fn given_by_hook(&self, answer: &hooks::HookAnswer) {
@@ -865,11 +1010,7 @@ impl Agent {
                 order.get("tool").and_then(Value::as_bool).unwrap_or(false),
             ),
             "tool" => self.tool(order),
-            "hook" => {
-                let event = order.get("event").and_then(Value::as_str).unwrap_or("Stop");
-                let answer = self.hook(event, None, order.get("payload").unwrap_or(&Value::Null));
-                self.given_by_hook(&answer);
-            }
+            "hook" => self.ordered_hook(order),
             "mcp" => self.mcp_call(order),
             "file" => self.write_file(name, text),
             "connect" => self.connect(order),
@@ -897,7 +1038,11 @@ impl Agent {
                 self.config.blocks_prompts =
                     order.get("on").and_then(Value::as_bool).unwrap_or(true);
             }
-            "hold" => self.config.held = order.get("on").and_then(Value::as_bool).unwrap_or(true),
+            "hold" => {
+                self.config.held = order.get("on").and_then(Value::as_bool).unwrap_or(true);
+                // Orders are taken by a thread of their own: whoever orders this and then acts waits for this word.
+                self.event(json!({"ev":"holding","on":self.config.held}));
+            }
             "deaf" => self.config.deaf = order.get("on").and_then(Value::as_bool).unwrap_or(true),
             "ignore" => {
                 for signal in order
@@ -927,12 +1072,11 @@ impl Agent {
                 self.config.limited = order.get("on").and_then(Value::as_bool).unwrap_or(true);
                 self.config.limit_resets_at = order.get("resets_at").and_then(Value::as_u64);
             }
-            "compact" => {
-                let _ = self.hook("PreCompact", None, &json!({"trigger":"manual"}));
-                self.event(json!({"ev":"compacted"}));
-                let started = self.hook("SessionStart", None, &json!({"source":"compact"}));
-                self.given_by_hook(&started);
-            }
+            "compact" => self.compact(),
+            "esc" => self.esc(),
+            "end-quietly" => self.end_turn(Ending::Quiet),
+            "end-and-die" => self.end_and_die(),
+            "idle" => self.idle_prompt(),
             "exit" => {
                 let code = order
                     .get("code")
@@ -956,6 +1100,51 @@ impl Agent {
             other => self.event(json!({"ev":"order-not-understood","op":other})),
         }
         None
+    }
+
+    /// The turn ends and the program dies before it takes up what waits in its queue, which dies with it (measured).
+    fn end_and_die(&mut self) {
+        self.queue.clear();
+        self.end_turn(Ending::Done);
+        self.event(json!({"ev":"exiting","code":1,"why":"ordered after a turn"}));
+        self.finish();
+        std::process::exit(1);
+    }
+
+    /// Esc at a terminal: the turn that runs is ended, its tool's command killed.
+    fn esc(&mut self) {
+        let Some(turn) = &self.turn else { return };
+        if let Some(name) = turn.tool.clone() {
+            self.kill_command(&name);
+        }
+        self.end_turn(Ending::Escaped);
+    }
+
+    /// Left at its prompt by a blocked one, the program says after about a minute that it has waited for input (measured). The minute is the
+    /// shared clock's, in the test home: the test moves it, and none is waited for. Nowhere but in a test home, nothing is said.
+    fn idle_after_a_minute(&self) {
+        use worker_ports::Clock as _;
+        let Ok(clock) = worker_test_support::SharedClock::open(&self.test_home) else {
+            return;
+        };
+        let (tx, prompts) = (self.tx.clone(), self.prompts);
+        let to = clock.now().checked_add(std::time::Duration::from_secs(60));
+        thread::spawn(move || {
+            if let Some(to) = to {
+                futures::executor::block_on(clock.sleep_until(to));
+                let _ = tx.send(Input::IdleFor(prompts));
+            }
+        });
+    }
+
+    /// The program's own word, after about a minute at its prompt, that it has waited for input (the test orders it: no minute is
+    /// waited for).
+    fn idle_prompt(&self) {
+        let _ = self.hook(
+            "Notification",
+            None,
+            &json!({"notification_type":"idle_prompt","message":"Claude is waiting for your input"}),
+        );
     }
 
     fn tool(&mut self, order: &Value) {
@@ -1295,7 +1484,13 @@ impl Agent {
 enum Ending {
     Done,
     Failed(u32),
-    Interrupted { in_tool: bool },
+    Interrupted {
+        in_tool: bool,
+    },
+    /// Esc at a terminal: the turn ends with the hook `Interrupt` of its prompt, and no `Stop` (measured 5 of 5).
+    Escaped,
+    /// The turn is over and the word of it is lost: no `Stop` is said.
+    Quiet,
 }
 
 /// One connection to the messaging socket: an optional `auth` line, then `user` lines, each a message. The reply to a message

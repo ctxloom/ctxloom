@@ -412,3 +412,206 @@ fn guidance_that_the_library_gained_during_a_request_reaches_its_agent_through_a
     let ran = world.started[0].wait();
     assert_eq!(ran.code, Some(0), "{}", ran.said());
 }
+
+// ---- guidance that changes while the agent runs (RUN-FEED-016 to -018, RUN-LIFE-001): a hook of the stand-in, as Claude calls it
+
+/// A request whose agent is held in a turn, with the role `scribe` that has the fragments `naming` and `errors` of the bundle `house`.
+fn guided(texts: &[(&str, &str)]) -> World {
+    let mut world = World::new();
+    for (name, text) in texts {
+        world.d.library.fragment("house", name, text);
+    }
+    world.d.library.role("scribe", &["house"]);
+    world.d.ensure_project();
+    world.role("scribe");
+    world.d.library_roles.push("scribe".to_owned());
+    world.d.library.write(&world.d.project);
+    world.plan(AGENT)["held"] = json!(true);
+    world.plan(AGENT)["hooks"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run scribe --one-shot "check the tests""#)
+        .expect("started");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    world
+}
+
+/// The person edits the text of a fragment of the library while the agent works.
+fn edit_fragment(world: &mut World, name: &str, text: &str) {
+    for fragment in world.d.library.bundle("house").iter_mut() {
+        if fragment.name == name {
+            fragment.text = text.to_owned();
+        }
+    }
+    world.d.library.write(&world.d.project);
+}
+
+/// The agent's hook is called, as it is at a prompt (`after` a tool's call if `event` says so), and what it was given by it, in all.
+fn hook(world: &World, event: &str) {
+    let before = world.agent(AGENT).events_of("hooked").len();
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"hook","event":event,"payload":{}}))
+        .expect("ordered");
+    world
+        .wait_event(AGENT, "hooked", before + 1)
+        .expect("the hook is done");
+}
+
+/// What the agent was given by hooks, each text, in order.
+fn given(world: &World) -> Vec<String> {
+    world
+        .agent(AGENT)
+        .events_of("given")
+        .iter()
+        .filter(|e| e["by"] == "hook")
+        .map(|e| e["text"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+fn wait_given(world: &World, count: usize) -> Vec<String> {
+    world
+        .wait_event(AGENT, "given", count)
+        .unwrap_or_else(|_| panic!("the agent was given {count} texts: {:?}", given(world)));
+    given(world)
+}
+
+#[test]
+fn a_changed_fragment_is_told_with_the_words_that_its_earlier_text_no_longer_holds_and_told_once() {
+    let mut world = guided(&[("naming", "NAMING ONE"), ("errors", "ERRORS")]);
+    edit_fragment(&mut world, "naming", "NAMING TWO");
+    hook(&world, "UserPromptSubmit");
+    let told = wait_given(&world, 1);
+    assert!(
+        told[0].starts_with(
+            "[ctxloom] Every earlier text of the guidance block \"house#naming\" no longer holds. This one replaces it:"
+        ),
+        "{told:?}"
+    );
+    assert!(
+        told[0].contains("NAMING TWO") && !told[0].contains("ERRORS"),
+        "{told:?}"
+    );
+    // The next prompt: nothing more, it was told once. (A third hook that is answered with something would be a second text.)
+    hook(&world, "UserPromptSubmit");
+    assert_eq!(given(&world).len(), 1, "{:?}", given(&world));
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"end"}))
+        .expect("ended");
+    assert_eq!(world.started[0].wait().code, Some(0));
+}
+
+#[test]
+fn a_fragment_taken_out_of_the_role_is_told_to_no_longer_hold_and_nothing_replaces_it() {
+    let mut world = guided(&[("naming", "NAMING"), ("errors", "ERRORS")]);
+    world
+        .d
+        .library
+        .bundle("house")
+        .retain(|f| f.name != "errors");
+    world.d.library.write(&world.d.project);
+    // The fixture writes the fragments that it has and does not take a file away.
+    std::fs::remove_file(
+        world
+            .d
+            .project
+            .join(".ctxloom/content/bundles/v2/house/fragments/errors.md"),
+    )
+    .expect("the fragment is taken out of the role's bundle");
+    hook(&world, "UserPromptSubmit");
+    let told = wait_given(&world, 1);
+    assert_eq!(
+        told[0],
+        "[ctxloom] The guidance block \"house#errors\" no longer holds. Nothing replaces it."
+    );
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"end"}))
+        .expect("ended");
+    assert_eq!(world.started[0].wait().code, Some(0));
+}
+
+#[test]
+fn a_library_that_cannot_be_read_now_takes_nothing_away_and_says_nothing() {
+    let mut world = guided(&[("naming", "NAMING"), ("errors", "ERRORS")]);
+    // The project's library is gone from under the agent: what cannot be read is not removed.
+    std::fs::remove_dir_all(world.d.project.join(".ctxloom")).expect("removed");
+    hook(&world, "UserPromptSubmit");
+    assert!(given(&world).is_empty(), "{:?}", given(&world));
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"end"}))
+        .expect("ended");
+    assert_eq!(world.started[0].wait().code, Some(0));
+}
+
+#[test]
+fn what_a_compaction_took_comes_again_after_the_next_tool_call_and_the_other_changes_wait_for_the_next_prompt(
+) {
+    let mut world = guided(&[("naming", "NAMING ONE"), ("errors", "ERRORS ONE")]);
+    edit_fragment(&mut world, "naming", "NAMING TWO");
+    hook(&world, "UserPromptSubmit");
+    assert_eq!(wait_given(&world, 1).len(), 1);
+    // The turn goes on, and "errors" changes; a compaction takes what hooks gave.
+    edit_fragment(&mut world, "errors", "ERRORS TWO");
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"compact"}))
+        .expect("compacted");
+    hook(&world, "PostToolUse");
+    let told = wait_given(&world, 2);
+    assert!(
+        told[1].contains("NAMING TWO") && !told[1].contains("ERRORS"),
+        "{told:?}"
+    );
+    hook(&world, "PostToolUse");
+    assert_eq!(
+        given(&world).len(),
+        2,
+        "nothing more at the second tool call"
+    );
+    // The next prompt: the other change, and not the first again.
+    hook(&world, "UserPromptSubmit");
+    let told = wait_given(&world, 3);
+    assert!(
+        told[2].contains("ERRORS TWO") && !told[2].contains("NAMING"),
+        "{told:?}"
+    );
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"end"}))
+        .expect("ended");
+    assert_eq!(world.started[0].wait().code, Some(0));
+}
+
+#[test]
+fn a_text_too_long_for_one_answer_comes_in_parts_one_with_each_prompt() {
+    let long = "w".repeat(25_000);
+    let mut world = guided(&[("naming", "NAMING ONE")]);
+    edit_fragment(&mut world, "naming", &long);
+    for n in 1..=3 {
+        hook(&world, "UserPromptSubmit");
+        let told = wait_given(&world, n);
+        assert!(
+            told[n - 1].chars().count() <= 10_000,
+            "{}",
+            told[n - 1].chars().count()
+        );
+    }
+    let told = given(&world);
+    assert!(
+        told[0].contains("NOT IN FORCE YET: piece 1 of 3"),
+        "{}",
+        &told[0][..200]
+    );
+    assert!(told[1].contains("NOT IN FORCE YET: piece 2 of 3"));
+    assert!(told[2].contains("Piece 3 of 3 of the guidance block \"house#naming\""));
+    hook(&world, "UserPromptSubmit");
+    assert_eq!(given(&world).len(), 3, "nothing after the last part");
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"end"}))
+        .expect("ended");
+    assert_eq!(world.started[0].wait().code, Some(0));
+}

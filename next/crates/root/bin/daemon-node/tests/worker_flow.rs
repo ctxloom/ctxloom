@@ -23,6 +23,7 @@ struct Fake;
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         Ok(Admission {
+            ways: Vec::new(),
             program: "claude".into(),
             model: "haiku".into(),
             effort: String::new(),
@@ -114,6 +115,7 @@ async fn open_child(core: &NewCore, id: u8) {
             from: "amber-quiet-heron".into(),
             accepted: angzarr_embedded::Timestamp::constant(1, 0),
             may_wake: true,
+            place: 0,
         })
         .has_message(true)
         .directory("/work".to_owned())

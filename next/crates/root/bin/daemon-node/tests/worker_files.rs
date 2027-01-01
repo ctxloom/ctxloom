@@ -323,6 +323,7 @@ struct Fake;
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         Ok(Admission {
+            ways: Vec::new(),
             program: "claude".into(),
             model: "haiku".into(),
             effort: String::new(),
@@ -404,6 +405,7 @@ async fn a_child_that_needs_a_worktree_has_it_made_and_is_set_up() {
             from: "amber-quiet-heron".into(),
             accepted: angzarr_embedded::Timestamp::constant(1, 0),
             may_wake: true,
+            place: 0,
         })
         .has_message(true)
         .directory(String::new())
@@ -487,6 +489,7 @@ async fn a_daemon_that_ends_between_making_a_worktree_and_recording_it_finds_it_
             from: "amber-quiet-heron".into(),
             accepted: angzarr_embedded::Timestamp::constant(1, 0),
             may_wake: true,
+            place: 0,
         })
         .has_message(true)
         .directory(String::new())

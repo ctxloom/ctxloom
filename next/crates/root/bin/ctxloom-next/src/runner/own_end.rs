@@ -33,7 +33,7 @@ pub fn end_of(worker: &str, done: &Done) -> OwnEnd {
         };
     }
     let (code, signal) = exit_of(done);
-    let reasons = done.reasons.join("; ");
+    let reasons = done.reason();
     let with = |text: &str| {
         if reasons.is_empty() {
             text.to_owned()

@@ -163,17 +163,52 @@ impl Handover {
         }
     }
 
-    /// The program's hook reported a clear in `old`: the lock of the run that goes on is taken, and `old` ends as cleared, on this thread.
-    /// What cannot be done here is done again, under the same ids, by [`take_over`].
-    pub(super) fn clear(&self, runtime: &tokio::runtime::Handle, old: &Facts) {
+    /// The program's hook reported a clear into `conversation` in `old`: the lock of the run that goes on is taken, and `old` ends as
+    /// cleared, on this thread. What cannot be done here is done again, under the same ids, by [`take_over`]. A clear that `old` is
+    /// beyond already (the hook tried again with the same call) is a [`Cleared::Repeat`]: the lock of this second try is let go.
+    pub(super) fn clear(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        old: &Facts,
+        conversation: &str,
+    ) -> Cleared {
         let Some((_, next)) = successor(old.run()) else {
-            return;
+            return Cleared::Failed;
         };
-        if let Ok(lock) = self.lock_for(&next) {
-            *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next.clone(), lock));
-            let _ = runtime.block_on(old.cleared(&next));
+        let Ok(lock) = self.lock_for(&next) else {
+            return Cleared::Failed;
+        };
+        match runtime.block_on(old.cleared_into(&next, conversation)) {
+            Ok(true) => {
+                *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next, lock));
+                Cleared::Ended
+            }
+            Ok(false) => {
+                // This telling makes no run: what it wrote of itself for the session after this one names a run that no runner serves, and
+                // is taken away while its lock is held, so that nobody reads it as a runner that took the lock.
+                let worker = held::place_of(worker_rules::session_of(&next));
+                if let Ok(file) = self.places.runner_process(&worker) {
+                    let _ = self.fs.remove_file(&file);
+                }
+                Cleared::Repeat
+            }
+            Err(_) => {
+                *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next, lock));
+                Cleared::Failed
+            }
         }
     }
+}
+
+/// What came of the program's report of a clear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cleared {
+    /// The run before ended as cleared.
+    Ended,
+    /// The run is in that conversation already: the clear was told before.
+    Repeat,
+    /// It could not be done here: the take-over does it again.
+    Failed,
 }
 
 /// What a signal stops: the run that is current.
@@ -199,6 +234,8 @@ pub(super) struct Shared {
     pub(super) current: Arc<Current>,
     pub(super) handover: Arc<Handover>,
     pub(super) door: Arc<RunDoor>,
+    /// What answers the hooks that ask for guidance: the run that goes on has its own.
+    pub(super) guides: Arc<super::guide::Guides>,
     pub(super) target: Arc<Mutex<Target>>,
     /// The signal that was heard, if one was: a stop that came before the run that goes on had begun was meant for it too.
     pub(super) signalled: Arc<Mutex<Option<i32>>>,
@@ -229,7 +266,7 @@ struct NextRun {
 
 /// What the run that goes on holds: its facts, its desk, and its hold of the agent that is there, which began with the launch of the run
 /// before, as it was kept, for the new run and the new session.
-fn driving_of(
+async fn driving_of(
     host: &Host<'_>,
     from: &Life,
     params: &Params,
@@ -250,17 +287,16 @@ fn driving_of(
         Arc::clone(&facts),
         Arc::clone(&host.seams.clock),
         params.ask_wait,
+        Arc::new(super::run_life::RecordedAskTime {
+            opened: Arc::clone(opened),
+            run: run.clone(),
+        }),
         tokio::runtime::Handle::current(),
     ));
-    let launch = from
-        .driving
-        .launched()
-        .ok_or_else(|| failed("a typed clear", "the run that was cleared had no launch"))?;
-    let mut launch = launch.clone();
+    let (mut launch, _) = old_run_launch(from).await?;
     launch.run.clone_from(run);
     launch.conversation = conversation.to_string();
-    launch.owed = Vec::new();
-    launch.given_before = Vec::new();
+    launch.request = String::new();
     launch.opening.name.clone_from(session);
     let driving = Arc::new(
         Driving::new(
@@ -272,7 +308,6 @@ fn driving_of(
         )
         .reading(Arc::clone(&from.driving.reading)),
     );
-    driving.took_over(&launch);
     let _ = hold.set(Arc::clone(&driving));
     let _ = act.set(Arc::clone(&driving));
     Ok(NextRun {
@@ -281,6 +316,34 @@ fn driving_of(
         driving,
         launch,
     })
+}
+
+/// What the run that is cleared was launched with, and the conversation that the program had then, both from the run's own record: the
+/// launch of its start, and the conversation that its agent said it was in (or the one it was taken over in, or the one it was launched
+/// to resume). The reactor keeps neither.
+async fn old_run_launch(from: &Life) -> Result<(words_v2::domain::Launch, String), Failure> {
+    let events = from.opened.events(&from.params.run).await?;
+    let begun = events
+        .iter()
+        .find_map(|e| match e {
+            run_v2::domain::RunEvent::RunBegun(b) => Some(b.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| failed("a typed clear", "the run that was cleared had no launch"))?;
+    let said = events.iter().rev().find_map(|e| match e {
+        run_v2::domain::RunEvent::AgentStarted(a) if !a.conversation.is_empty() => {
+            Some(a.conversation.clone())
+        }
+        _ => None,
+    });
+    let old = said.unwrap_or_else(|| {
+        if begun.took_over.conversation.is_empty() {
+            begun.launch.conversation.clone()
+        } else {
+            begun.took_over.conversation.clone()
+        }
+    });
+    Ok((begun.launch, old))
 }
 
 /// How long the run that goes on waits for the daemon to make its key, once the end of the run before is told: the daemon makes it as the
@@ -331,6 +394,56 @@ async fn end_if_signalled(
         .map_err(|e| failed("the end of the run that goes on", e))
 }
 
+/// Whether the clear into `conversation` was told before: `from` is in that conversation already. Then what was kept since the second
+/// telling is `from`'s, and the guide is the one that is.
+async fn told_before(
+    shared: &Shared,
+    from: &Life,
+    conversation: &ConversationId,
+) -> Result<bool, Failure> {
+    if old_run_launch(from).await?.1 != conversation.to_string() {
+        return Ok(false);
+    }
+    let _ = shared.current.release(Arc::clone(&from.facts)).await;
+    shared.guides.unhold();
+    Ok(true)
+}
+
+/// The run that goes on begins, in the process and the conversation of the agent that is there.
+async fn begin_the_run(
+    from: &Life,
+    opened: &Opened,
+    launch: Launch,
+    (conversation, process): (&ConversationId, &Process),
+) -> Result<(), Failure> {
+    let run = launch.run.clone();
+    // What the old run was launched to go on with and what its agent said it was in: from the old run's own record.
+    let (_, old_conversation) = old_run_launch(from).await?;
+    let id = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_OID,
+        format!("{run}/begin").as_bytes(),
+    );
+    RunClient::new(Arc::clone(&opened.app))
+        .begin_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
+        .launch(launch)
+        .took_over(TookOver {
+            from_run: from.params.run.clone(),
+            pid: process.pid,
+            process_started: process.started.clone(),
+            conversation: conversation.to_string(),
+            // What the old run was launched to go on with; the program's id that it was started with is in the old run's own record,
+            // which the successor does not read yet.
+            old_conversation,
+        })
+        .send_with(
+            angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))
+                .within(std::time::Duration::from_secs(10)),
+        )
+        .await
+        .map(drop)
+        .map_err(|e| failed("the run that goes on", e))
+}
+
 /// The run `from` ends as cleared, and its successor begins in this process with the agent that is there.
 pub(super) async fn take_over(
     host: &Host<'_>,
@@ -338,6 +451,11 @@ pub(super) async fn take_over(
     from: &Life,
     (conversation, process): (ConversationId, Process),
 ) -> Result<Option<Life>, Failure> {
+    // The clear that the program's hook told twice: `from` is in this conversation already (the run that went on is `from`), so there is
+    // nothing to make. What was kept since the second telling is `from`'s, and the guide is the one that is.
+    if told_before(shared, from, &conversation).await? {
+        return Ok(None);
+    }
     let (session, run) = successor(&from.params.run).ok_or_else(|| {
         failed(
             "a typed clear",
@@ -353,7 +471,7 @@ pub(super) async fn take_over(
     // Held already when the program's hook recorded the clear; held here for a clear that came before the run before had begun.
     shared.current.ensure_held();
     from.facts
-        .cleared(&run)
+        .cleared_into(&run, &conversation.to_string())
         .await
         .map_err(|e| failed("the end of the run that was cleared", e))?;
     // A run that ended some other way first (a stop that came before the clear was heard) has no run that goes on.
@@ -388,32 +506,19 @@ pub(super) async fn take_over(
         desk,
         driving,
         launch,
-    } = driving_of(host, from, &params, &opened, (&hold, &act), &conversation)?;
+    } = driving_of(host, from, &params, &opened, (&hold, &act), &conversation).await?;
     shared.door.switch(desk);
+    shared.guides.switch(Arc::new(super::guide::Guide::new(
+        Arc::clone(&opened),
+        Arc::clone(&facts),
+        crate::asked::Where::of(&host.fs, host.env, host.places.root()),
+    )));
     *shared.target.lock().unwrap_or_else(PoisonError::into_inner) = Target {
         app: Arc::clone(&opened.app),
         run: run.clone(),
         driving: Arc::clone(&driving),
     };
-    let id = uuid::Uuid::new_v5(
-        &uuid::Uuid::NAMESPACE_OID,
-        format!("{run}/begin").as_bytes(),
-    );
-    RunClient::new(Arc::clone(&opened.app))
-        .begin_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
-        .launch(launch)
-        .took_over(TookOver {
-            from_run: from.params.run.clone(),
-            pid: process.pid,
-            process_started: process.started.clone(),
-            conversation: conversation.to_string(),
-        })
-        .send_with(
-            angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))
-                .within(std::time::Duration::from_secs(10)),
-        )
-        .await
-        .map_err(|e| failed("the run that goes on", e))?;
+    begin_the_run(from, &opened, launch, (&conversation, &process)).await?;
     // What the agent did while the run was being made is the new run's, and told to it first.
     shared
         .current

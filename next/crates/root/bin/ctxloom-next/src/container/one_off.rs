@@ -463,15 +463,7 @@ impl OneOffBox {
         };
         mounts.extend(self.more_mounts());
         mounts.extend(self.plugin_mounts());
-        // Where the runtime cannot hold a limit on memory the start goes on without one, and says so.
-        let memory_mb = if self.runtime.can_limit_memory() {
-            self.memory_mb
-        } else {
-            crate::tell::line(
-                "warning: the container runtime cannot limit the memory of a container here (its user has no memory controller); this one has no limit",
-            );
-            0
-        };
+        let memory_mb = self.memory_for_the_box();
         let agent = AgentBox {
             name: self.box_name(),
             image: self.image.clone(),
@@ -513,6 +505,20 @@ impl OneOffBox {
                 state.broken
             }),
         })
+    }
+}
+
+impl OneOffBox {
+    /// The memory that the box is given, in megabytes: where the runtime cannot hold a limit on it the start goes on without one (0), and says
+    /// so.
+    fn memory_for_the_box(&self) -> u32 {
+        if self.runtime.can_limit_memory() {
+            return self.memory_mb;
+        }
+        crate::tell::line(
+            "warning: the container runtime cannot limit the memory of a container here (its user has no memory controller); this one has no limit",
+        );
+        0
     }
 }
 

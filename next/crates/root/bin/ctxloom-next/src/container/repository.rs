@@ -103,10 +103,6 @@ impl BoxRepository {
     }
 
     /// The directory of the request's boxes: the repository, the file that names it and the record of what it is.
-    #[allow(
-        dead_code,
-        reason = "the bring-in, which reads and removes it, comes after this unit"
-    )]
     pub(crate) fn dir(&self) -> &Path {
         &self.dir
     }

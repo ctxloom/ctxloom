@@ -89,6 +89,8 @@ pub(crate) struct OneOffBox {
     pub companions: Vec<(String, PathBuf)>,
     /// What the companions asked for at this start: directories and variables, judged when the tree is made.
     pub asks: Vec<CompanionAsk>,
+    /// The registered companions whose program was not found on this machine: said, and not mounted.
+    pub programs_missing: Vec<String>,
     /// Where the box has a temporary directory of its own.
     pub temporary: Vec<PathBuf>,
     /// The prefixes of the variables that the engine keeps as its own, which no companion sets.
@@ -194,6 +196,7 @@ impl OneOffBox {
             asks: Vec::new(),
             own_directories: Vec::new(),
             engine_reserved: Vec::new(),
+            programs_missing: Vec::new(),
             temporary: BOX_TEMPORARY.iter().map(PathBuf::from).collect(),
             needs: Vec::new(),
             memory_mb: DEFAULT_MEMORY_MB,
@@ -412,8 +415,9 @@ impl OneOffBox {
         (env, not_set)
     }
 
-    /// What the start says of the companions that are mounted, and of each directory that is not.
-    fn say_mounted(&self, given: &Given) {
+    /// What the start says of the companions that are mounted, of each that is not, and of each directory that is not.
+    fn mounted_lines(&self, given: &Given) -> Vec<String> {
+        let mut lines = Vec::new();
         if !self.companions.is_empty() {
             // The person knows a companion by the name it is registered under, not by the program that the box runs.
             let names: Vec<&str> = self
@@ -421,10 +425,19 @@ impl OneOffBox {
                 .iter()
                 .map(|(n, _)| n.strip_prefix("ctxloom-companion-").unwrap_or(n))
                 .collect();
-            crate::tell::line(&self.told(&mounted_line(&names, given)));
+            lines.push(mounted_line(&names, given));
         }
-        for line in &given.not_mounted {
-            crate::tell::line(&self.told(line));
+        lines.extend(self.programs_missing.iter().map(|name| {
+            format!("not mounted: the program of {name} was not found, so the agent has none of it")
+        }));
+        lines.extend(given.not_mounted.iter().cloned());
+        lines.into_iter().map(|l| self.told(&l)).collect()
+    }
+
+    /// Says them: once the box's way and tree are made and its mounts are what they will be, and of those mounts alone.
+    fn say_mounted(&self, given: &Given) {
+        for line in self.mounted_lines(given) {
+            crate::tell::line(&line);
         }
     }
 
@@ -547,7 +560,6 @@ impl OneOffBox {
             crate::tell::line(&line);
         }
         let given = self.judge_asks(&tree_made_of);
-        self.say_mounted(&given);
         let spec = WaySpec {
             probe_image: self.image.clone(),
             sites: Sites::Open,
@@ -568,7 +580,9 @@ impl OneOffBox {
         };
         mounts.extend(self.more_mounts());
         mounts.extend(self.plugin_mounts());
-        mounts.extend(given.mounts);
+        mounts.extend(given.mounts.clone());
+        // Said of what the box is made with, and only then: the way out and the tree are there, and what was judged is what is mounted.
+        self.say_mounted(&given);
         let memory_mb = self.memory_for_the_box();
         let (env, not_set) = self.environment_and_notes(command, &url);
         for line in not_set {
@@ -740,8 +754,12 @@ impl OneOffBox {
                 .map_err(|e| format!("{what}: {e}"))
         };
         let gone = if running("asking whether it runs")? {
-            // A box that ended by itself between the look and the kill is refused the kill: what counts is that it does not run.
+            // A box that ended by itself between the look and the kill is refused the kill: what counts is that it does not run. One that
+            // the kill could not end is removed by force all the same, which ends it; only if it still runs then is it not gone.
             let killed = self.runtime.kill(&name);
+            if killed.is_err() && running("asking again").unwrap_or(true) {
+                let _ = self.remove_box(&name);
+            }
             let still = running("asking again");
             if let (Err(e), Ok(true)) = (&killed, &still) {
                 return Err(format!("ending it: {e}"));
@@ -755,14 +773,19 @@ impl OneOffBox {
         };
         // Removed too, when it is not running: an ended box that stays still holds its network. One that is not there is no failure.
         if gone.is_ok() {
-            let _ = self.runtime.remove(&Labelled {
-                kind: Kind::Container,
-                id: name.clone(),
-                name,
-                owner: self.claim.id.clone(),
-            });
+            let _ = self.remove_box(&name);
         }
         gone
+    }
+
+    /// Removes the agent's box by force: what ends it if it runs.
+    fn remove_box(&self, name: &str) -> Result<(), container_ports::RuntimeError> {
+        self.runtime.remove(&Labelled {
+            kind: Kind::Container,
+            id: name.to_owned(),
+            name: name.to_owned(),
+            owner: self.claim.id.clone(),
+        })
     }
 }
 
@@ -774,18 +797,35 @@ fn close_way(
     runtime: &dyn ContainerRuntime,
     log: Option<(Arc<dyn Fs>, PathBuf)>,
 ) {
-    let mut held = cell.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(way) = held.take() {
-        let (said, ended) = containers.end_way(runtime, &way);
+    let ended = keep_until_gone(cell, |way| {
+        let (said, ended) = containers.end_way(runtime, way);
         if let Some((fs, at)) = &log {
             proxy_watch::append(fs, at, &said);
         }
-        if let Err(e) = ended {
-            crate::tell::line(&format!(
-                "the way out of the box could not be taken away: {e}"
-            ));
-        }
+        ended
+    });
+    if let Err(e) = ended {
+        crate::tell::line(&format!(
+            "the way out of the box could not be taken away, and stays until it is: {e}"
+        ));
     }
+}
+
+/// Ends what `cell` holds with `end`; what could not be ended is put back, so that the next end tries it again and the way is kept until
+/// it is gone.
+fn keep_until_gone<T, E>(
+    cell: &Mutex<Option<T>>,
+    end: impl FnOnce(&T) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut held = cell.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(way) = held.take() else {
+        return Ok(());
+    };
+    let ended = end(&way);
+    if ended.is_err() {
+        *held = Some(way);
+    }
+    ended
 }
 
 #[cfg(test)]

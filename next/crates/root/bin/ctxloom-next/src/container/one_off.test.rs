@@ -725,3 +725,84 @@ fn the_persons_own_checkout_and_the_worktrees_of_its_version_control_are_never_g
         given.not_mounted
     );
 }
+
+#[test]
+fn the_start_says_of_each_companion_and_directory_what_became_of_it_and_a_program_that_was_not_found_is_named(
+) {
+    use crate::container::asks::{Given, Listed};
+    let mut rig = rig();
+    rig.start.programs_missing = vec!["gone".to_owned()];
+    rig.start.companions = vec![(
+        "ctxloom-companion-acme".to_owned(),
+        PathBuf::from("/opt/acme"),
+    )];
+    let given = Given {
+        mounts: Vec::new(),
+        listed: vec![Listed {
+            companion: "acme".to_owned(),
+            path: PathBuf::from("/data/a"),
+            real: PathBuf::from("/data/a"),
+            writable: false,
+        }],
+        not_mounted: vec!["not mounted: /x for acme, because it does not exist".to_owned()],
+    };
+    assert_eq!(
+        rig.start.mounted_lines(&given),
+        [
+            "mounted: acme; for acme /data/a (read-only)",
+            "not mounted: the program of gone was not found, so the agent has none of it",
+            "not mounted: /x for acme, because it does not exist",
+        ]
+    );
+}
+
+#[test]
+fn a_box_that_the_kill_could_not_end_is_removed_by_force_and_is_gone_when_it_no_longer_runs() {
+    let rig = rig();
+    let name = rig.start.box_name();
+    {
+        let mut state = rig.fake.state();
+        state.running_after_failed_start.insert(name.clone());
+        state.refuse_kill = Some("conmon exited prematurely".to_owned());
+    }
+    assert_eq!(rig.start.box_is_gone(), Ok(()));
+    let state = rig.fake.state();
+    assert!(state.killed.contains(&name));
+    assert!(state.removed.iter().any(|r| r.name == name));
+}
+
+#[test]
+fn a_box_that_neither_the_kill_nor_the_removal_ends_is_not_said_to_be_gone() {
+    let rig = rig();
+    let name = rig.start.box_name();
+    // The runtime says that it runs and takes no end (its own word of why is the fake's `cannot_say`, for a look that fails).
+    {
+        let mut state = rig.fake.state();
+        state.running_after_failed_start.insert(name.clone());
+        state.refuse_kill = Some("no".to_owned());
+        state.cannot_say = Some("socket out of reach".to_owned());
+    }
+    assert!(rig.start.box_is_gone().is_err());
+}
+
+#[test]
+fn a_way_that_could_not_be_taken_away_is_kept_and_taken_again_until_it_is_gone() {
+    let cell = std::sync::Mutex::new(Some(7u8));
+    let mut tries = 0;
+    let mut end = |way: &u8| {
+        tries += 1;
+        assert_eq!(*way, 7);
+        if tries < 3 {
+            Err("not yet")
+        } else {
+            Ok(())
+        }
+    };
+    assert_eq!(super::keep_until_gone(&cell, &mut end), Err("not yet"));
+    assert!(cell.lock().unwrap().is_some());
+    assert_eq!(super::keep_until_gone(&cell, &mut end), Err("not yet"));
+    assert_eq!(super::keep_until_gone(&cell, &mut end), Ok(()));
+    assert!(cell.lock().unwrap().is_none());
+    assert_eq!(super::keep_until_gone(&cell, &mut end), Ok(()));
+    assert_eq!(tries, 3, "a way that is gone is not ended again");
+}

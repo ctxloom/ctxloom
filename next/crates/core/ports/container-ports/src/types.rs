@@ -124,6 +124,47 @@ pub struct AgentBox {
     pub command: Vec<String>,
 }
 
+/// A box that writes a stream (the second box, which brings out what an agent committed): the wall of every box, no network, no
+/// environment of the person's, no login, no worktree, and nothing that is writable but a small scratch. It sees only the directories it
+/// is given, each read-only and at the path it has outside. What it writes on its output is read as bytes, up to a size and a time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamBox {
+    pub name: String,
+    /// The image's id.
+    pub image: String,
+    /// Every one of ctxloom's labels, the owner's among them (`LABEL_OWNER`), by which a killed command's box is found.
+    pub labels: Vec<(String, String)>,
+    pub read_only: Vec<PathBuf>,
+    pub command: Vec<String>,
+    /// What it is given on its input, after which the input is closed.
+    pub input: Vec<u8>,
+    /// The most that it may write on its output; it is ended by its name when it says more.
+    pub max_bytes: u64,
+    /// How long it has; it is ended by its name when the time is over.
+    pub within: Duration,
+}
+
+/// Why the end of a stream box was not its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// It said more than it was allowed: the rest was thrown away and the box was ended by its name.
+    TooLong,
+    /// Its time was over: the box was ended by its name.
+    TimedOut,
+}
+
+/// How a stream box ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamOutcome {
+    /// The command's exit code; none when the box was ended.
+    pub exit: Option<i32>,
+    /// What it said on its error output, as far as a few kilobytes of it go.
+    pub stderr: String,
+    /// How many bytes reached the sink.
+    pub bytes: u64,
+    pub cut: Option<Cut>,
+}
+
 /// What an agent's box takes in and says: its input, and its two outputs, each a stream.
 pub struct AgentPipes {
     pub stdin: Box<dyn Write + Send>,

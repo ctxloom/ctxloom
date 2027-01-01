@@ -24,10 +24,10 @@ pub use error::{diagnostic_samples, ProxyError, RuntimeError, EN_US};
 pub use types::HoleNetwork;
 pub use types::{
     AgentBox, AgentPipes, BoxNetwork, BoxOutcome, BoxRun, BuildContext, Claim, ClosedNetwork,
-    Connection, Containerfile, DevcontainerFile, ImageBuild, ImageFacts, Kind, Labelled, Mount,
-    NetworkFacts, NetworkKind, NetworkMake, Outcome, OutwardNetwork, RunningBox, ServiceBox,
-    ServiceNetwork, LABEL_IMAGE, LABEL_OWNER, LABEL_PROGRAM, LABEL_PROXY, LABEL_PROXY_SHA256,
-    LABEL_VERSION,
+    Connection, Containerfile, Cut, DevcontainerFile, ImageBuild, ImageFacts, Kind, Labelled,
+    Mount, NetworkFacts, NetworkKind, NetworkMake, Outcome, OutwardNetwork, RunningBox, ServiceBox,
+    ServiceNetwork, StreamBox, StreamOutcome, LABEL_IMAGE, LABEL_OWNER, LABEL_PROGRAM, LABEL_PROXY,
+    LABEL_PROXY_SHA256, LABEL_VERSION,
 };
 pub use way_out::Control;
 #[cfg(feature = "test-support")]
@@ -80,6 +80,15 @@ pub trait ContainerRuntime: Send + Sync {
         &self,
         agent: &AgentBox,
     ) -> Result<(Arc<dyn RunningBox>, AgentPipes), RuntimeError>;
+
+    /// A box that writes a stream: made, given its input, started, and its output written to `sink` as bytes, at most `run.max_bytes` of
+    /// it and for at most `run.within`; past either it is ended by its name (the rest of what it says is thrown away) and the outcome says
+    /// which. The box is removed whatever came of it.
+    fn run_stream(
+        &self,
+        run: &StreamBox,
+        sink: &mut dyn std::io::Write,
+    ) -> Result<StreamOutcome, RuntimeError>;
 
     /// A closed network: one that leads nowhere, without an address of the runtime's own on it.
     fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError>;

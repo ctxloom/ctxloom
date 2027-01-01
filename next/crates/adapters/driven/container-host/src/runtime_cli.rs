@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use container_ports::{
-    AgentBox, AgentPipes, BoxOutcome, BoxRun, BuildContext, ContainerRuntime, Containerfile,
+    AgentBox, AgentPipes, BoxOutcome, BoxRun, BuildContext, ContainerRuntime, Containerfile, Cut,
     ImageBuild, ImageFacts, Kind, Labelled, NetworkFacts, NetworkMake, RunningBox, Runtime,
-    RuntimeError, ServiceBox,
+    RuntimeError, ServiceBox, StreamBox, StreamOutcome,
 };
 use file_system::{Fs, Perms};
 use os::Mode;
@@ -428,6 +428,36 @@ impl ContainerRuntime for CliRuntime {
         ))
     }
 
+    fn run_stream(
+        &self,
+        run: &StreamBox,
+        sink: &mut dyn std::io::Write,
+    ) -> Result<StreamOutcome, RuntimeError> {
+        for path in &run.read_only {
+            if !args::mount_path_is_plain(path) {
+                return Err(RuntimeError::MountNotAllowed {
+                    path: path.display().to_string(),
+                });
+            }
+        }
+        let runtime = self.program.runtime;
+        self.program.ok(
+            &args::create_stream(runtime, run, user_of_the_person()),
+            ASK_WITHIN,
+            "make a box",
+        )?;
+        let streamed = self.stream_of(run, sink);
+        // A box is removed whatever came of it: it ended, was ended by its name, or could not be started.
+        let removed = self.program.ok(
+            &args::remove_container(runtime, &run.name),
+            REMOVE_WITHIN,
+            "remove a box",
+        );
+        let outcome = streamed?;
+        removed?;
+        Ok(outcome)
+    }
+
     fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError> {
         self.program.ok(
             &args::network_create(self.program.runtime, make),
@@ -569,7 +599,96 @@ impl ContainerRuntime for CliRuntime {
     }
 }
 
+/// How much of what a stream box says on its error output is kept.
+const STDERR_KEPT: usize = 16 * 1024;
+
 impl CliRuntime {
+    /// Starts the box attached, gives it its input and reads its output into `sink`: past the size or the time it is ended by its name.
+    fn stream_of(
+        &self,
+        run: &StreamBox,
+        sink: &mut dyn std::io::Write,
+    ) -> Result<StreamOutcome, RuntimeError> {
+        use std::io::Read as _;
+        use std::sync::atomic::AtomicBool;
+        use std::sync::mpsc;
+
+        let (piped, mut pipes) = self.program.piped(&args::start_agent(&run.name))?;
+        let said = |what: String| self.unexpected(format!("the box {}: {what}", run.name));
+        // The input is given and closed: a box that reads to its end finds it.
+        let given = pipes
+            .stdin
+            .write_all(&run.input)
+            .and_then(|()| pipes.stdin.flush());
+        drop(pipes.stdin);
+        let too_long = AtomicBool::new(false);
+        let timed_out = AtomicBool::new(false);
+        let (done, waiting) = mpsc::channel::<()>();
+        let mut bytes = 0u64;
+        let mut written: Result<(), std::io::Error> = Ok(());
+        let (stderr, ended) = std::thread::scope(|scope| {
+            // The time: when it is over the box is ended by its name, and what it said up to then stays.
+            let timed = &timed_out;
+            let watch = scope.spawn(move || {
+                if waiting
+                    .recv_timeout(run.within)
+                    .is_err_and(|e| e == mpsc::RecvTimeoutError::Timeout)
+                {
+                    timed.store(true, Ordering::SeqCst);
+                    let _ = ContainerRuntime::kill(self, &run.name);
+                }
+            });
+            let error_output = scope.spawn(|| {
+                let mut kept = Vec::new();
+                let _ = pipes
+                    .stderr
+                    .by_ref()
+                    .take(STDERR_KEPT as u64)
+                    .read_to_end(&mut kept);
+                // What is not kept is still read, so that the box never waits for somebody to read it.
+                let _ = std::io::copy(&mut pipes.stderr, &mut std::io::sink());
+                String::from_utf8_lossy(&kept).into_owned()
+            });
+            let mut chunk = vec![0u8; 64 * 1024];
+            loop {
+                let n = match pipes.stdout.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                let room = run.max_bytes.saturating_sub(bytes);
+                let take = usize::try_from(room).map_or(n, |room| room.min(n));
+                if take > 0 && written.is_ok() {
+                    written = sink.write_all(&chunk[..take]);
+                    bytes += take as u64;
+                }
+                // Past the limit nothing is kept, and the box is ended; what it still says is read and thrown away.
+                if take < n && !too_long.swap(true, Ordering::SeqCst) {
+                    let _ = ContainerRuntime::kill(self, &run.name);
+                }
+            }
+            let ended = piped.wait();
+            let _ = done.send(());
+            let _ = watch.join();
+            (error_output.join().unwrap_or_default(), ended)
+        });
+        given.map_err(|e| said(format!("it was not given its input: {e}")))?;
+        written.map_err(|e| said(format!("what it said could not be kept: {e}")))?;
+        let status = ended.map_err(|e| said(format!("waiting for it: {e}")))?;
+        let cut = if too_long.load(Ordering::SeqCst) {
+            Some(Cut::TooLong)
+        } else if timed_out.load(Ordering::SeqCst) {
+            Some(Cut::TimedOut)
+        } else {
+            None
+        };
+        Ok(StreamOutcome {
+            exit: status.code(),
+            stderr,
+            bytes,
+            cut,
+        })
+    }
+
     fn network_facts(&self, name: &str) -> Result<NetworkFacts, RuntimeError> {
         let ran = self.program.ok(
             &args::network_inspect_all(name),

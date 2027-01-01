@@ -218,6 +218,32 @@ fn a_git_that_finishes_within_its_limit_is_not_disturbed() {
     assert_eq!(ran.stdout.len(), 200_000);
 }
 
+/// The same runner with another limit is killed at that limit.
+#[test]
+fn a_runner_with_a_tighter_limit_is_killed_at_that_limit() {
+    if !runs_scripts() {
+        return;
+    }
+    let (dir, git) = stub("#!/bin/sh\nexec sleep 30\n", Duration::from_secs(60));
+    let tight = git.clone().limited(TINY);
+    let failure = tight
+        .run(&Invocation::new(Some(dir.root()), &["status"]))
+        .unwrap_err();
+    assert!(
+        matches!(failure, Failure::TimedOut(t) if t == TINY),
+        "{failure:?}"
+    );
+    // The origin has its own limit still: a quick command ends well.
+    let (dir, quick) = stub("#!/bin/sh\necho ok\n", Duration::from_secs(60));
+    let ran = quick
+        .clone()
+        .limited(Duration::from_secs(30))
+        .run(&Invocation::new(Some(dir.root()), &["status"]))
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "ok");
+    let _ = git;
+}
+
 /// A helper process git started, holding its pipes, is killed along with a git that timed out.
 #[test]
 fn a_helper_the_git_started_is_killed_with_it() {

@@ -170,11 +170,7 @@ impl BoxRepository {
         )?;
         // What is brought in later goes against this, and a ref of ours on it keeps `git gc` from taking what the box borrows.
         ask.text(
-            &[
-                "update-ref",
-                &format!("refs/ctxloom/in/{}", site.worker),
-                parts.base,
-            ],
+            &["update-ref", &BoxRepository::in_ref(site), parts.base],
             project,
         )?;
         Ok(())
@@ -255,6 +251,23 @@ impl BoxRepository {
             write: false,
         });
         mounts
+    }
+
+    /// What the second box has: the project's version control, what it borrows from (looked at now: a repository that an earlier command
+    /// left is read by a later one), and the repository; nothing writable, and no worktree.
+    pub(crate) fn mounts_read_only(&self, fs: &Arc<dyn Fs>) -> Result<Vec<PathBuf>, String> {
+        if self.common.as_os_str().is_empty() {
+            return Err("the project's version control is not known".to_owned());
+        }
+        let mut all = vec![self.common.clone()];
+        all.extend(borrowed_by(fs, &self.common.join("objects"))?);
+        all.push(self.path());
+        Ok(all)
+    }
+
+    /// The ref of the project that names what was last brought in, and keeps what the box borrows from being taken by `git gc`.
+    pub(crate) fn in_ref(site: &WorkerSite) -> String {
+        format!("refs/ctxloom/in/{}", site.worker)
     }
 }
 

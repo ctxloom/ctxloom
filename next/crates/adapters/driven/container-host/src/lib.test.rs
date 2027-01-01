@@ -685,3 +685,137 @@ mod agent {
         }
     }
 }
+
+fn a_stream(max_bytes: u64, within: Duration) -> container_ports::StreamBox {
+    container_ports::StreamBox {
+        name: "ctxloom-next-o1-second".into(),
+        image: "sha256:aa11".into(),
+        labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+        read_only: vec![PathBuf::from("/boxes/otter/repository")],
+        command: vec!["sh".into(), "-c".into(), "true".into()],
+        input: b"what it is given\n".to_vec(),
+        max_bytes,
+        within,
+    }
+}
+
+/// The second box's output reaches the sink as bytes, its input is what it was given, what it said on the error output is kept, and
+/// the box is removed after it.
+#[test]
+fn a_stream_box_writes_what_it_says_into_the_sink_and_is_removed_after_it() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        "case \"$1\" in start) cat >/dev/null; printf 'bundle\\000bytes'; echo oops >&2; exit 3;; esac",
+    );
+    let mut sink: Vec<u8> = Vec::new();
+    let outcome = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .run_stream(&a_stream(1024, Duration::from_secs(30)), &mut sink)
+        .unwrap();
+    assert_eq!(sink, b"bundle\0bytes");
+    assert_eq!(outcome.exit, Some(3));
+    assert_eq!(outcome.bytes, 12);
+    assert_eq!(outcome.stderr.trim(), "oops");
+    assert!(outcome.cut.is_none());
+    let log = lab.logged();
+    assert!(
+        log[0].starts_with("create --name ctxloom-next-o1-second "),
+        "{log:?}"
+    );
+    assert_eq!(
+        log[1],
+        "start --attach --interactive ctxloom-next-o1-second"
+    );
+    assert_eq!(log[2], "rm --force --ignore ctxloom-next-o1-second");
+}
+
+/// A stream that is longer than its limit is cut: nothing past the limit reaches the sink, and the box is ended by its name.
+#[test]
+fn a_stream_that_is_longer_than_its_limit_is_cut_and_its_box_is_ended_by_its_name() {
+    let lab = Lab::new();
+    let wake = lab.root.join("wake");
+    lab.runtime(
+        "podman",
+        &format!(
+            "case \"$1\" in start) cat >/dev/null; head -c 5000 /dev/zero; read _ < '{0}';; kill) echo > '{0}';; esac",
+            wake.display()
+        ),
+    );
+    std::process::Command::new("mkfifo")
+        .arg(&wake)
+        .status()
+        .unwrap();
+    let mut sink: Vec<u8> = Vec::new();
+    let outcome = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .run_stream(&a_stream(1000, Duration::from_secs(30)), &mut sink)
+        .unwrap();
+    assert_eq!(outcome.cut, Some(container_ports::Cut::TooLong));
+    assert!(sink.len() <= 1000, "{}", sink.len());
+    assert!(
+        lab.logged()
+            .iter()
+            .any(|l| l == "kill ctxloom-next-o1-second"),
+        "{:?}",
+        lab.logged()
+    );
+    assert_eq!(
+        lab.logged().last().unwrap(),
+        "rm --force --ignore ctxloom-next-o1-second"
+    );
+}
+
+/// A box that says nothing and does not end is ended by its name when its time is over, and removed.
+#[test]
+fn a_stream_box_that_outlasts_its_time_is_ended_by_its_name_and_removed() {
+    let lab = Lab::new();
+    let wake = lab.root.join("wake");
+    lab.runtime(
+        "podman",
+        &format!(
+            "case \"$1\" in start) cat >/dev/null; read _ < '{0}';; kill) echo > '{0}';; esac",
+            wake.display()
+        ),
+    );
+    std::process::Command::new("mkfifo")
+        .arg(&wake)
+        .status()
+        .unwrap();
+    let mut sink: Vec<u8> = Vec::new();
+    let outcome = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .run_stream(&a_stream(1000, Duration::from_millis(50)), &mut sink)
+        .unwrap();
+    assert_eq!(outcome.cut, Some(container_ports::Cut::TimedOut));
+    assert!(lab
+        .logged()
+        .iter()
+        .any(|l| l == "kill ctxloom-next-o1-second"));
+    assert_eq!(
+        lab.logged().last().unwrap(),
+        "rm --force --ignore ctxloom-next-o1-second"
+    );
+}
+
+/// A path that a runtime's option could misread is refused by name before anything is made.
+#[test]
+fn a_stream_box_with_a_path_that_an_option_could_misread_is_refused_before_it_is_made() {
+    let lab = Lab::new();
+    lab.runtime("podman", "true");
+    let mut run = a_stream(1000, Duration::from_secs(1));
+    run.read_only = vec![PathBuf::from("/boxes/a:rw")];
+    let refused = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .run_stream(&run, &mut Vec::new())
+        .unwrap_err();
+    assert!(
+        matches!(refused, RuntimeError::MountNotAllowed { .. }),
+        "{refused:?}"
+    );
+    assert!(lab.logged().is_empty(), "{:?}", lab.logged());
+}

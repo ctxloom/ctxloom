@@ -200,6 +200,12 @@ impl Runner {
         self
     }
 
+    /// The same, with `timeout` as the limit of each invocation: the runner of a step that is given more or less time than the rest.
+    pub fn limited(mut self, timeout: Duration) -> Runner {
+        self.timeout = timeout;
+        self
+    }
+
     /// The same, waiting `grace` for a finished git's output.
     pub fn drain_grace(mut self, grace: Duration) -> Runner {
         self.drain_grace = grace;

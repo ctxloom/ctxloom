@@ -14,9 +14,13 @@ use crate::{
     DevcontainerFile, Fetched, ImageBuild, ImageFacts, Kind, Labelled, MachineAddresses,
     NetworkFacts, NetworkMake, Owners, Placed, PlanFile, ProjectFiles, ProxyError, ReleasePin,
     Releases, RunFiles, RunningBox, Runtime, RuntimeError, RuntimeFacts, Runtimes, ServiceBox,
+    StreamBox, StreamOutcome,
 };
 
 type OnBox = Box<dyn FnMut(&BoxRun) -> Result<BoxOutcome, RuntimeError> + Send>;
+type OnStream = Box<
+    dyn FnMut(&StreamBox, &mut dyn std::io::Write) -> Result<StreamOutcome, RuntimeError> + Send,
+>;
 
 /// What a [`FakeRuntime`] holds, for a test to set and to read.
 #[derive(Default)]
@@ -60,6 +64,10 @@ pub struct FakeState {
     pub killed: Vec<String>,
     /// What a box says when another box runs: (the end of the running box's name, the box that says it, the line it adds to its log).
     pub said_when_run: Vec<(String, String, String)>,
+    /// The stream boxes that were run, in order.
+    pub streams: Vec<StreamBox>,
+    /// How a stream box answers: what it writes into the sink and how it ends. By default it says nothing and ends well.
+    pub on_stream: Option<OnStream>,
     /// The ranges that the runtime's networks have.
     pub subnets: Vec<String>,
     /// The words of a refusal to make a network that has a range, one for each make that is to be refused, in order: the way a runtime
@@ -211,6 +219,25 @@ impl ContainerRuntime for FakeRuntime {
                 stderr: Box::new(std::io::Cursor::new(complained.into_bytes())),
             },
         ))
+    }
+
+    fn run_stream(
+        &self,
+        run: &StreamBox,
+        sink: &mut dyn std::io::Write,
+    ) -> Result<StreamOutcome, RuntimeError> {
+        let mut state = self.state();
+        state.calls.push("run_stream".into());
+        state.streams.push(run.clone());
+        match state.on_stream.as_mut() {
+            Some(on_stream) => on_stream(run, sink),
+            None => Ok(StreamOutcome {
+                exit: Some(0),
+                stderr: String::new(),
+                bytes: 0,
+                cut: None,
+            }),
+        }
     }
 
     fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError> {

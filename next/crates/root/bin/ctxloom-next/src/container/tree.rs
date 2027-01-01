@@ -402,11 +402,6 @@ impl OneOffTree {
         &self.tree.work_dir
     }
 
-    #[allow(dead_code, reason = "for the commands that come after this unit")]
-    pub(crate) fn folder(&self) -> &Path {
-        &self.tree.folder
-    }
-
     /// What the start tells the person of the tree, for the standard error.
     pub(crate) fn lines(&self) -> Vec<String> {
         let base: String = self.tree.base.chars().take(8).collect();
@@ -443,15 +438,6 @@ impl OneOffTree {
         // The project's version control as a whole read-only, the box's own repository, and the file that names it over `.git`.
         mounts.extend(self.repository.mounts());
         mounts
-    }
-
-    /// The box's own repository.
-    #[allow(
-        dead_code,
-        reason = "the bring-in, which reads it, comes after this unit"
-    )]
-    pub(crate) fn repository(&self) -> &BoxRepository {
-        &self.repository
     }
 
     /// The directories between the tree's top and the working directory, the working directory last: none when the project is the
@@ -829,6 +815,32 @@ impl OneOffTree {
                 crate::tell::visible(&e.to_string(), 500)
             )),
         }
+    }
+}
+
+/// What the bring-in reads of the tree: the end of a request and the next start use it, in the unit after this one.
+#[allow(
+    dead_code,
+    reason = "the end of a request and the next start bring in with it, in the unit after this one"
+)]
+impl OneOffTree {
+    /// The tree's top.
+    pub(crate) fn folder(&self) -> &Path {
+        &self.tree.folder
+    }
+
+    /// The request's branch, and the commit it started at.
+    pub(crate) fn branch(&self) -> &str {
+        &self.tree.branch
+    }
+
+    pub(crate) fn base(&self) -> &str {
+        &self.tree.base
+    }
+
+    /// The box's own repository.
+    pub(crate) fn repository(&self) -> &BoxRepository {
+        &self.repository
     }
 }
 

@@ -1,0 +1,708 @@
+//! Bringing in what an agent in a container committed (ISO-WORK-001 to 004): a second box reads the box's repository and writes a
+//! bundle on its output, which is read as a stream, looked at by its first lines, fetched with every check of git's on into a throwaway
+//! repository of ctxloom's own (the quarantine), and only from there into the project. Git outside never runs in the box's repository,
+//! and what does not pass leaves nothing in the project.
+//!
+//! The agent's own branch goes first and alone, against the last commit that was brought in (and no more than that: what the project
+//! has otherwise is no measure for a branch that was moved). Then, in a second bundle, the rest: other branches that are new or moved,
+//! a commit that HEAD alone is on, and the stash entry; a tag is only named.
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use container_ports::{ContainerRuntime, Cut, StreamBox, LABEL_OWNER};
+use file_system::{Fs, Open, Perms};
+use git_cli::{Failure, Invocation, Runner};
+use os::Mode;
+use tree_ports::WorkerSite;
+
+use super::repository::BoxRepository;
+use crate::tell::visible;
+
+/// How much a second box may write, how long it has, and how long each git step of the bring-in has.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    pub bytes: u64,
+    pub second_box: Duration,
+    pub git: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            bytes: 1 << 30,
+            second_box: Duration::from_secs(60),
+            git: Duration::from_secs(120),
+        }
+    }
+}
+
+/// What came of a bring-in: what the person is told, and why the repository has to stay if it does.
+#[derive(Debug, Default)]
+pub(crate) struct Brought {
+    pub lines: Vec<String>,
+    pub stays: Option<String>,
+}
+
+/// What a second box does, as the shell of the image runs it (`sh -c SCRIPT sh MODE REPOSITORY BRANCH LAST`): it names where the
+/// branch stands on its error output, and writes one bundle on its output, or none when nothing is new. Everything that comes from the
+/// repository is data for it: a name is never put into a command line of the shell, only handed to git. `own` brings the branch, against
+/// the last commit that was brought in. `others` is given the refs of the start on its input, and brings every branch that is new or
+/// moved, the stash and a detached HEAD; a tag is named on the error output and not put in the bundle.
+pub(crate) const SCRIPT: &str = r#"
+t=$(mktemp -d) || exit 2
+export GIT_DIR="$2" HOME="$t" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+mode=$1; branch=$3; last=$4
+note() { printf 'ctxloom: %s\n' "$*" >&2; }
+for d in rebase-merge rebase-apply; do
+  if [ -e "$GIT_DIR/$d" ]; then note half rebase; break; fi
+done
+case "$mode" in
+own)
+  tip=$(git rev-parse --verify --quiet "refs/heads/$branch^{commit}") || { note no-branch; exit 0; }
+  note "tip $tip"
+  n=$(git rev-list --count "$tip" --not "$last") || exit 2
+  [ "$n" = 0 ] && exit 0
+  exec git bundle create - "refs/heads/$branch" --not "$last"
+  ;;
+others)
+  cat > "$t/start"
+  git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags refs/stash > "$t/now" || exit 2
+  grep -vxFf "$t/start" "$t/now" > "$t/changed"
+  refs=""
+  while read -r id name; do
+    case "$name" in
+      "refs/heads/$branch") ;;
+      refs/heads/*|refs/stash) refs="$refs $name" ;;
+      refs/tags/*) note "tag ${name#refs/tags/}" ;;
+    esac
+  done < "$t/changed"
+  git symbolic-ref --quiet HEAD >/dev/null || refs="$refs HEAD"
+  [ -n "$refs" ] || exit 0
+  cut -d' ' -f1 "$t/start" > "$t/not"
+  n=$(git rev-list --count $refs --not "$last" $(cat "$t/not")) || exit 2
+  [ "$n" = 0 ] && exit 0
+  exec git bundle create - $refs --not "$last" $(cat "$t/not")
+  ;;
+*) exit 2 ;;
+esac
+"#;
+
+/// How much of a bundle is read to look at its head.
+const HEAD_MAX: usize = 1 << 20;
+/// How many names of the box's own are told, at most.
+const NAMES_MAX: usize = 50;
+/// How many other branches are brought in, at most.
+const OTHERS_MAX: usize = 100;
+/// How long one name of the box's own may be in a line.
+const NAME_MAX: usize = 200;
+
+/// One bring-in: what it needs of the machine and of the request.
+pub(crate) struct Bring<'a> {
+    pub fs: &'a Arc<dyn Fs>,
+    /// The runner of the machine's git: it is made contained here, and limited.
+    pub git: &'a Runner,
+    pub runtime: &'a dyn ContainerRuntime,
+    /// The id of the image of the agent's box, which the second box is made from.
+    pub image: &'a str,
+    pub owner: &'a str,
+    pub site: &'a WorkerSite,
+    pub repository: &'a BoxRepository,
+    /// The tree's top: what was not committed lies there.
+    pub folder: &'a Path,
+    pub branch: &'a str,
+    pub base: &'a str,
+    pub limits: Limits,
+}
+
+/// What a second box said on its error output, as far as it is understood.
+#[derive(Debug, Default)]
+struct Report {
+    tip: Option<String>,
+    tags: Vec<String>,
+    half_done: bool,
+}
+
+/// The head of a bundle: what it names, read by eye before git is asked.
+#[derive(Debug)]
+struct Head {
+    refs: Vec<(String, String)>,
+}
+
+impl Bring<'_> {
+    /// Brings in what the box committed. What the person is told is in the lines, and a reason that the repository has to stay in
+    /// `stays`: nothing of the project was changed then, but what was fetched and checked before the step that failed.
+    pub(crate) fn run(&self) -> Brought {
+        let mut brought = Brought::default();
+        if let Err(why) = self.all(&mut brought) {
+            brought.stays = Some(why);
+        }
+        // What the box wrote is told through one function, whatever way the bring-in took.
+        brought.lines = brought.lines.iter().map(|l| visible(l, 2000)).collect();
+        brought.stays = brought.stays.map(|s| visible(&s, 2000));
+        self.clear_scratch();
+        brought
+    }
+
+    fn all(&self, brought: &mut Brought) -> Result<(), String> {
+        let format = self.git_text(
+            &self.site.orchestrator_dir,
+            &["rev-parse", "--show-object-format"],
+        )?;
+        let in_ref = BoxRepository::in_ref(self.site);
+        let last = self
+            .git_text(
+                &self.site.orchestrator_dir,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{in_ref}^{{commit}}"),
+                ],
+            )
+            .unwrap_or_else(|_| self.base.to_owned());
+        let scratch = self.repository.dir().join("in");
+        self.fs
+            .create_dir_all(&scratch, Mode::DIR)
+            .map_err(|e| format!("{}: {e}", scratch.display()))?;
+        // The agent's own branch, first and alone.
+        let (report, bundle) = self.second_box("own", &last, b"", &scratch)?;
+        if report.half_done {
+            brought.lines.push(
+                "a rebase was half done in its repository; its files and commits are there"
+                    .to_owned(),
+            );
+        }
+        let now = match bundle {
+            Some(path) => {
+                let head = self.head_of(&path, &format)?;
+                let want = format!("refs/heads/{}", self.branch);
+                if head.refs.len() != 1 || head.refs[0].1 != want {
+                    return Err(format!(
+                        "the bundle of its branch names more than {want}: {}",
+                        head.refs
+                            .iter()
+                            .map(|(_, n)| n.as_str())
+                            .take(NAMES_MAX)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+                self.take_in(&path, &format, "own", &[(&want, &in_ref)])?;
+                Some(self.git_text(
+                    &self.site.orchestrator_dir,
+                    &["rev-parse", "--verify", &format!("{in_ref}^{{commit}}")],
+                )?)
+            }
+            // Nothing is new in its range: where the branch stands is the box's word, and it is taken only where it is a commit that
+            // the last one was brought in on or is.
+            None => match report.tip {
+                Some(tip) if self.is_ancestor(&tip, &last)? => Some(tip),
+                Some(_) | None => None,
+            },
+        };
+        if let Some(tip) = &now {
+            self.move_branch(tip, brought)?;
+        }
+        // The rest, in a bundle of its own: damage there does not hold up what came in above.
+        let after = self
+            .git_text(
+                &self.site.orchestrator_dir,
+                &["rev-parse", "--verify", &format!("{in_ref}^{{commit}}")],
+            )
+            .unwrap_or(last);
+        let start = self
+            .fs
+            .read(&self.repository.start_refs())
+            .map_err(|e| format!("{}: {e}", self.repository.start_refs().display()))?;
+        let (others, bundle) = self.second_box("others", &after, &start, &scratch)?;
+        if !others.tags.is_empty() {
+            brought.lines.push(format!(
+                "its tags are not brought in: {}",
+                names(&others.tags)
+            ));
+        }
+        if let Some(path) = bundle {
+            self.others_in(&path, &format, brought)?;
+        }
+        Ok(())
+    }
+
+    /// Runs the second box in the mode and writes its output to a file of ctxloom's own. A stream that is empty is none.
+    fn second_box(
+        &self,
+        mode: &str,
+        last: &str,
+        input: &[u8],
+        scratch: &Path,
+    ) -> Result<(Report, Option<PathBuf>), String> {
+        let file = scratch.join(format!("{mode}.bundle"));
+        let _ = self.fs.remove_file(&file);
+        let mut sink = self
+            .fs
+            .open(&file, Open::CreateNew(Mode::PRIVATE_FILE))
+            .map_err(|e| format!("{}: {e}", file.display()))?;
+        let read_only = self.repository.mounts_read_only(self.fs)?;
+        let run = StreamBox {
+            name: format!("ctxloom-next-{}-second-{mode}", self.owner),
+            image: self.image.to_owned(),
+            labels: vec![(LABEL_OWNER.to_owned(), self.owner.to_owned())],
+            read_only,
+            command: [
+                "sh",
+                "-c",
+                SCRIPT,
+                "sh",
+                mode,
+                &self.repository.path().display().to_string(),
+                self.branch,
+                last,
+            ]
+            .iter()
+            .map(|a| (*a).to_owned())
+            .collect(),
+            input: input.to_vec(),
+            max_bytes: self.limits.bytes,
+            within: self.limits.second_box,
+        };
+        let outcome = self.runtime.run_stream(&run, &mut sink).map_err(|e| {
+            format!("the runtime could not run the box that reads its repository: {e}")
+        })?;
+        match outcome.cut {
+            Some(Cut::TooLong) => {
+                return Err(format!(
+                    "its repository gave more than {} bytes, and the box that reads it was ended",
+                    self.limits.bytes
+                ))
+            }
+            Some(Cut::TimedOut) => {
+                return Err(format!(
+                    "the box that reads its repository did not end within its time ({} s) and was ended",
+                    self.limits.second_box.as_secs()
+                ))
+            }
+            None => {}
+        }
+        if outcome.exit != Some(0) {
+            let said: String = outcome
+                .stderr
+                .lines()
+                .rev()
+                .take(3)
+                .collect::<Vec<_>>()
+                .join(" / ");
+            return Err(format!(
+                "the box that reads its repository ended with exit code {}: {said}",
+                outcome
+                    .exit
+                    .map_or_else(|| "none".to_owned(), |c| c.to_string())
+            ));
+        }
+        Ok((
+            report_of(&outcome.stderr),
+            (outcome.bytes > 0).then_some(file),
+        ))
+    }
+
+    /// The head of the bundle in `file`: its first line, what it needs and what it names. Only a plain bundle of the project's kind of
+    /// names is taken.
+    fn head_of(&self, file: &Path, format: &str) -> Result<Head, String> {
+        let mut bytes = Vec::new();
+        self.fs
+            .open(file, Open::Read)
+            .and_then(|f| f.take(HEAD_MAX as u64).read_to_end(&mut bytes))
+            .map_err(|e| format!("{}: {e}", file.display()))?;
+        parse_head(&bytes, format)
+    }
+
+    /// Fetches the refs named into a quarantine, with every check on, and from there into the project. Nothing is in the project
+    /// until the checks have passed.
+    fn take_in(
+        &self,
+        bundle: &Path,
+        format: &str,
+        name: &str,
+        refs: &[(&str, &str)],
+    ) -> Result<(), String> {
+        let quarantine = self.quarantine(name, format)?;
+        let checks = [
+            "-c",
+            "fetch.fsckObjects=true",
+            "-c",
+            "transfer.fsckObjects=true",
+            "-c",
+            "fetch.writeCommitGraph=false",
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--no-auto-maintenance",
+        ];
+        let bundle_arg = bundle.display().to_string();
+        let specs: Vec<String> = refs
+            .iter()
+            .map(|(from, to)| format!("+{from}:{to}"))
+            .collect();
+        let mut args: Vec<&str> = checks.to_vec();
+        args.push(&bundle_arg);
+        args.extend(specs.iter().map(String::as_str));
+        self.git_text(&quarantine, &args)
+            .map_err(|e| format!("git refused what its repository gave: {e}"))?;
+        // Only from there, and only the refs of ours that were made.
+        let quarantine_arg = quarantine.display().to_string();
+        let local: Vec<String> = refs.iter().map(|(_, to)| format!("+{to}:{to}")).collect();
+        let mut args: Vec<&str> = checks.to_vec();
+        args.push(&quarantine_arg);
+        args.extend(local.iter().map(String::as_str));
+        self.git_text(&self.site.orchestrator_dir, &args)
+            .map_err(|e| {
+                format!("what its repository gave could not be fetched into the project: {e}")
+            })?;
+        Ok(())
+    }
+
+    /// A repository of ctxloom's own that is empty but for the project's refs and its borrowed objects, made to be fetched into: with
+    /// the refs, git's check does not walk the whole history.
+    fn quarantine(&self, name: &str, format: &str) -> Result<PathBuf, String> {
+        let dir = self
+            .repository
+            .dir()
+            .join("in")
+            .join(format!("quarantine-{name}"));
+        let _ = self.fs.remove_dir_all(&dir);
+        let parent = self.repository.dir().join("in");
+        let files = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+        let dir_arg = dir.display().to_string();
+        self.git_text(
+            &parent,
+            &[
+                "init",
+                "--quiet",
+                "--bare",
+                "--template=",
+                &format!("--object-format={format}"),
+                &dir_arg,
+            ],
+        )?;
+        let project = &self.site.orchestrator_dir;
+        let objects = self.git_text(
+            project,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "objects",
+            ],
+        )?;
+        let alternates = dir.join("objects/info/alternates");
+        self.fs
+            .write_atomic(
+                &alternates,
+                format!("{objects}\n").as_bytes(),
+                Perms::Exact(Mode::FILE),
+            )
+            .map_err(|e| files(&alternates, e))?;
+        let refs = self.git_text(
+            project,
+            &["for-each-ref", "--format=%(objectname) %(refname)"],
+        )?;
+        let packed = dir.join("packed-refs");
+        self.fs
+            .write_atomic(
+                &packed,
+                format!("# pack-refs with: \n{refs}\n").as_bytes(),
+                Perms::Exact(Mode::FILE),
+            )
+            .map_err(|e| files(&packed, e))?;
+        Ok(dir)
+    }
+
+    /// The request's branch is moved to `tip`, from where it stands, and the index of the tree outside is made to agree with it: what
+    /// the worktree then shows is what is not committed.
+    fn move_branch(&self, tip: &str, brought: &mut Brought) -> Result<(), String> {
+        let project = &self.site.orchestrator_dir;
+        let full = format!("refs/heads/{}", self.branch);
+        let now = self
+            .git_text(project, &["rev-parse", "--verify", "--quiet", &full])
+            .unwrap_or_default();
+        if now != tip {
+            self.git_text(project, &["update-ref", &full, tip, &now])
+                .map_err(|e| format!("its branch could not be moved: {e}"))?;
+            if self.fs.symlink_metadata(self.folder).is_ok() {
+                self.git_text(self.folder, &["read-tree", "HEAD"])
+                    .map_err(|e| {
+                        format!("the tree could not be made to agree with its branch: {e}")
+                    })?;
+            }
+        }
+        if !self.is_ancestor(self.base, tip)? {
+            brought.lines.push(format!(
+                "its branch {} does not come from the commit at which it started ({}); look at it before you merge",
+                self.branch,
+                self.base.chars().take(8).collect::<String>()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether `ancestor` is `of` or lies in its history.
+    fn is_ancestor(&self, ancestor: &str, of: &str) -> Result<bool, String> {
+        match self.git().run(&Invocation::new(
+            Some(&self.site.orchestrator_dir),
+            &["merge-base", "--is-ancestor", ancestor, of],
+        )) {
+            Ok(_) => Ok(true),
+            Err(Failure::Exited { status, .. }) if status.code() == Some(1) => Ok(false),
+            Err(e) => Err(failure(&e, self.limits.git)),
+        }
+    }
+
+    /// The other branches, the stash and a detached HEAD: as branches beside its own, numbered.
+    fn others_in(&self, bundle: &Path, format: &str, brought: &mut Brought) -> Result<(), String> {
+        let head = self.head_of(bundle, format)?;
+        let taken: Vec<&(String, String)> = head
+            .refs
+            .iter()
+            .filter(|(_, n)| n == "HEAD" || n == "refs/stash" || n.starts_with("refs/heads/"))
+            .collect();
+        if taken.is_empty() {
+            return Ok(());
+        }
+        let theirs = "refs/ctxloom/theirs";
+        let mut specs: Vec<(String, String)> = Vec::new();
+        if taken.iter().any(|(_, n)| n == "HEAD") {
+            specs.push(("HEAD".to_owned(), format!("{theirs}/HEAD")));
+        }
+        if taken.iter().any(|(_, n)| n == "refs/stash") {
+            specs.push(("refs/stash".to_owned(), format!("{theirs}/stash")));
+        }
+        if taken.iter().any(|(_, n)| n.starts_with("refs/heads/")) {
+            specs.push(("refs/heads/*".to_owned(), format!("{theirs}/heads/*")));
+        }
+        let refs: Vec<(&str, &str)> = specs
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let called: Vec<String> = taken.iter().map(|(_, n)| n.clone()).collect();
+        if let Err(why) = self.take_in(bundle, format, "others", &refs) {
+            brought.lines.push(format!(
+                "these of its repository could not be brought in: {}",
+                names(&called)
+            ));
+            return Err(format!("{} ({why})", names(&called)));
+        }
+        let project = &self.site.orchestrator_dir;
+        let listed = self.git_text(
+            project,
+            &[
+                "for-each-ref",
+                "--format=%(objectname) %(refname)",
+                &format!("{theirs}/"),
+            ],
+        )?;
+        let mut number = 1usize;
+        for (index, line) in listed.lines().enumerate() {
+            let Some((id, name)) = line.split_once(' ') else {
+                continue;
+            };
+            if index >= OTHERS_MAX {
+                brought.lines.push(format!(
+                    "{} more were not brought in",
+                    listed.lines().count() - OTHERS_MAX
+                ));
+                break;
+            }
+            let what = match name.strip_prefix(&format!("{theirs}/")) {
+                Some("HEAD") => "the commit that its HEAD was on".to_owned(),
+                Some("stash") => "its stash entry".to_owned(),
+                Some(heads) => format!("its branch {}", heads.trim_start_matches("heads/")),
+                None => continue,
+            };
+            // The next number that no branch has.
+            let ours = loop {
+                number += 1;
+                let candidate = format!("{}-{number}", self.branch);
+                let exists = self
+                    .git()
+                    .run(&Invocation::new(
+                        Some(project),
+                        &[
+                            "rev-parse",
+                            "--verify",
+                            "--quiet",
+                            &format!("refs/heads/{candidate}"),
+                        ],
+                    ))
+                    .is_ok();
+                if !exists {
+                    break candidate;
+                }
+            };
+            self.git_text(
+                project,
+                &["update-ref", &format!("refs/heads/{ours}"), id, ""],
+            )
+            .map_err(|e| format!("{what} could not be made a branch: {e}"))?;
+            brought
+                .lines
+                .push(format!("{what} came in as the branch {ours}"));
+        }
+        // The throwaway refs go: the branches keep what they name.
+        for line in listed.lines() {
+            if let Some((_, name)) = line.split_once(' ') {
+                let _ = self.git_text(project, &["update-ref", "-d", name]);
+            }
+        }
+        Ok(())
+    }
+
+    /// The scratch place of a bring-in goes, whatever came of it: the bundles and the quarantines are read and made again next time.
+    fn clear_scratch(&self) {
+        let _ = self.fs.remove_dir_all(&self.repository.dir().join("in"));
+    }
+
+    fn git(&self) -> Runner {
+        self.git.clone().contained().limited(self.limits.git)
+    }
+
+    /// What git said on its output, or why it did not succeed.
+    fn git_text(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        self.git()
+            .run(&Invocation::new(Some(dir), args))
+            .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
+            .map_err(|e| failure(&e, self.limits.git))
+    }
+}
+
+/// What a failure of git says, in a few words.
+fn failure(failure: &Failure, limit: Duration) -> String {
+    match failure {
+        Failure::TimedOut(_) => format!(
+            "git did not end within its time ({} s) and was ended",
+            limit.as_secs()
+        ),
+        Failure::Spawn(e) => format!("git could not be started: {e}"),
+        Failure::Exited { stderr, .. } => {
+            let said = String::from_utf8_lossy(stderr);
+            said.lines()
+                .filter(|l| !l.trim().is_empty())
+                .take(4)
+                .collect::<Vec<_>>()
+                .join(" / ")
+        }
+    }
+}
+
+/// `names` as one line, at most [`NAMES_MAX`] of them.
+fn names(list: &[String]) -> String {
+    let mut shown: Vec<String> = list
+        .iter()
+        .take(NAMES_MAX)
+        .map(|n| visible(n, NAME_MAX))
+        .collect();
+    if list.len() > NAMES_MAX {
+        shown.push(format!("and {} more", list.len() - NAMES_MAX));
+    }
+    shown.join(", ")
+}
+
+/// What the second box said on its error output: the lines that start with `ctxloom: `, and the rest is not looked at.
+fn report_of(stderr: &str) -> Report {
+    let mut report = Report::default();
+    for line in stderr.lines() {
+        let Some(said) = line.strip_prefix("ctxloom: ") else {
+            continue;
+        };
+        if let Some(tip) = said.strip_prefix("tip ") {
+            if is_id(tip) {
+                report.tip = Some(tip.to_owned());
+            }
+        } else if said == "half rebase" {
+            report.half_done = true;
+        } else if let Some(tag) = said.strip_prefix("tag ") {
+            report.tags.push(tag.to_owned());
+        }
+    }
+    report
+}
+
+/// Whether `text` is an object name of either kind: forty or sixty-four hexadecimal digits.
+fn is_id(text: &str) -> bool {
+    matches!(text.len(), 40 | 64)
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+/// The head of a bundle: the first line (`# v2 git bundle`, or `# v3 git bundle` with the capability of SHA-256 names and no other),
+/// what it needs, and what it names, up to the empty line. Anything else is refused.
+fn parse_head(bytes: &[u8], format: &str) -> Result<Head, String> {
+    let text = match bytes.iter().position(|b| *b == b'\n') {
+        Some(_) => bytes,
+        None => {
+            return Err("what its repository gave is no bundle (it has no first line)".to_owned())
+        }
+    };
+    let mut lines = text.split(|b| *b == b'\n');
+    let first = String::from_utf8_lossy(lines.next().unwrap_or_default()).into_owned();
+    let (want, id_len) = match format {
+        "sha256" => ("# v3 git bundle", 64),
+        _ => ("# v2 git bundle", 40),
+    };
+    if first != want {
+        return Err(format!(
+            "what its repository gave is not a bundle of this project's kind: the first line is not \"{want}\" but {}",
+            visible(&first, 40)
+        ));
+    }
+    let mut refs = Vec::new();
+    let mut ended = false;
+    let mut capability_seen = false;
+    for line in lines {
+        let line = String::from_utf8_lossy(line).into_owned();
+        if line.is_empty() {
+            ended = true;
+            break;
+        }
+        if let Some(capability) = line.strip_prefix('@') {
+            if format != "sha256" || capability != "object-format=sha256" || capability_seen {
+                return Err(format!(
+                    "the bundle asks for something that is not taken: @{}",
+                    visible(capability, 40)
+                ));
+            }
+            capability_seen = true;
+            continue;
+        }
+        if let Some(needs) = line.strip_prefix('-') {
+            let id = needs.split(' ').next().unwrap_or_default();
+            if id.len() != id_len || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("the bundle needs something that is no object name".to_owned());
+            }
+            continue;
+        }
+        match line.split_once(' ') {
+            Some((id, name)) if id.len() == id_len && id.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                refs.push((id.to_owned(), name.to_owned()));
+            }
+            _ => {
+                return Err(
+                    "the head of the bundle has a line that is none of its kinds".to_owned(),
+                )
+            }
+        }
+    }
+    if !ended {
+        return Err("the bundle has no end of its head within what is read".to_owned());
+    }
+    if format == "sha256" && !capability_seen {
+        return Err("a bundle of SHA-256 names must say so, and this one does not".to_owned());
+    }
+    Ok(Head { refs })
+}
+
+#[cfg(test)]
+#[path = "bring.test.rs"]
+mod tests;

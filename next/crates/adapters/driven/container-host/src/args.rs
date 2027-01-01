@@ -5,7 +5,7 @@ use std::path::Path;
 
 use container_ports::{
     AgentBox, BoxNetwork, BoxRun, ImageBuild, NetworkKind, NetworkMake, Runtime, RuntimeError,
-    ServiceBox,
+    ServiceBox, StreamBox,
 };
 
 /// The name by which a box of this runtime reaches the machine.
@@ -152,6 +152,43 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
     // command line, no setting of the runtime (which keeps them on a disk and shows them in `inspect`), no layer and no log.
     args.extend(words(&["sh", "-c", ENV_FIRST, "sh"]));
     args.extend(agent.command.iter().cloned());
+    args
+}
+
+/// `create` for a box that writes a stream (the second box): the wall of every box, no network at all, what it is given to see read-only
+/// and nothing else of the machine, no environment but a home in its scratch, and a small memory and few processes, which are the same
+/// whatever the agent's box has. What it says is carried by the attached streams and kept by the runtime nowhere. `user` is the person's
+/// own user and group.
+pub fn create_stream(runtime: Runtime, run: &StreamBox, user: (u32, u32)) -> Vec<String> {
+    let mut args = words(&["create", "--name", &run.name]);
+    for (name, value) in &run.labels {
+        args.push(format!("--label={name}={value}"));
+    }
+    args.extend(words(&[
+        "--network=none",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--read-only",
+        "--tmpfs=/tmp:rw,size=64m",
+        "--env=HOME=/tmp",
+        "--pids-limit=256",
+        "--memory=512m",
+        "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
+        "--interactive",
+        "--log-driver=none",
+    ]));
+    match runtime {
+        Runtime::Podman => {
+            args.push("--userns=keep-id".to_owned());
+            args.extend(words(&["--http-proxy=false", "--env-host=false"]));
+        }
+        Runtime::Docker => args.push(format!("--user={}:{}", user.0, user.1)),
+    }
+    for path in &run.read_only {
+        args.push(format!("--volume={0}:{0}:ro", path.display()));
+    }
+    args.push(run.image.clone());
+    args.extend(run.command.iter().cloned());
     args
 }
 

@@ -692,3 +692,81 @@ mod agent {
         }
     }
 }
+
+mod stream {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use container_ports::{Runtime, StreamBox};
+
+    use super::has;
+    use crate::args::create_stream;
+
+    fn a_stream() -> StreamBox {
+        StreamBox {
+            name: "ctxloom-next-o1-second".into(),
+            image: "sha256:abc".into(),
+            labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+            read_only: vec![
+                PathBuf::from("/project/.git"),
+                PathBuf::from("/boxes/otter/repository"),
+            ],
+            command: vec!["sh".into(), "-c".into(), "git bundle create -".into()],
+            input: b"refs\n".to_vec(),
+            max_bytes: 1024,
+            within: Duration::from_secs(60),
+        }
+    }
+
+    /// The second box has no network, no login, no worktree and nothing writable but a small scratch, whatever the runtime.
+    #[test]
+    fn the_second_box_has_no_network_no_environment_and_sees_only_what_it_is_given_read_only() {
+        for runtime in Runtime::PREFERENCE {
+            let args = create_stream(runtime, &a_stream(), (1000, 1000));
+            assert!(has(&args, "--network=none"), "{args:?}");
+            assert!(has(&args, "--cap-drop=ALL"), "{args:?}");
+            assert!(has(&args, "--security-opt=no-new-privileges"), "{args:?}");
+            assert!(has(&args, "--read-only"), "{args:?}");
+            assert!(has(&args, "--interactive"), "{args:?}");
+            assert!(has(&args, "--log-driver=none"), "{args:?}");
+            assert!(has(&args, "--label=io.ctxloom.next.owner=o1"), "{args:?}");
+            assert!(
+                has(&args, "--volume=/project/.git:/project/.git:ro")
+                    && has(
+                        &args,
+                        "--volume=/boxes/otter/repository:/boxes/otter/repository:ro"
+                    ),
+                "{args:?}"
+            );
+            assert_eq!(
+                args.iter().filter(|a| a.starts_with("--volume=")).count(),
+                2,
+                "{args:?}"
+            );
+            assert!(
+                !args.iter().any(|a| a.ends_with(":rw") || a == "--workdir"),
+                "{args:?}"
+            );
+            // A small size for the memory and the processes, and a scratch of a size.
+            assert!(args.iter().any(|a| a.starts_with("--memory=")), "{args:?}");
+            assert!(
+                args.iter().any(|a| a.starts_with("--pids-limit=")),
+                "{args:?}"
+            );
+            assert!(
+                args.iter().any(|a| a.starts_with("--tmpfs=/tmp:rw,size=")),
+                "{args:?}"
+            );
+            // The command after the image, as it was given.
+            let at = args.iter().position(|a| a == "sha256:abc").unwrap();
+            assert_eq!(&args[at + 1..], ["sh", "-c", "git bundle create -"]);
+        }
+        let podman = create_stream(Runtime::Podman, &a_stream(), (1000, 1000));
+        assert!(
+            has(&podman, "--env-host=false") && has(&podman, "--http-proxy=false"),
+            "{podman:?}"
+        );
+        let docker = create_stream(Runtime::Docker, &a_stream(), (1000, 1001));
+        assert!(has(&docker, "--user=1000:1001"), "{docker:?}");
+    }
+}

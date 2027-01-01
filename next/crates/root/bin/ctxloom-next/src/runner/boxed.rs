@@ -49,6 +49,36 @@ impl BoxStart for Cannot {
     }
 }
 
+/// What each companion asked for inside a container, with who registered it, in the order of the registrations.
+fn asks_of(
+    registered: &[crate::companions::Registered],
+    asked: &crate::companions::Asked,
+) -> Vec<crate::container::asks::CompanionAsk> {
+    registered
+        .iter()
+        .filter_map(|r| {
+            let (_, container) = asked.containers.iter().find(|(name, _)| *name == r.name)?;
+            Some(crate::container::asks::CompanionAsk {
+                name: r.name.clone(),
+                by: r.by,
+                directories: container
+                    .directories
+                    .iter()
+                    .map(|d| crate::container::asks::Asked {
+                        path: d.path.clone(),
+                        writable: d.writable,
+                    })
+                    .collect(),
+                variables: container
+                    .variables
+                    .iter()
+                    .map(|(n, v)| (n.clone(), v.clone()))
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
 /// The file that `name` is, on `path` (a list of directories) as `fs` sees it.
 fn found(fs: &dyn Fs, path: &str, name: &str) -> Option<PathBuf> {
     path.split(':')
@@ -111,6 +141,14 @@ impl Whereabouts {
                 .registered_companions(&project, &libraries.home_for(""), launch.trusted, left_out)
                 .0
         };
+        // Asked anew at each start: what a companion needs inside is worked out by itself, for this project.
+        let asked = crate::companions::ask(
+            &crate::companions::probe(settings.companions_within, Arc::clone(&self.fs)),
+            &registered,
+            &self.at.path,
+            &launch.opening.project,
+        );
+        let asks = asks_of(&registered, &asked);
         let companions: Vec<(String, PathBuf)> = registered
             .into_iter()
             .filter_map(|r| {
@@ -132,6 +170,8 @@ impl Whereabouts {
         start.moments = Arc::clone(&self.moments);
         start.moments.reached(crate::container::CLAIMED);
         start.needs = needs;
+        start.asks = asks;
+        start.own_directories = self.own_directories(launch);
         let person: Vec<(String, String)> = self
             .env
             .vars()
@@ -159,6 +199,32 @@ impl Whereabouts {
         start.record = Some(self.record.clone());
         start.user_home = self.env.home().map(PathBuf::from);
         Ok(Arc::new(start))
+    }
+
+    /// ctxloom's own directories: this program's data directory and today's, wherever the settings, the variables and the launch put them.
+    fn own_directories(&self, launch: &Launch) -> Vec<PathBuf> {
+        let home = self.env.home().map(PathBuf::from);
+        let mut own = vec![self.places.root().to_owned()];
+        own.push(match launch.library_home.is_empty() {
+            false => PathBuf::from(&launch.library_home),
+            true => home
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+                .join(".ctxloom"),
+        });
+        own.extend(home.map(|h| h.join(".ctxloom-next")));
+        for variable in ["CTXLOOM_DATA_DIR", worker_host::DATA_DIR_VARIABLE] {
+            own.extend(
+                self.env
+                    .var(variable)
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from),
+            );
+        }
+        own.retain(|p| p.is_absolute());
+        own.sort();
+        own.dedup();
+        own
     }
 
     /// How much memory the box of the agent may use: what her own settings say, else half of the machine's.
@@ -269,3 +335,7 @@ fn found_unresolved(fs: &dyn Fs, path: &str, name: &str) -> Option<PathBuf> {
         .map(|d| Path::new(d).join(name))
         .find(|p| fs.exists(p).unwrap_or(false))
 }
+
+#[cfg(test)]
+#[path = "boxed.test.rs"]
+mod tests;

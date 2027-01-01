@@ -1451,6 +1451,7 @@ fn asked_acme() -> crate::companions::Asked {
             "acme".to_owned(),
             library::document::parse_document(COMPANION_ANSWER).unwrap(),
         )],
+        containers: Vec::new(),
         said: Vec::new(),
     }
 }

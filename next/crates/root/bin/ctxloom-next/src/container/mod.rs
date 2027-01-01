@@ -1,5 +1,6 @@
 //! `container build`: the image that an agent's program runs in, and the image of the proxy. The person's own command: it needs no daemon. Arguments in and the report out; what is decided is `container-app`'s.
 
+pub(crate) mod asks;
 mod before;
 mod bring;
 mod launcher;

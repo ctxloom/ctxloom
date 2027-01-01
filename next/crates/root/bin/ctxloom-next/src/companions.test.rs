@@ -63,6 +63,23 @@ fn a_companion_that_answers_brings_its_bundle_under_the_name_bin_companion_and_i
 }
 
 #[test]
+fn what_a_companion_needs_in_a_container_is_kept_as_it_answered_at_this_start() {
+    let dir = TestDir::new("companions-container");
+    program(
+        dir.path(),
+        "acme",
+        "printf 'container:\\n  directories:\\n    - path: /data/beta\\n      writable: true\\n  variables:\\n    ACME_PROJECT: beta\\n'\n",
+    );
+    let asked = asked_in(dir.path(), &["acme"], Duration::from_secs(10));
+    assert!(asked.said.is_empty(), "{asked:?}");
+    let (name, container) = &asked.containers[0];
+    assert_eq!(name, "acme");
+    assert_eq!(container.directories[0].path, "/data/beta");
+    assert!(container.directories[0].writable);
+    assert_eq!(container.variables["ACME_PROJECT"], "beta");
+}
+
+#[test]
 fn each_way_that_a_companion_does_not_answer_is_said_with_its_own_word_and_nothing_it_printed() {
     let dir = TestDir::new("companions-ways");
     program(dir.path(), "failing", "echo PLANTED-SECRET-1\nexit 3\n");

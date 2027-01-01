@@ -138,6 +138,18 @@ its directory of this project, writable, and for two variables: where its data l
 - **A companion that the user has left out for a role is not in that role's container at all**: neither its program nor directories nor variables.
 - **ctxloom's own directory, what lies in it and what lies above it is refused by name.** The start goes on without it and says so. A directory that does not exist is named, and the
   start goes on without it too.
+- **A directory is looked at with every link in it followed before it is decided `[inferred]`.** What is mounted is the place that the path leads to, at the path that the
+  companion named. The path as written and the place it leads to are each held to the rules here, so that a link that leads into ctxloom's own directory is refused as the
+  directory itself is.
+- **A directory may not be, hold or lie in what the box is made of `[inferred]`:** the worktree, the project's version control directory, the agent's own repository, a
+  protected file and the agent's home. Such a directory would cover what is mounted read-only or open what the wall shuts. It is refused by name, as ctxloom's own directory is, and
+  the start goes on without it.
+- **A line names each directory that is not mounted and why** (not absolute, does not exist, is no directory, refused, or only the project registers the companion), and the
+  line `mounted: ...` lists the companions and for each its directories with "writable" or "read-only".
+- **Variables `[inferred]`.** A companion's variables come with it, also for a companion that only the project registers (they name no path that is opened). One that something has set already (ctxloom, the role, an earlier
+  companion) is not replaced; its name, never its value, is said.
+- **What a companion's directory brings back out is written by the agent.** Nothing of ctxloom's outside follows a link in it, reads it back or runs it. The companion's own program
+  outside meets it as any data of its own, and has to guard against a planted link or file itself.
 - **A companion's hooks and servers run inside.** If the program of one is not there, the start says so. If it is a hook whose failure forbids the act
   (`on_failure: deny`, Agents), the start is refused.
 

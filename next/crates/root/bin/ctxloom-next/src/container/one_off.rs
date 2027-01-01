@@ -18,6 +18,7 @@ use file_system::Fs;
 use git_cli::{Invocation, Runner};
 use tree_ports::{IgnoredRule, WorkerSite, WorkerTrees};
 
+use super::asks::{judge_asks, mounted_line, CompanionAsk, Given};
 use super::bring::{Bring, Limits};
 use super::launcher::{BoxStart, Started};
 use super::left::{self, Clearing};
@@ -61,6 +62,14 @@ struct Own<'a> {
     also: &'a [String],
 }
 
+/// Every place, outside and inside, that `mounts` are made of.
+fn places_of(mounts: &[Mount]) -> Vec<PathBuf> {
+    mounts
+        .iter()
+        .flat_map(|m| [m.outside.clone(), m.inside.clone()])
+        .collect()
+}
+
 /// What the start needs that is not made until the box is.
 pub(crate) struct OneOffBox {
     pub containers: Arc<Containers>,
@@ -78,6 +87,10 @@ pub(crate) struct OneOffBox {
     /// The companions that are registered, with the program of each as this machine finds it: mounted read-only, each in the place that
     /// the box's path finds it.
     pub companions: Vec<(String, PathBuf)>,
+    /// What the companions asked for at this start: directories and variables, judged when the tree is made.
+    pub asks: Vec<CompanionAsk>,
+    /// ctxloom's own directories, which no directory of a companion may be, lie in or hold.
+    pub own_directories: Vec<PathBuf>,
     /// The moments of the start, which a test kills the command at; the real program has none.
     pub moments: Arc<dyn worker_ports::Moments>,
     /// The run's record, which the proxy's log lies beside; none for a test that has none.
@@ -172,6 +185,8 @@ impl OneOffBox {
             rule,
             home,
             companions,
+            asks: Vec::new(),
+            own_directories: Vec::new(),
             needs: Vec::new(),
             memory_mb: DEFAULT_MEMORY_MB,
             moments: Arc::new(worker_ports::NoMoments),
@@ -325,12 +340,24 @@ impl OneOffBox {
             .filter(|v| !v.is_empty())
     }
 
-    /// The environment of the box: what the command lends it by name, then what ctxloom gives it, which wins.
+    /// The environment of the box: what the command lends it by name, then what ctxloom gives it, which wins, then what the companions
+    /// name and nothing has set already.
+    #[cfg(test)]
     pub(crate) fn environment(
         &self,
         command: &TurnCommand,
         way_url: &str,
     ) -> Vec<(String, String)> {
+        self.environment_and_notes(command, way_url).0
+    }
+
+    /// The environment, and a line for each variable of a companion that is not set because something has set it already (ctxloom, the
+    /// role, or a companion before it): its name, never its value.
+    fn environment_and_notes(
+        &self,
+        command: &TurnCommand,
+        way_url: &str,
+    ) -> (Vec<(String, String)>, Vec<String>) {
         let mut given: Vec<(String, String)> = Vec::new();
         for name in ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"] {
             given.push((name.to_owned(), way_url.to_owned()));
@@ -358,7 +385,39 @@ impl OneOffBox {
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
         env.extend(given);
-        env
+        let mut not_set = Vec::new();
+        for ask in &self.asks {
+            for (name, value) in &ask.variables {
+                if env.iter().any(|(n, _)| n == name) {
+                    not_set.push(format!(
+                        "not set: {name} for {}, because it is set already",
+                        ask.name
+                    ));
+                } else {
+                    env.push((name.clone(), value.clone()));
+                }
+            }
+        }
+        (env, not_set)
+    }
+
+    /// What the start says of the companions that are mounted, and of each directory that is not.
+    fn say_mounted(&self, given: &Given) {
+        if !self.companions.is_empty() {
+            let names: Vec<&str> = self.companions.iter().map(|(n, _)| n.as_str()).collect();
+            crate::tell::line(&self.told(&mounted_line(&names, given)));
+        }
+        for line in &given.not_mounted {
+            crate::tell::line(&self.told(line));
+        }
+    }
+
+    /// The directories that the companions asked for, judged against what the box is made of.
+    fn judge_asks(&self, tree_made_of: &[PathBuf]) -> Given {
+        let mut made_of = tree_made_of.to_vec();
+        made_of.extend(places_of(&self.more_mounts()));
+        made_of.extend(places_of(&self.plugin_mounts()));
+        judge_asks(&*self.fs, &self.asks, &self.own_directories, &made_of)
     }
 
     /// The person's plugins of the program, read-only, at the same path inside: the program's records of them name install paths. None
@@ -431,6 +490,7 @@ impl OneOffBox {
             Some(&tree),
         );
         let lines = tree.lines();
+        let tree_made_of = places_of(&tree.mounts());
         self.state().tree = Some(tree);
         recorded?;
         written?;
@@ -439,10 +499,8 @@ impl OneOffBox {
         for line in lines {
             crate::tell::line(&line);
         }
-        if !self.companions.is_empty() {
-            let names: Vec<&str> = self.companions.iter().map(|(n, _)| n.as_str()).collect();
-            crate::tell::line(&format!("mounted: {}", names.join(", ")));
-        }
+        let given = self.judge_asks(&tree_made_of);
+        self.say_mounted(&given);
         let spec = WaySpec {
             probe_image: self.image.clone(),
             sites: Sites::Open,
@@ -463,14 +521,19 @@ impl OneOffBox {
         };
         mounts.extend(self.more_mounts());
         mounts.extend(self.plugin_mounts());
+        mounts.extend(given.mounts);
         let memory_mb = self.memory_for_the_box();
+        let (env, not_set) = self.environment_and_notes(command, &url);
+        for line in not_set {
+            crate::tell::line(&self.told(&line));
+        }
         let agent = AgentBox {
             name: self.box_name(),
             image: self.image.clone(),
             network: closed,
             labels: vec![(LABEL_OWNER.to_owned(), self.claim.id.clone())],
             mounts,
-            env: self.environment(command, &url),
+            env,
             work_dir,
             command: std::iter::once(self.program(command))
                 .chain(command.args.iter().cloned())

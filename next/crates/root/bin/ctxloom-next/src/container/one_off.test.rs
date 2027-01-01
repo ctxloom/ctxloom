@@ -579,3 +579,80 @@ fn the_persons_plugins_folder_is_mounted_read_only_at_the_same_path() {
     rig.start.plugins = None;
     assert!(rig.start.plugin_mounts().is_empty());
 }
+
+fn acme(
+    by: crate::companions::By,
+    variables: &[(&str, &str)],
+) -> crate::container::asks::CompanionAsk {
+    crate::container::asks::CompanionAsk {
+        name: "acme".to_owned(),
+        by,
+        directories: Vec::new(),
+        variables: variables
+            .iter()
+            .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+            .collect(),
+    }
+}
+
+#[test]
+fn the_variables_that_a_companion_names_are_in_the_box_and_one_that_is_set_already_is_named_and_not_replaced(
+) {
+    use crate::companions::By;
+    let mut rig = rig();
+    rig.start.asks = vec![
+        acme(
+            By::Person,
+            &[
+                ("ACME_PROJECT", "beta"),
+                ("HTTPS_PROXY", "http://elsewhere:9"),
+            ],
+        ),
+        // What only the project registers brings its variables all the same; a second companion does not replace the first's.
+        acme(
+            By::Project,
+            &[("ACME_PROJECT", "gamma"), ("ACME_MORE", "more")],
+        ),
+    ];
+    let (env, not_set) = rig
+        .start
+        .environment_and_notes(&command(), "http://10.9.0.2:4750");
+    assert_eq!(value(&env, "ACME_PROJECT"), Some("beta"));
+    assert_eq!(value(&env, "ACME_MORE"), Some("more"));
+    assert_eq!(value(&env, "HTTPS_PROXY"), Some("http://10.9.0.2:4750"));
+    assert_eq!(not_set.len(), 2, "{not_set:?}");
+    assert!(not_set
+        .iter()
+        .all(|l| !l.contains("elsewhere") && !l.contains("gamma")));
+    assert!(not_set[0].contains("HTTPS_PROXY") && not_set[1].contains("ACME_PROJECT"));
+}
+
+#[test]
+fn the_directories_of_a_companion_are_judged_against_the_tree_and_the_home_of_the_box() {
+    use crate::companions::By;
+    use crate::container::asks::{Asked, CompanionAsk};
+    let mut rig = rig();
+    let home = rig.start.home.clone();
+    std::fs::create_dir_all(&home).unwrap();
+    let dir = rig.root.path().join("companion-data");
+    std::fs::create_dir_all(&dir).unwrap();
+    rig.start.own_directories = vec![rig.root.path().join("ctxloom-own")];
+    rig.start.asks = vec![CompanionAsk {
+        name: "acme".to_owned(),
+        by: By::Person,
+        directories: [&dir, &home]
+            .iter()
+            .map(|p| Asked {
+                path: p.display().to_string(),
+                writable: true,
+            })
+            .collect(),
+        variables: Vec::new(),
+    }];
+    let given = rig.start.judge_asks(&[]);
+    assert_eq!(given.mounts.len(), 1, "{:?}", given.not_mounted);
+    assert_eq!(given.mounts[0].inside, dir);
+    // The agent's own home is what the box is made of: a directory that is it is refused, and named.
+    assert_eq!(given.not_mounted.len(), 1);
+    assert!(given.not_mounted[0].contains("refused"));
+}

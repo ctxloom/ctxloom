@@ -19,7 +19,7 @@ use std::time::Duration;
 use companion_probe::ProcessProbe;
 use ctxloom_ports::{CompanionLoadout, CompanionProbe, ProbeSite};
 use library::catalog::Catalog;
-use library::loadout::parse_loadout;
+use library::loadout::{parse_loadout, ContainerLoadout};
 use library::model::Bundle;
 use loadout::{Item, Kind, Reason, State};
 
@@ -60,6 +60,8 @@ pub(crate) struct Registered {
 pub(crate) struct Asked {
     /// Each companion that answered: the name it is registered under, and the bundle it brought.
     pub bundles: Vec<(String, Bundle)>,
+    /// What each companion that answered needs inside a container, as it worked it out for this start.
+    pub containers: Vec<(String, ContainerLoadout)>,
     /// What is to be said of the companions: one that could not be had, and what a project's files may not say.
     pub said: Vec<Item>,
 }
@@ -102,11 +104,11 @@ fn said(name: &str, state: State, reason: Reason) -> Item {
 }
 
 /// The item that says a companion's program answered in the way `answer` was.
-fn answered(name: &str, answer: CompanionLoadout) -> Result<Bundle, Box<Item>> {
+fn answered(name: &str, answer: CompanionLoadout) -> Result<(Bundle, ContainerLoadout), Box<Item>> {
     let missing = |reason| Err(Box::new(said(name, State::Missing, reason)));
     match answer {
         CompanionLoadout::Loaded(text) => match parse_loadout(&text) {
-            Ok(loadout) => Ok(loadout.run),
+            Ok(loadout) => Ok((loadout.run, loadout.container)),
             // The parser's own words quote the text it was given: they are not kept.
             Err(_) => missing(Reason::CompanionUnreadable),
         },
@@ -159,7 +161,10 @@ pub(crate) fn ask<P: CompanionProbe + Sync>(
     let mut asked = Asked::default();
     for (r, answer) in registered.iter().zip(answers) {
         match answered(&r.name, answer) {
-            Ok(bundle) => asked.bundles.push((r.name.clone(), bundle)),
+            Ok((bundle, container)) => {
+                asked.bundles.push((r.name.clone(), bundle));
+                asked.containers.push((r.name.clone(), container));
+            }
             Err(item) => asked.said.push(*item),
         }
     }

@@ -103,13 +103,21 @@ It does not have ports, a list of sites, docker, opencode, an ask for a change o
 | **What a registered companion asks for** | variables; and directories, read-only or writable as it says, if the person registered it herself | see "What a companion asks for" |
 | **A name for version control** | the user's name and e-mail address, and no keys | agents commit; pushing is the user's, or done by a role with a token of its own |
 | **ctxloom's program** | read-only, the same build as the daemon's | hooks and tools call it, and versions cannot differ |
-| **Rights and limits** | the person's own user, without an administrator's rights; the system is read-only; for memory and processes the runtime's defaults hold | with more rights it could undo the wall |
+| **Rights and limits** | the person's own user, without an administrator's rights; the system is read-only. Only the system calls on Docker's list, whichever runtime makes the container. Half of the machine's memory, or what the user's own settings say; at the limit a program inside is ended. Processes as many as the runtime allows. Temporary directories start empty | with more rights it could undo the wall; without a limit one build could bring down the machine, the daemon included |
 
 It has nothing else of the machine: not the user's home, other projects, ctxloom's records and keys, or the container runtime, which would be as good
 as an administrator's account. The agent has no right of an administrator, in the container too, and its files belong to the user. A runtime may still call it
 the administrator inside: docker without administrator's rights does, where that name stands for the user outside; podman makes it an ordinary user.
 
-**What the wall does not protect from:** a fault in the machine's kernel, which every container shares. Through one an agent could get out. Accepted by the owner.
+**What the wall does not protect from:** a fault in the machine's kernel, which every container shares. Through one an agent could get out, and then has at least what the person's own user has. Accepted by the owner. The list of system calls
+stops about half of the faults of this kind that were published lately; only a mended kernel stops them all, so **the kernel has to be kept up to date**, which also stands where users read about containers.
+
+**System calls.** Docker's own list, unchanged, comes with ctxloom and is named for every container that ctxloom makes, so the runtime's own configuration cannot choose another. Podman's own list is wider: it lets an agent make namespaces, mount, and open
+the kind of socket by which one of this year's faults was used. What follows: a browser's own sandbox, and containers, do not run inside.
+
+**Memory.** The limit is for each container; several together can want more than the machine has. If the program that is ended is the agent's, the run ends as after any crash.
+
+**Temporary directories** take nothing over from the image. Filling them from it is the way in of a fault that is open in a runtime (CVE-2026-133553).
 
 The user may add any directory: the whole home, with the program's login files and the user's keys in it, and a parent of the project, which holds the
 directory that the person works in with its protected files. Everything is allowed, and each start warns, naming what the entry opens. ctxloom's own
@@ -203,7 +211,7 @@ it then, and never has git read it outside. It lies in ctxloom's own directory, 
 - **Tidying up outside can take what the agent still uses.** The agent borrows, so `git gc --prune=now` in the project could remove a commit that nothing there names any more. ctxloom keeps its `refs/ctxloom/in/` until no container that may use it lives. What remains: the person deletes
   a branch of her own that an agent uses and prunes at once; by itself git waits two weeks.
 
-**Still possible inside:** a misled agent can spoil its own repository and its own branch, and nothing else: no other branch, no stash entry of the person's and nothing that the project keeps. What remains outside is git's own reading of a bundle, as with a fetch from a stranger's server.
+**Still possible inside:** a misled agent can spoil its own repository and its own branch, and nothing else: no other branch, no stash entry of the person's and nothing that the project keeps. It can also **read the project's version control settings**, with a password that stands in them, such as in the address of a remote. Each start warns of one and names the remote, never the value. What remains outside is git's own reading of a bundle, as with a fetch from a stranger's server.
 
 What follows from the protected files:
 - Changing to a branch, or merging one, in which a protected file differs fails inside. The person does that outside.
@@ -385,7 +393,7 @@ refused, naming what was found `[inferred]`. An agent can change the dev contain
 start is refused and names the command. At a terminal ctxloom offers to build it at once. For a child, which exists by then, the user is told, not only the spawning agent: the inbox and the list of workers say that
 the image is missing and which command builds it. The child stays, not started, with its task and its worktree; a resume starts it. The same holds for anything else that is missing at a child's start `[inferred]`. An image that is older than ctxloom is used, and the start says so.
 
-Podman and docker hold the same wall, both without administrator's rights. When both are there, podman is preferred. Docker with administrator's rights is tried first, by ctxloom's own tests, and then
+Podman and docker hold the same wall, both without administrator's rights and with the same list of system calls. When both are there, podman is preferred. Docker with administrator's rights is tried first, by ctxloom's own tests, and then
 allowed; until then it is refused. A runtime that is not supported is refused `[inferred]`. The refusal says why.
 
 ## Relies on
@@ -446,6 +454,10 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | Git's name and keys | The name and e-mail address, no keys | The keys as well; neither | A misled agent could push wherever the user can. Accepted: nothing is pushed at night unless a role has a token for it |
 | Which container runtime | Podman and docker, with the same wall; podman alone in the first layer. Podman before docker, both without administrator's rights; docker with them is tried first and then allowed; never the weaker one in place of the stronger | Podman alone for good; a setting only | Many people have docker. Rootless is the stronger wall |
 | How strong the wall around an agent is | A container, which shares the machine's kernel | A virtual machine for each agent, as Docker's sandboxes have it | The owner, 31 December: "we are going to want to avoid a full vm. the shared kernel is acceptable". Accepted: a fault in the kernel can let an agent out |
+| Which system calls a container may make | Those on Docker's list, in every container of ctxloom's, podman's too. The owner, 31 December: "All four, half the memory" | Each runtime's own list; one that ctxloom writes | Podman's own list is wider and lets two faults through that Docker's stops; a list of ctxloom's would have to be kept up. Accepted: a browser's own sandbox and containers do not run inside, and about half of the kernel's faults are stopped by no such list, so the kernel must be kept up to date |
+| How much memory a container has | Half of the machine's, or what the user's own settings say; at the limit a program inside is ended. Processes as the runtime has them | No limit, as the runtimes have it; a fixed size | One build could bring down the whole machine, the daemon with it; a fixed size fits no two machines. Accepted: a large build can fail inside that would pass outside |
+| What lies in a temporary directory at the start | Nothing | What the image has there, as podman does by itself | A runtime's fault uses that copying to write outside. Accepted: what an image puts there is not found |
+| A password in the project's version control settings | The start warns, naming the remote and never the value | Nothing said; the settings hidden; the start refused | The agent can read them, and the person can move the password elsewhere. Hidden, version control inside would lack what it needs. Accepted: who does not act on the warning leaves it readable |
 | How an added directory is mounted | Read-only, unless its entry says otherwise | Writable | The safe one is what one gets by saying nothing |
 | What of the network an agent in a container reaches | The internet, or a list of sites for a project or a role from the user's own settings; never the machine or a private network | The local network as well; closed, with a list for everybody | The programs need the internet, and hardly ever the local network, where other machines trust their neighbours. Accepted: it can send out what it can read, its token included; a server in the local network is not reached |
 | How an agent in a container reaches the internet | Through a proxy in a container of its own, on a closed network made for the run | No network, and a socket file to a proxy on the machine; the runtime's own network with rules; a filter that ctxloom writes | It holds on docker and podman alike, with what they bring, and if the proxy fails nothing is reached. Accepted: programs that know no proxy have no network; a start takes about a second more |
@@ -468,9 +480,11 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 - **Commits in a submodule** lie in a repository of their own, which is not brought in. Recommended `[inferred]`: ctxloom says so, and the agent's repository stays.
 - **A child that shares its spawning worker's worktree** ("same directory"): recommended `[inferred]`: it shares that one's repository too, and the one branch is brought in.
 - **How does the person get rid of a repository that can never be brought in?** Each start tries again and says so. No command is planned for it yet.
+- **What counts as a password in version control's settings?** Recommended `[inferred]`: a password in an address, and a header that logs in; then the setting is named. A name alone in an address could be a token too: it is said as "may be one".
+- **A machine whose runtime cannot hold a limit on memory**, as an older system without administrator's rights. Recommended `[inferred]`: the start goes on and says so.
 - **Where do each program's conversation and memory lie**, so that they can stay while the rest of the home goes? Agents has the question.
 
-To be tried before it is built: what the throwaway repository costs with a big project; switching, merging, rebasing and submodules in the agent's own repository, docker and other versions of git; whether a planted bundle is refused by the
+To be tried before it is built: cargo, node, git and each agent's program with Docker's list of system calls, and that podman takes it as it is; what the throwaway repository costs with a big project; switching, merging, rebasing and submodules in the agent's own repository, docker and other versions of git; whether a planted bundle is refused by the
 git that is there; whether each agent's program starts with all protected files and stand-ins read-only, opencode at a terminal too, and works for hours
 through the proxy with a real login. For the first layer: that Claude Code without ctxloom's tool for permissions declines by itself and does not hang; which variables the
 images set beyond those that ctxloom allows; and that taskloom's store can be written from inside and outside at once.

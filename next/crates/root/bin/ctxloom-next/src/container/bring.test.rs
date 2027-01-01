@@ -1910,6 +1910,37 @@ fn her_commits_on_top_of_the_agents_tip_make_no_numbered_branch() {
     }
 }
 
+/// A stash whose log the agent took away (or made to name something else) still comes along: the ref itself is the newest entry, when
+/// the log does not name it.
+#[test]
+fn a_stash_whose_log_is_gone_or_does_not_name_it_still_comes_along() {
+    for cut in ["gone", "empty"] {
+        let rig = rig(&[]);
+        rig.commit("c1");
+        rig.w.put(&rig.tree.folder().join("stashed"), "s\n");
+        rig.inside(&["add", "stashed"]);
+        rig.inside(&["stash", "-q"]);
+        let log = rig.tree.repository().path().join("logs/refs/stash");
+        assert!(log.exists(), "git keeps a log of the stash");
+        if cut == "gone" {
+            std::fs::remove_file(&log).unwrap();
+        } else {
+            std::fs::write(&log, "").unwrap();
+        }
+        let brought = rig.bring();
+        assert_eq!(brought.stays, None, "{cut}: {brought:?}");
+        assert!(
+            said(&brought).contains("its stash entry 1"),
+            "{cut}: {brought:?}"
+        );
+        let subjects = subjects(&rig, "ctxloom/swift-otter-");
+        assert!(
+            subjects.iter().any(|s| s.starts_with("WIP on")),
+            "{cut}: the stash commit is a branch: {subjects:?}"
+        );
+    }
+}
+
 /// A tree of an ordinary size is counted and passes.
 #[test]
 fn an_ordinary_tree_passes_the_count() {

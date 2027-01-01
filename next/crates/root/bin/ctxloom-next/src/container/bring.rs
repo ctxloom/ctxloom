@@ -103,10 +103,17 @@ others)
     esac
   done < "$t/changed"
   n=0
+  seen=" "
   for id in $(git rev-list -g refs/stash 2>/dev/null | tac); do
     add "refs/s/$(printf %04d "$n")" "$id"
+    seen="$seen$id "
     n=$((n + 1))
   done
+  # The ref itself is the newest entry, whatever its log names (the box can take the log away or write another one).
+  if git rev-parse --verify --quiet refs/stash >/dev/null; then
+    top=$(git rev-parse --verify --quiet "refs/stash^{commit}") || top=""
+    case "$seen" in *" $top "*) ;; *) add "refs/s/$(printf %04d "$n")" refs/stash ;; esac
+  fi
   git symbolic-ref --quiet HEAD >/dev/null || add refs/h "$(git rev-parse HEAD)"
   [ -n "$refs" ] || exit 0
   cut -d' ' -f1 "$t/start" > "$t/not"

@@ -331,6 +331,7 @@ impl Rig {
             .conversation("conv-1".to_owned())
             .pid(1)
             .process_started(String::new())
+            .container(String::new())
             .send("started", LIMIT)
             .await
             .expect("started");

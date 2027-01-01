@@ -8,8 +8,8 @@ use file_system::{Fs, Perms, Rooted};
 use os::Mode;
 
 use crate::held::{
-    conversation_holds, go_on_variables, last_turn_open, system_prompt_of, transcript_file,
-    MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, guidance_held, last_turn_open, system_prompt_of,
+    transcript_file, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 
 const HOME: &str = "/worker/home";
@@ -450,4 +450,61 @@ fn a_line_that_a_kill_tore_and_a_file_that_is_not_there_do_not_open_a_turn() {
     assert!(!tail_open(&over, Some(r#"{"type":"user","mess"#)));
     let fs = Rooted::temp().unwrap();
     assert!(!last_turn_open(&fs, Path::new(HOME), FOLDER, SESSION));
+}
+
+fn snapshot(text: &str) -> String {
+    format!(
+        r#"{{"type":"attachment","attachment":{{"type":"prompt_snapshot","systemPrompt":["You are an agent.","{text}"]}}}}"#
+    )
+}
+fn gave(text: &str) -> String {
+    format!(
+        r#"{{"type":"attachment","attachment":{{"type":"hook_additional_context","content":["{text}"],"hookEvent":"UserPromptSubmit"}}}}"#
+    )
+}
+fn compacted() -> String {
+    r#"{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual"}}"#
+        .to_owned()
+}
+
+/// Measured (2.1.358): what a hook gave stands as the attachment `hook_additional_context` before the model is asked; a compaction takes
+/// it (it stands before the boundary, and nowhere after), and writes a new `prompt_snapshot` with the same text; a resume keeps what it
+/// began with. So what the conversation holds of the guidance is the last snapshot and the hooks' texts after the last boundary.
+#[test]
+fn the_guidance_that_a_conversation_holds_is_its_last_snapshot_and_what_hooks_gave_after_its_last_compaction(
+) {
+    let (fs, _) = rig(
+        &[
+            snapshot("rule one"),
+            gave("first"),
+            user(A),
+            compacted(),
+            snapshot("rule one"),
+            gave("second"),
+            noise(),
+            gave("third"),
+        ],
+        None,
+    );
+    let held = guidance_held(&fs, Path::new(HOME), FOLDER, SESSION).expect("it can be read");
+    assert_eq!(held.prompt, "You are an agent.\nrule one");
+    assert_eq!(held.hooks, ["second", "third"]);
+}
+
+#[test]
+fn a_hooks_text_in_the_middle_of_a_turn_is_read_from_its_own_output() {
+    let output = r#"{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"mid\"}}"#;
+    let line = format!(
+        r#"{{"type":"attachment","attachment":{{"type":"hook_success","hookName":"PostToolUse","stdout":"{output}"}}}}"#
+    );
+    let (fs, _) = rig(&[snapshot("rule"), line], None);
+    let held = guidance_held(&fs, Path::new(HOME), FOLDER, SESSION).expect("it can be read");
+    assert_eq!(held.hooks, ["mid"]);
+}
+
+#[test]
+fn a_conversation_with_no_snapshot_or_that_cannot_be_read_holds_nothing_that_is_known() {
+    let (fs, _) = rig(&[user(A), gave("x")], None);
+    assert_eq!(guidance_held(&fs, Path::new(HOME), FOLDER, SESSION), None);
+    assert_eq!(guidance_held(&fs, Path::new(HOME), FOLDER, "../x"), None);
 }

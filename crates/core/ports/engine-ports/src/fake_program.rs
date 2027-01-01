@@ -146,8 +146,8 @@ impl AgentProgram for FakeProgram {
             word: None,
             seen: None,
             context_lost: false,
-            compaction: false,
-            takes_context: false,
+            compacted: false,
+            guidance: None,
         }
     }
 

@@ -57,8 +57,8 @@ pub use drive::{
 };
 pub use engine_ports::TurnWord;
 pub use held::{
-    conversation_holds, go_on_variables, last_turn_open, system_prompt_of, transcript_file,
-    MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, guidance_held, last_turn_open, system_prompt_of,
+    transcript_file, MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
 pub use program::ClaudeCode;
@@ -69,7 +69,7 @@ pub use relocate::{
     TRANSCRIPTS_DIR,
 };
 pub use running::{Processes, PROCESS_FILES};
-pub use terminal::{context_lost, hook_answer_with, terminal_observation};
+pub use terminal::{context_lost, guidance_hook, hook_answer_with, terminal_observation};
 pub use turn_words::{child_word, interrupt_line, message_line, terminal_word};
 
 /// The engine's name.

@@ -43,6 +43,14 @@ impl Conversations for ClaudeConversations {
         )
     }
 
+    fn guidance_held(&self, at: &ConversationAt) -> Option<engine_ports::HeldGuidance> {
+        let directory = at.directory.display().to_string();
+        if !self.clear(at, &directory) {
+            return None;
+        }
+        crate::guidance_held(&*self.fs, &at.home, &directory, &at.conversation)
+    }
+
     fn last_turn_open(&self, at: &ConversationAt) -> bool {
         let directory = at.directory.display().to_string();
         self.clear(at, &directory)

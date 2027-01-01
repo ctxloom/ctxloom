@@ -82,8 +82,8 @@ impl AgentProgram for ClaudeCode {
             word: crate::terminal_word(event, payload, ids_in),
             seen: crate::terminal_observation(event, payload, ids_in),
             context_lost: crate::context_lost(event, payload),
-            compaction: matches!(event, "PreCompact" | "PostCompact"),
-            takes_context: matches!(event, "UserPromptSubmit" | "PostToolUse"),
+            compacted: event == "PostCompact",
+            guidance: crate::guidance_hook(event),
         }
     }
 

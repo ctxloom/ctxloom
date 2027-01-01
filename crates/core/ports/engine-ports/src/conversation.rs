@@ -61,9 +61,23 @@ pub struct LaunchVariables {
     pub defaults: Vec<(String, String)>,
 }
 
+/// What the conversation's own file holds of the guidance: the system prompt that it began with, and the texts that hooks gave into it
+/// since its last compaction, in order. The texts are the program's own; the blocks in them are read by the caller.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeldGuidance {
+    pub prompt: String,
+    pub hooks: Vec<String>,
+}
+
 /// What a program's adapter knows of its conversations: which of the things given into one it holds, and how a launch goes on with
 /// a turn that was cut.
 pub trait Conversations: Send + Sync {
+    /// The guidance that the conversation holds: what its file says of the system prompt and of the hooks' texts after its last
+    /// compaction. None where the program keeps no such record, or the file cannot be read: what the conversation holds is then not known.
+    fn guidance_held(&self, _at: &ConversationAt) -> Option<HeldGuidance> {
+        None
+    }
+
     /// Which of `keys` the conversation at `at` holds: the key is what the caller named the thing by when it gave it, and the adapter
     /// knows how that stands in its program's record. The default is that nothing is held: an adapter that cannot look into its
     /// program's record says nothing and is right, the thing is given again with the same key. Where a program's own reader

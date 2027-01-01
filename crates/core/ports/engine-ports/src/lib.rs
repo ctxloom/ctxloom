@@ -58,7 +58,7 @@ mod tool_homes;
 mod version;
 mod wake;
 
-pub use agent_program::{Adapter, AgentProgram, Heard, Lent, Program, ProgramImage};
+pub use agent_program::{Adapter, AgentProgram, GuidanceHook, Heard, Lent, Program, ProgramImage};
 pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WINDOWS_COMMAND_LINE};
 pub use brings::{
     judge_guards, Answer, AuthoredHook, Brings, Carried, GuardLost, GuardVerdict, ItemKind, Named,
@@ -69,7 +69,9 @@ pub use child::{
     NativeTool, StartedChild, TurnWord,
 };
 // What an engine declares for the config (`Engine::declared`), re-exported so a driven adapter names it without reaching the domain.
-pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
+pub use conversation::{
+    ConversationAt, Conversations, HeldGuidance, Holding, LaunchVariables, Looked,
+};
 pub use declared_engines::{Declared, DeclaredEngine};
 pub use engine::{
     copy_in, Advice, Credentials, Engine, EngineError, FailureClass, HomeFile, LaunchSurfaces,

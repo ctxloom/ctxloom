@@ -148,6 +148,84 @@ pub fn system_prompt_of(
     )
 }
 
+/// What the conversation `session` holds of the guidance: the system prompt that its last `prompt_snapshot` says, and the texts that hooks
+/// gave into it after its last compaction. None when the file cannot be read or has no snapshot.
+pub fn guidance_held(
+    fs: &dyn Fs,
+    home: &Path,
+    directory: &str,
+    session: &str,
+) -> Option<engine_ports::HeldGuidance> {
+    let path = transcript_file(home, directory, session)?;
+    let file = fs.open(&path, Open::Read).ok()?;
+    let mut prompt: Option<String> = None;
+    let mut hooks: Vec<String> = Vec::new();
+    each_line(BufReader::new(file), |_, line| {
+        match line.get("type").and_then(Json::as_str) {
+            // A compaction takes what hooks gave; what stands before its boundary is no longer in the conversation.
+            Some("system")
+                if line.get("subtype").and_then(Json::as_str) == Some("compact_boundary") =>
+            {
+                hooks.clear();
+            }
+            Some("attachment") => {
+                let Some(attachment) = line.get("attachment") else {
+                    return;
+                };
+                match attachment.get("type").and_then(Json::as_str) {
+                    Some("prompt_snapshot") => {
+                        prompt =
+                            attachment
+                                .get("systemPrompt")
+                                .and_then(Json::as_array)
+                                .map(|parts| {
+                                    parts
+                                        .iter()
+                                        .filter_map(Json::as_str)
+                                        .collect::<Vec<_>>()
+                                        .join("\n")
+                                });
+                    }
+                    Some("hook_additional_context") => {
+                        hooks.extend(
+                            attachment
+                                .get("content")
+                                .and_then(Json::as_array)
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Json::as_str)
+                                .map(str::to_owned),
+                        );
+                    }
+                    // A hook in the middle of a turn: the program writes the hook's own output, in which the text is the
+                    // `additionalContext`. `[inferred]` Its shape is not measured; the stand-in writes the other line for both.
+                    Some("hook_success") => {
+                        let mut texts = Vec::new();
+                        strings_of(Some(attachment), &mut texts);
+                        hooks.extend(texts.into_iter().filter_map(added_context));
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    })?;
+    Some(engine_ports::HeldGuidance {
+        prompt: prompt?,
+        hooks,
+    })
+}
+
+/// The text that a hook's own output (JSON) gives the conversation, if it is such an output.
+fn added_context(output: &str) -> Option<String> {
+    let doc = Json::parse(output).ok()?;
+    let text = doc
+        .get("hookSpecificOutput")?
+        .get("additionalContext")?
+        .as_str()?;
+    Some(text.to_owned())
+}
+
 /// What the lines said so far.
 struct Seen<'a> {
     ids: &'a [String],

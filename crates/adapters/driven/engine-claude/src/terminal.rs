@@ -93,6 +93,24 @@ pub fn context_lost(event: &str, payload: &str) -> bool {
     native == "SessionStart" && matches!(text(&doc, "source").as_str(), "clear" | "compact")
 }
 
+/// Which hook takes a guidance text into the conversation from its answer, and how much: a prompt's hook takes what changed, and a hook
+/// after a tool's call, in the middle of a turn, only what a compaction took. Claude Code cuts the text of one answer at 10,000
+/// characters and shows the first 2,000 of what is longer (documented). Any other hook takes none.
+pub fn guidance_hook(event: &str) -> Option<engine_ports::GuidanceHook> {
+    let mid_turn = match event {
+        "UserPromptSubmit" => false,
+        "PostToolUse" => true,
+        _ => return None,
+    };
+    Some(engine_ports::GuidanceHook {
+        mid_turn,
+        room: HOOK_ANSWER_LIMIT,
+    })
+}
+
+/// How many characters of a hook's answer Claude Code takes whole: more goes into a file, of which it shows 2,000 (documented).
+const HOOK_ANSWER_LIMIT: usize = 10_000;
+
 /// What a hook prints to give the conversation a text, as Claude Code reads it: `additionalContext` of the hook's own output. Only the
 /// hooks that Claude takes it from (a session's start, a prompt) carry it; for another the answer is empty.
 pub fn hook_answer_with(event: &str, context: &str) -> Vec<u8> {

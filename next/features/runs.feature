@@ -2064,8 +2064,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then its agent has the model "sonnet" and the effort "low"
       And its agent has the permission that was added
 
-    # pending: no step yet: the library edited after a worker was opened (a fragment's text, a server taken out), and what a resumed agent is told of it (the pieces of a changed block and the sentence of a server that is gone, by the hook of its first prompt) are not read from the agent's start and hooks.
-    @pending
     Scenario: The guidance changed meanwhile
       # new: from the owner's answer. Guidance, skills and servers as they are now, and what changed is said.
       Given a worker in the role "developer" whose fragment "naming" was edited, and whose server "search" was removed, since it was opened

@@ -1,7 +1,9 @@
 //! The sentences of the rules about what a role gives that read what the agent's home holds: its servers and its commands. What the
 //! scenario sets up is the project's library as files (`library_fixture`), and what the agent was given is what its program's home has.
 
-use super::library::{alice_trusts_her_project, files_of, start_own, text_of};
+use super::library::{
+    alice_trusts_her_project, edit, edited_text_of, files_of, start_own, text_of,
+};
 use super::{sentence, Sentence};
 use crate::places::home_files;
 use crate::reasons::{expect, wrong, Failure};
@@ -32,6 +34,7 @@ pub fn add(t: &mut Vec<Sentence>) {
     profiles(t);
     commands(t);
     crash(t);
+    guidance_changed(t);
 }
 
 /// A role with profiles that reach bundles, single items, tags and parents.
@@ -300,4 +303,87 @@ fn crash(t: &mut Vec<Sentence>) {
             }
         },
     );
+}
+
+/// A worker that goes on after its role's library changed: the agent is given what is now, and is told what changed.
+fn guidance_changed(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a worker in the role @Q whose fragment @Q was edited, and whose server @Q was removed, since it was opened"#,
+        |w, a| {
+            let (role, fragment, server) = (a.get(1).to_owned(), a.get(2), a.get(3));
+            w.d.library = Default::default();
+            w.d.library.fragment("b", fragment, &text_of(fragment));
+            w.d.library
+                .servers
+                .push(("b".to_owned(), server.to_owned()));
+            w.d.library
+                .profiles
+                .push(("p".to_owned(), "bundles: [b]\n".to_owned()));
+            w.d.library
+                .role_profiles
+                .push((role.clone(), vec!["p".to_owned()]));
+            w.d.library.role(&role, &[]);
+            w.write_library(&role)?;
+            alice_trusts_her_project(w)?;
+            start_own(w, &role)?;
+            // Since it was opened: the text of the fragment is edited and the server is taken out.
+            edit(w, fragment)?;
+            w.d.library.servers.clear();
+            let entry =
+                w.d.project
+                    .join(format!(".ctxloom/content/bundles/v2/b/mcp/{server}.yaml"));
+            std::fs::remove_file(&entry)
+                .map_err(|e| wrong(format!("the entry of {server}: {e}")))?;
+            w.write_library(&role)
+        },
+    );
+    sentence(
+        t,
+        r#"its agent is given the fragment @Q as it is now, and has no server @Q"#,
+        |w, a| {
+            let name = w.cur.clone();
+            let servers = servers_of(w, &name)?;
+            expect(!servers.iter().any(|s| s == a.get(2)), || {
+                format!("the agent has the servers {servers:?}")
+            })?;
+            // The conversation goes on with the system prompt that it began with: what changed comes with the first prompt's hook.
+            let before = w.agent(&name).events_of("hooked").len();
+            w.agent(&name)
+                .order(&serde_json::json!({"op":"hook","event":"UserPromptSubmit","payload":{}}))
+                .map_err(|e| wrong(e.to_string()))?;
+            w.wait_event(&name, "hooked", before + 1)?;
+            let now = edited_text_of(a.get(1));
+            let told = hook_gifts(w, &name);
+            expect(told.iter().any(|t| t.contains(&now)), || {
+                format!("it was told {told:?}")
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"it is told that @Q changed and that @Q is gone"#,
+        |w, a| {
+            let told = hook_gifts(w, &w.cur.clone());
+            expect(told.iter().any(|t| t.contains(a.get(1))), || {
+                format!("it was not told that {} changed: {told:?}", a.get(1))
+            })?;
+            expect(
+                told.iter()
+                    .any(|t| t.contains(a.get(2)) && t.contains("no longer available")),
+                || format!("it was not told that {} is gone: {told:?}", a.get(2)),
+            )
+        },
+    );
+}
+
+/// What hooks gave the agent of `name` in its last life.
+fn hook_gifts(w: &World, name: &str) -> Vec<String> {
+    let events = w.agent(name).events();
+    let from = events.iter().rposition(|e| e["ev"] == "start").unwrap_or(0);
+    events[from..]
+        .iter()
+        .filter(|e| e["ev"] == "given" && e["by"] == "hook")
+        .map(|e| e["text"].as_str().unwrap_or_default().to_owned())
+        .collect()
 }

@@ -391,6 +391,7 @@ impl Facts {
                 .goes_on_as(goes_on_as)
                 .reason(reason)
                 .differs(differs.to_vec())
+                .conversation("")
                 .run(self.own.run.clone())
                 .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await

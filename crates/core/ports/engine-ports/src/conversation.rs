@@ -67,9 +67,6 @@ pub struct LaunchVariables {
 pub struct HeldGuidance {
     pub prompt: String,
     pub hooks: Vec<String>,
-    /// The servers that the program's last start of this worker was given, by name, ctxloom's own left out: its home still has the files of
-    /// that start until the next one writes them.
-    pub servers: Vec<String>,
 }
 
 /// What a program's adapter knows of its conversations: which of the things given into one it holds, and how a launch goes on with

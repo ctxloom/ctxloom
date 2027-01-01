@@ -48,9 +48,7 @@ impl Conversations for ClaudeConversations {
         if !self.clear(at, &directory) {
             return None;
         }
-        let mut held = crate::guidance_held(&*self.fs, &at.home, &directory, &at.conversation)?;
-        held.servers = crate::servers_of_home(&*self.fs, &at.home);
-        Some(held)
+        crate::guidance_held(&*self.fs, &at.home, &directory, &at.conversation)
     }
 
     fn last_turn_open(&self, at: &ConversationAt) -> bool {

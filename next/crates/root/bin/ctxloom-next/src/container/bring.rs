@@ -33,7 +33,7 @@ pub(crate) struct Limits {
     pub tree_within: Duration,
     pub tree_margin: usize,
     /// The address space that each git of the bring-in that reads what the box wrote may take. Measured with git 2.47: a blob of 500 MB
-    /// comes in with a project of 200 MB of packs in under 600 MB, a change of such a blob in about one gigabyte; a delta that expands
+    /// comes in with a project of 200 MB of packs in under 600 MB (a change of such a blob holds the old and the new one, so twice that, not measured); a delta that expands
     /// into gigabytes from a few kilobytes, which no setting of git's bounds, is ended by the hold.
     pub memory: u64,
 }

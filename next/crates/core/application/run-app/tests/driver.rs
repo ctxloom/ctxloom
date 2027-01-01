@@ -1366,6 +1366,8 @@ async fn after_a_typed_clear(name: &str, held: bool, answered: bool) -> Rig {
                 ..opening()
             },
             request: String::new(),
+            // As the runner makes it: the launch of the run that goes on names the new conversation.
+            conversation: "conv-new".to_owned(),
             ..launch()
         })
         .took_over(run_v2::domain::TookOver {

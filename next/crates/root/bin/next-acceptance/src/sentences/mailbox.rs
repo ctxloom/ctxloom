@@ -301,6 +301,18 @@ pub fn add(t: &mut Vec<Sentence>) {
             w.wait_event(&name, "turn-ended", ended + 1).map(|_| ())
         },
     );
+    sentence(
+        t,
+        r#"Alice's own worker @Q, whose turn on @Q has failed with an error of the provider"#,
+        |w, a| {
+            let name = a.get(1).to_string();
+            own_in_turn(w, &name, a.get(2))?;
+            w.cur = name.clone();
+            let ended = w.agent(&name).events_of("turn-ended").len();
+            order(w, &name, json!({"op":"fail","status":500}))?;
+            w.wait_event(&name, "turn-ended", ended + 1).map(|_| ())
+        },
+    );
     sentence(t, r#"that turn ends at a usage limit"#, |w, _| {
         let name = w.cur.clone();
         let ended = w.agent(&name).events_of("turn-ended").len();

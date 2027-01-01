@@ -146,6 +146,32 @@ fn typed_clear_begun() -> RunEvent {
     .into()
 }
 
+#[test]
+fn after_a_typed_clear_the_conversations_to_look_in_come_old_first_and_the_present_one_last() {
+    // The launch of the run that goes on already names the new conversation; the order of the look is still old, then new.
+    let begun = RunBegun {
+        launch: Launch {
+            conversation: "c2".into(),
+            ..launch()
+        },
+        took_over: TookOver {
+            from_run: "x.1.1".into(),
+            pid: 7,
+            process_started: "t".into(),
+            conversation: "c2".into(),
+            old_conversation: "c0".into(),
+        },
+    }
+    .into();
+    let mut m1 = item("m1", Urgency::Wake);
+    m1.passed_before = true;
+    let events = run(vec![begun]).post(&post(vec![m1])).unwrap();
+    assert!(
+        matches!(&events[..], [RunEvent::MessageHandedOver(h)] if h.look == ["c0", "c2"]),
+        "{events:?}"
+    );
+}
+
 fn prepared() -> RunEvent {
     RunPrepared {
         servers: vec![],

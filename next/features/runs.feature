@@ -1993,6 +1993,12 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And its agent begins a turn on "now the docs" in the new conversation, before ctxloom gives it anything there
       Then the agent received "now the docs" once in all
 
+    Scenario: The old conversation has read a message and not answered it
+      # new: that the old conversation holds it is not enough; the new one knows nothing of it.
+      Given Alice's own worker "amber-quiet-heron", whose turn on "check the tests" has failed with an error of the provider
+      When Alice types her program's own clear in her terminal
+      Then the agent received "check the tests" once in the new conversation
+
   @WORKER-MAIL-004
   Rule: A message that no turn had taken when its worker was stopped goes to the worker's next run, unless the conversation holds it; then it is not given again.
 

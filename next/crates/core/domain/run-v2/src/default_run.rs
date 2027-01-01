@@ -579,7 +579,11 @@ impl DefaultRun {
         self.effort = e.launch.effort.clone();
         self.terminal = e.launch.opening.kind == Kind::Own;
         self.one_off = e.launch.opening.kind == Kind::OneOff || !e.launch.request.is_empty();
-        self.in_conversation(&e.launch.conversation);
+        // The launch of a run that goes on after a typed clear names the new conversation already: the order of the look is the old one
+        // first and the present one last, and that is below.
+        if e.took_over == TookOver::default() {
+            self.in_conversation(&e.launch.conversation);
+        }
         self.fresh_conversation = e.launch.conversation.is_empty() && !e.launch.titled;
         if !e.launch.request.is_empty() {
             // The request of a one-off session is what its run waits with; nobody can write to that session.

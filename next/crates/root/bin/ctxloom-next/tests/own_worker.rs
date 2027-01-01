@@ -2429,6 +2429,14 @@ fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive
         world
             .cmd(&format!("ctxloom worker send {WORKER} wake \"{text}\""))
             .expect("sent");
+        // The clock that ctxloom reads stands still in a test, and the moment of a message is that clock's: the second is sent a moment
+        // later, as it is in a home whose clock runs. Of two messages of one moment the order is the run's to say by what reaches it
+        // first, which is no order that a person sent them in.
+        world
+            .d
+            .clock
+            .advance(std::time::Duration::from_secs(1))
+            .expect("the clock moves");
     }
     kill_the_daemon(&mut world);
     // The resume starts a daemon again, and the run that it makes is given what waited.

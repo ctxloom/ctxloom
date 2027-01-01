@@ -1221,7 +1221,15 @@ async fn a_stop_gives_its_run_the_time_that_the_setting_says() {
         .call(CallId::from("first"), resume(&worker))
         .await
         .expect("started");
-    let asked_at = std::time::SystemTime::now();
+    // The time of the stop is the clock that ctxloom reads, which stands still here: the moment it was asked at is that clock's, and not
+    // the machine's, which runs on while the test sets itself up (a slow machine then gave the run less than two seconds).
+    let asked_at = {
+        use worker_ports::Clock as _;
+        worker_test_support::SharedClock::open(dir.path())
+            .expect("the clock of the home")
+            .now()
+            .since_epoch()
+    };
     keeper
         .call(
             CallId::from("stop"),
@@ -1239,10 +1247,8 @@ async fn a_stop_gives_its_run_the_time_that_the_setting_says() {
             _ => None,
         })
         .expect("the stop is on record with its time");
-    let given = std::time::UNIX_EPOCH
-        + Duration::from_millis(u64::try_from(until.as_millisecond()).unwrap_or(0));
-    let given = given
-        .duration_since(asked_at)
+    let given = Duration::from_millis(u64::try_from(until.as_millisecond()).unwrap_or(0))
+        .checked_sub(asked_at)
         .expect("the time is after the ask");
     assert!(
         given > Duration::from_secs(2) && given <= Duration::from_secs(4),

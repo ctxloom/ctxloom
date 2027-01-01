@@ -2788,8 +2788,30 @@ fn a_daemon_killed_between_the_giving_and_the_report_of_it_leaves_the_message_gi
     world.agent(PLACE).write("the tests pass").expect("written");
     world.agent(PLACE).end_turn().expect("ended");
     world.wait_event(PLACE, "turn-ended", 1).expect("answered");
-    // A command starts the daemon again; the reports of the run reach it, in their order.
+    // A command starts the daemon again; the reports of the run reach it, in their order. The list says "idle" from the run's beginning, before
+    // the report of the turn has come: what is waited for is the turn itself, in the transcript, and then the list.
     world.cmd("ctxloom worker list").expect("the list");
+    let began = std::time::Instant::now();
+    loop {
+        let said = world
+            .d
+            .run(&[
+                "worker".into(),
+                "transcript".into(),
+                "show".into(),
+                WORKER.into(),
+            ])
+            .expect("ran");
+        if said.said().matches("the tests pass").count() == 1 {
+            break;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the turn is not read: {}",
+            said.said()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     let began = std::time::Instant::now();
     loop {
         let row = world.worker_row(WORKER).expect("listed");

@@ -598,9 +598,9 @@ Feature: What an agent in a container can reach
 
     The worktree is what the agent is there for. Through these few files it
     could have a program act on the machine without anybody looking: ctxloom, an
-    assistant, or version control. Version control's directory is read-only as a
-    whole, but for where commits go. The files of the hook managers are not
-    protected, which is accepted and documented.
+    assistant, or version control. That the project's version control is read-only
+    as a whole, and where commits go, is told by ISO-PROJECT-004. The files of the
+    hook managers are not protected, which is accepted and documented.
 
     @probe @every-container-runtime
     Scenario Outline: Each of these files can be read and not changed or made
@@ -638,43 +638,11 @@ Feature: What an agent in a container can reach
         | rename the directory with the assistant's settings      |
 
     @probe @every-container-runtime
-    Scenario Outline: What a worktree can do in version control
-      # new: the trial in a container, one row for each action. What fails is for ctxloom or the person to do outside; that stashes and names of branches can be lost inside is accepted.
-      Given a child "brisk-copper-moth" whose agent runs in a container, with a stash entry, a branch "old" and a submodule
-      When its agent <does this>
-      Then it <succeeds or fails>
-      And version control's configuration and hooks are as before
-
-      Examples:
-        | does this                                                                 | succeeds or fails |
-        | commits, and amends that commit                                           | succeeds          |
-        | switches to a new branch                                                  | succeeds          |
-        | stashes its changes                                                       | succeeds          |
-        | merges and rebases a branch                                               | succeeds          |
-        | resets to a commit, and tags it                                           | succeeds          |
-        | fetches a branch                                                          | succeeds          |
-        | runs "git branch -D old"                                                  | fails             |
-        | drops the stash entry                                                     | succeeds          |
-        | deletes the file that holds the name "old" in version control's directory | succeeds          |
-        | runs "git gc" and "git pack-refs"                                         | fails             |
-        | adds another worktree                                                     | fails             |
-        | adds a remote                                                             | fails             |
-        | commits in the submodule                                                  | fails             |
-
-    @probe @every-container-runtime
-    Scenario: What is changed outside does not open version control's directory inside
-      # new: version control's configuration is read-only inside whatever is written outside meanwhile.
-      Given a child "brisk-copper-moth" whose agent runs in a container
-      When Alice changes version control's configuration, makes a branch, and packs the references and tidies the repository, all outside
-      Then its agent sees the new branch, and can make a commit
-      And its agent cannot write version control's configuration, nor make the file "commondir"
-
-    @probe @every-container-runtime
     Scenario: Everything else can be changed
       # new: the freedom is as much the rule as the exception; the hook managers' files are among it, as accepted.
       Given a child "brisk-copper-moth" whose agent runs in a container
-      When its agent changes "CLAUDE.md" and "lefthook.yml", and commits them
-      Then the commit is in the project's history
+      When its agent changes "CLAUDE.md" and "lefthook.yml", commits them and ends its turn
+      Then the commit is on its branch in the project
 
     @probe @every-container-runtime
     Scenario: A stand-in is not taken into version control
@@ -754,7 +722,7 @@ Feature: What an agent in a container can reach
       When the agent of "amber-quiet-heron" merges the branch of "brisk-copper-moth"
       Then the worktree of "amber-quiet-heron" has "notes.md"
       And the directory that Alice works in has no "notes.md"
-      And the branch of "amber-quiet-heron" has the commit
+      And once that turn has ended, the branch of "amber-quiet-heron" in the project has the commit
 
     @probe @every-container-runtime
     Scenario: The agent has the branches and not the uncommitted files
@@ -767,7 +735,7 @@ Feature: What an agent in a container can reach
 
     @probe @every-container-runtime
     Scenario: Tidying up inside a container loses no other child's worktree
-      # new: inside, the other child's directory does not exist, so version control takes it for a leftover; its directory is read-only there, so nothing is cleared away.
+      # new: inside, the other child's directory does not exist, and version control could take it for a leftover; the agent's own repository does not know it, and the project's is read-only.
       Given two children "brisk-copper-moth" and "quiet-silver-fern" in worktrees of their own, whose agents run in containers
       When the agent of "brisk-copper-moth" has version control clear away the worktrees whose directories it cannot find
       Then nothing is cleared away
@@ -814,6 +782,175 @@ Feature: What an agent in a container can reach
       Given a role "developer" that runs in a container, to whose profile Alice has added the fragment "naming" without committing it
       When Alice makes a one-off request in the role "developer"
       Then its agent was given "naming"
+
+  @ISO-PROJECT-004 @pending
+  Rule: The project's version control is read-only as a whole for an agent in a container; the agent commits into a repository of its own, and version control outside never runs in that one.
+
+    Whatever an agent plants in its own repository, such as a hook or a link, then
+    meets nobody outside. How its work comes into the project is told by
+    ISO-WORK-001 and ISO-WORK-002.
+
+    @probe @every-container-runtime
+    Scenario Outline: What an agent can do in version control, and the project is as before
+      # new: one row for each action, tried in a container. Only the last ones reach for the project's own, and fail.
+      Given a project with a branch "old", a remote "origin" and a stash entry of Alice's
+      And a child "brisk-copper-moth" whose agent runs in a container
+      When its agent <does this>
+      Then it <succeeds or fails>
+      And before its turn ends, the project has the branches, tags, stash entries, configuration and hooks that it had
+
+      Examples:
+        | does this                                                        | succeeds or fails |
+        | commits, and amends that commit                                  | succeeds          |
+        | stashes its changes, and drops that entry                        | succeeds          |
+        | resets to a commit, and tags it                                  | succeeds          |
+        | switches to a new branch                                         | succeeds          |
+        | merges and rebases a branch                                      | succeeds          |
+        | runs "git branch -D old"                                         | succeeds          |
+        | runs "git gc" and "git pack-refs"                                | succeeds          |
+        | adds another worktree                                            | succeeds          |
+        | adds a remote                                                    | succeeds          |
+        | deletes the file that holds the name "old" in the project's .git | fails             |
+        | writes a file into "objects" in the project's .git               | fails             |
+
+    @probe @every-container-runtime
+    Scenario: What is changed outside is there once it is fetched, and opens nothing
+      # new: the project's version control is read-only inside whatever is written outside meanwhile.
+      Given a child "brisk-copper-moth" whose agent runs in a container
+      When Alice makes a branch "release", changes version control's configuration, and packs the references and tidies the repository, all outside
+      And its agent fetches from the project
+      Then its agent can read the files of "release", and can make a commit
+      And its agent cannot write into the project's .git
+
+    @probe @every-container-runtime
+    Scenario Outline: What an agent plants in its own repository runs nothing outside
+      # new: each thing by which a repository can have a program run or lead a reader astray.
+      Given a child "brisk-copper-moth" whose agent runs in a container and has committed "notes.md"
+      When its agent puts <a planted thing> into its own repository and ends its turn
+      Then no program of the agent's choice was run outside the container, and no file outside it was changed
+      And the branch of "brisk-copper-moth" in the project has "notes.md"
+
+      Examples:
+        | a planted thing                                         |
+        | a hook                                                  |
+        | a file watcher in its configuration                     |
+        | a link to a directory of Alice's in place of its "logs" |
+
+  @ISO-WORK-001 @pending
+  Rule: What an agent in a container has committed comes onto its branch in the project at the end of each turn, before a message of its leaves, before a child of its starts, and when its run ends, after a crash too; whoever reads its word finds the commits there.
+
+    A commit is not in the project the moment it is made, which is accepted. The
+    files of its worktree are seen at once, committed or not. Of a one-off request
+    only the end counts; what a killed one had committed comes at the next start,
+    ISO-ONCE-003.
+
+    @probe @every-container-runtime
+    Scenario Outline: Each of these moments brings the commits
+      # new: one row for each moment.
+      Given a child "brisk-copper-moth" whose agent runs in a container
+      And in its present turn its agent has committed "notes.md"
+      When <the moment comes>
+      Then <whoever needs it> finds "notes.md" in <that branch>
+
+      Examples:
+        | the moment comes                                      | whoever needs it                                  | that branch                                      |
+        | its turn ends                                         | Alice                                             | the branch of "brisk-copper-moth" in the project |
+        | its agent sends its spawning worker a message         | the agent of its spawning worker, as it reads it, | the branch of "brisk-copper-moth" in the project |
+        | its agent launches a child "calm-silver-newt"         | the agent of "calm-silver-newt"                   | its own branch, which starts at that commit      |
+        | its runner is killed by SIGKILL, and a new run begins | Alice                                             | the branch of "brisk-copper-moth" in the project |
+
+    @probe @every-container-runtime
+    Scenario: What is not committed is seen while the agent works
+      # new: the worktree is the project's own, so nothing has to be brought in for it.
+      Given a child "brisk-copper-moth" whose agent runs in a container and has changed "parser.rs" without committing it
+      When Alice runs "git status" in the worktree of "brisk-copper-moth"
+      Then it names "parser.rs" as changed
+
+    @probe @every-container-runtime
+    Scenario: A rebase that was half done is said
+      # new: it cannot be continued outside; its files and commits are there.
+      When Alice makes a one-off request whose agent runs in a container and stops in the middle of a rebase
+      Then its branch and its worktree are still there
+      And her terminal says that a rebase was half done
+
+  @ISO-WORK-002 @pending
+  Rule: What an agent in a container has committed is checked before it comes into the project; if it does not pass or cannot be brought in, nothing of it is in the project, the agent's repository stays and is named with the reason, and the next start tries again.
+
+    Version control outside then meets only what it has checked. The repository that
+    stays is not for working in: version control run there would run what the agent
+    configured.
+
+    @probe @every-container-runtime
+    Scenario Outline: What does not pass is not in the project
+      # new: each kind of thing that the checks refuse, and one that only looks dangerous.
+      When Alice makes a one-off request whose agent runs in a container and commits <something>
+      Then <what follows>
+      And no program of the agent's choice was run outside the container
+
+      Examples:
+        | something                                                   | what follows                                                                                                                 |
+        | a tree with a directory ".git" in it                        | the project has no object that it had not before, and her terminal names where the agent's repository is and why it was kept |
+        | a tree with a file outside the worktree, by ".."            | the project has no object that it had not before, and her terminal names where the agent's repository is and why it was kept |
+        | a ".gitmodules" that names a command                        | the project has no object that it had not before, and her terminal names where the agent's repository is and why it was kept |
+        | a file whose content was then damaged in its own repository | the project has no object that it had not before, and her terminal names where the agent's repository is and why it was kept |
+        | a link to "/etc/passwd"                                     | the commit is on its branch in the project, as from any other branch                                                         |
+
+    @probe @every-container-runtime
+    Scenario: What could not be brought in comes at a later start
+      # new: the image is missing for a while, so that nothing is wrong with the work itself.
+      Given a one-off request of Alice's whose agent had committed "notes.md", and whose command was killed by SIGKILL
+      And the image for its container is gone
+      When Alice makes a new one-off request whose agent runs in another image
+      Then her terminal names where the killed request's repository is, and why it was kept
+      When the image is there again, and Alice makes one more request
+      Then the branch of the killed request in the project has "notes.md", and its repository is gone
+
+    @probe @every-container-runtime
+    Scenario: A bring-in that hangs is given up
+      # new: an agent can make a repository that nobody can read to its end.
+      When Alice makes a one-off request whose agent runs in a container and makes its own repository hang whoever reads it
+      Then the command ends within the time that is set, and no container of that request is left
+      And her terminal names where the agent's repository is and why it was kept
+
+  @ISO-WORK-003 @pending
+  Rule: Other branches and stash entries that an agent in a container made come into the project as branches beside its own, numbered, and ctxloom says what the agent had called them; its tags are only named.
+
+    The agent puts no name of its choice into the project. Alice's own branches, tags
+    and stash entries are as they were.
+
+    @probe @every-container-runtime
+    Scenario: A branch, a stash entry and a tag
+      # new: one of each, beside a commit on its own branch.
+      Given the project has a branch "release"
+      When Alice makes a one-off request whose agent runs in a container, and commits on its own branch, on a new branch "try-two" and on "release", stashes a change, and tags a commit "v9"
+      Then the project has its branch and, with "-2", "-3" and "-4" after that name, a branch for each of "try-two", "release" and the stash entry
+      And her terminal says which of them was "try-two", which "release" and which the stash entry, and names the tag "v9"
+      And the project has no branch "try-two" and no tag "v9", and "release" is as it was
+
+    @probe @every-container-runtime
+    Scenario: Damage in another branch does not hold up its own
+      # new: version control refuses everything at once if one part is broken.
+      When Alice makes a one-off request whose agent runs in a container, commits "notes.md" on its own branch, and breaks another branch "try-two"
+      Then its branch in the project has "notes.md"
+      And her terminal says that "try-two" could not be brought in, and where the agent's repository is
+
+  @ISO-WORK-004 @pending
+  Rule: A history that does not come from the commit at which the agent in a container started is brought into the project all the same, and ctxloom says so.
+
+    Nothing that was committed is lost, and Alice looks before she merges.
+
+    @probe @every-container-runtime
+    Scenario Outline: Alice is told when the history is another one
+      # new: two ways to leave the base, and the usual case, in which nothing is said.
+      When Alice makes a one-off request whose agent runs in a container and <commits>
+      Then its branch in the project is at the agent's last commit
+      And her terminal <says of the history>
+
+      Examples:
+        | commits                                                  | says of the history                                                    |
+        | commits on top of the commit it started at               | says nothing of the history                                            |
+        | begins a new history without a parent, and commits there | says that the branch does not come from the commit at which it started |
+        | moves its branch back by two commits, and commits there  | says that the branch does not come from the commit at which it started |
 
   @ISO-CHANGE-001 @pending
   Rule: For an agent in a container, a protected file of the project is changed only by ctxloom, and only after the person has agreed to exactly that change.
@@ -1275,12 +1412,12 @@ Feature: What an agent in a container can reach
 
     @probe @every-container-runtime @every-proxy
     Scenario Outline: What a killed command left goes at the next start
-      # new: at each step of a start as well as at work. The other request shows that only leftovers are cleared.
+      # new: at each step of a start as well as at work. What was committed comes into the project at the next start, ISO-WORK-001. The other request shows that only leftovers are cleared.
       Given another one-off request of Alice's is at work in a container
       And Alice has made a one-off request whose agent is to run in a container
       When its command is killed by the signal SIGKILL <at a moment>, and Alice makes a new one-off request whose agent runs in a container
       Then no container, proxy or network of the killed request is left
-      And what its agent had committed is still on the branch of its worktree
+      And what its agent had committed is on the branch of its worktree
       And the other request is answered
 
       Examples:

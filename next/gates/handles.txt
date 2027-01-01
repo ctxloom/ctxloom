@@ -47,3 +47,4 @@ Process | fixed: the number and the start time of a process, as the host names i
 ChildEnv | fixed: the variables that the agent draws its credentials from, as the runner was given them
 WorkerName | fixed: the name of the worker, as the files of its home are named
 WorkerHome | fixed: the folder of the worker's home, as it was given when its reader was made
+AskTime | port: reads the run's own record for the time an ask waits

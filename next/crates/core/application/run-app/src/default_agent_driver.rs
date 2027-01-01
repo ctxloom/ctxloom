@@ -6,8 +6,6 @@
 use std::sync::{Arc, OnceLock};
 
 use angzarr_embedded::Timestamp;
-use std::time::Duration;
-
 use run_v2::domain::{
     AskEnded, AskHow, CutAsked, EndBegun, MessageHandedOver, NotTaken, RunBegun, RunPrepared,
     StopAsked,
@@ -64,11 +62,6 @@ impl AgentDriver for DefaultAgentDriver {
         let Some(driving) = self.active() else {
             return Ok(nothing());
         };
-        if event.launch.waits.ask > 0 {
-            driving
-                .desk
-                .waits(Duration::from_secs(u64::from(event.launch.waits.ask)));
-        }
         // The entries are read, and compared with those that were judged, apart from this event: the library is a file, and the run is
         // told what was found.
         let (reading, facts, launch) = (

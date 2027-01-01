@@ -250,6 +250,10 @@ async fn driving_of(
         Arc::clone(&facts),
         Arc::clone(&host.seams.clock),
         params.ask_wait,
+        Arc::new(super::run_life::RecordedAskTime {
+            opened: Arc::clone(opened),
+            run: run.clone(),
+        }),
         tokio::runtime::Handle::current(),
     ));
     let (mut launch, _) = old_run_launch(from).await?;

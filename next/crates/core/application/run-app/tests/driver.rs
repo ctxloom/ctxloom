@@ -183,6 +183,34 @@ impl AgentBody for FakeBody {
     }
 }
 
+/// The record of the run read for the time that its start was judged with, as the runner's own door reads it.
+struct ReadsTheStart {
+    app: Arc<Shop>,
+}
+
+impl run_app::AskTime for ReadsTheStart {
+    fn of_the_start(&self) -> futures::future::BoxFuture<'_, Option<Duration>> {
+        Box::pin(async move {
+            let cover = Cover {
+                aggregate: "run".to_owned(),
+                root: Some(Uuid::from_bytes(worker_rules::run_root(RUN))),
+                edition: None,
+            };
+            let pages = self.app.events(&cover).await.ok()?;
+            pages
+                .iter()
+                .filter_map(angzarr_embedded::angzarr_router::page_event)
+                .filter_map(|any| RunEvent::from_any(any).ok())
+                .find_map(|e| match e {
+                    RunEvent::RunBegun(b) if b.launch.waits.ask > 0 => {
+                        Some(Duration::from_secs(u64::from(b.launch.waits.ask)))
+                    }
+                    _ => None,
+                })
+        })
+    }
+}
+
 struct Rig {
     _dir: TestDir,
     app: Arc<Shop>,
@@ -317,6 +345,9 @@ async fn rig_of(
         Arc::clone(&facts),
         clock.clone(),
         ASK_WAIT,
+        Arc::new(ReadsTheStart {
+            app: Arc::clone(&app),
+        }),
         runtime.clone(),
     ));
     let mut driving = Driving::new(

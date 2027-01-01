@@ -46,6 +46,12 @@ pub enum Unasked {
 
 type OpenCalls = BTreeMap<String, watch::Sender<Option<Settled>>>;
 
+/// How long an ask waits, as the run's own record says it: read at each ask from the launch of the run's start, so that the desk keeps none.
+pub trait AskTime: Send + Sync {
+    /// The time that the start was judged with; none if the record says none.
+    fn of_the_start(&self) -> futures::future::BoxFuture<'_, Option<Duration>>;
+}
+
 /// The asks of one run that this process holds.
 pub struct Desk {
     client: RunClient,
@@ -54,7 +60,9 @@ pub struct Desk {
     /// What tells the run that an ask is overdue, until the store takes it.
     facts: Arc<Facts>,
     clock: Arc<dyn Clock>,
-    wait: Mutex<Duration>,
+    /// What an ask waits when the record of the start says nothing: given when the desk is made.
+    wait: Duration,
+    times: Arc<dyn AskTime>,
     runtime: Handle,
     waiting: Mutex<OpenCalls>,
 }
@@ -66,6 +74,7 @@ impl Desk {
         facts: Arc<Facts>,
         clock: Arc<dyn Clock>,
         wait: Duration,
+        times: Arc<dyn AskTime>,
         runtime: Handle,
     ) -> Desk {
         Desk {
@@ -74,15 +83,11 @@ impl Desk {
             run: facts.run().to_owned(),
             facts,
             clock,
-            wait: Mutex::new(wait),
+            wait,
+            times,
             runtime,
             waiting: Mutex::new(OpenCalls::new()),
         }
-    }
-
-    /// How long an ask waits from now on: what the start was judged with.
-    pub fn waits(&self, wait: Duration) {
-        *self.wait.lock().unwrap_or_else(PoisonError::into_inner) = wait;
     }
 
     fn waiting(&self) -> MutexGuard<'_, OpenCalls> {
@@ -141,7 +146,7 @@ impl Desk {
     ) -> Result<Settled, Unasked> {
         let mut told = self.channel(call);
         let now = self.clock.now();
-        let wait = *self.wait.lock().unwrap_or_else(PoisonError::into_inner);
+        let wait = self.times.of_the_start().await.unwrap_or(self.wait);
         let until = now.checked_add(wait).unwrap_or(now);
         let recorded = self
             .client

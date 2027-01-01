@@ -611,6 +611,26 @@ impl Reading for Reader {
     }
 }
 
+/// How long an ask waits, read from the run's own record at each ask: what the start of the run was judged with.
+pub(super) struct RecordedAskTime {
+    pub(super) opened: Arc<Opened>,
+    pub(super) run: String,
+}
+
+impl run_app::AskTime for RecordedAskTime {
+    fn of_the_start(&self) -> BoxFuture<'_, Option<Duration>> {
+        Box::pin(async move {
+            let events = self.opened.events(&self.run).await.ok()?;
+            events.iter().find_map(|e| match e {
+                RunEvent::RunBegun(b) if b.launch.waits.ask > 0 => {
+                    Some(Duration::from_secs(u64::from(b.launch.waits.ask)))
+                }
+                _ => None,
+            })
+        })
+    }
+}
+
 /// The run's App, served to the daemon that attaches, and the pieces to serve it again at each attachment.
 pub(super) struct Opened {
     #[cfg(test)]
@@ -956,6 +976,10 @@ async fn assemble(
         Arc::clone(facts),
         Arc::clone(&host.seams.clock),
         params.ask_wait,
+        Arc::new(RecordedAskTime {
+            opened: Arc::clone(&opened),
+            run: params.run.clone(),
+        }),
         runtime.clone(),
     ));
     let asks_door: Arc<dyn RunnerAsks> = asks.clone();

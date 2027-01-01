@@ -1043,24 +1043,15 @@ impl Keeper {
                 let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
                 continue;
             }
-            // A run that is being ended or settled is waited for, and no resume is sent meanwhile: whether its record can be read is not
-            // known until it is over, and a resume that the session takes after the end starts beside a run that was never settled when
-            // the record is damaged. The session ends it by its own deadlines, so the wait ends.
-            if state.run_is_ending() {
-                if !told {
-                    told = true;
-                    note_cleanup(say, &mut notes);
-                }
-                let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
-                continue;
+            if state.run_is_ending() && !told {
+                note_cleanup(say, &mut notes);
             }
             // The run before ended with a record that cannot be read, and the worker has not yet been told: it would accept this resume,
             // and the session would start beside a run that was never settled. The worker is waited for, and then refuses it.
             let plain: Vec<SessionEvent> = events.iter().map(|(e, _)| e.clone()).collect();
-            // Not bounded by the patience of the wait above: that wait may have used it all (a settling that is slow under load), and a
-            // resume that goes on for want of time starts beside a run that cannot be settled. The policy that tells the worker is kept
-            // and tried again by angzarr, so the wait ends.
-            if damage_not_yet_on_the_worker(&plain, &self.worker_events(worker).await?) {
+            if tokio::time::Instant::now() < patient
+                && damage_not_yet_on_the_worker(&plain, &self.worker_events(worker).await?)
+            {
                 let _ = tokio::time::timeout(Duration::from_millis(200), changed.changed()).await;
                 continue;
             }

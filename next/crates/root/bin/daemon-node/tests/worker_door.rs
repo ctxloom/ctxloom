@@ -1152,7 +1152,12 @@ async fn a_stop_gives_its_run_the_time_that_the_setting_says() {
         .call(CallId::from("first"), resume(&worker))
         .await
         .expect("started");
-    let asked_at = std::time::SystemTime::now();
+    // The door reads the time from ctxloom's clock, which stands still in a test home: the time given is measured on it.
+    let asked_at = std::time::UNIX_EPOCH
+        + worker_ports::Clock::now(
+            &worker_test_support::SharedClock::open(dir.path()).expect("a clock"),
+        )
+        .since_epoch();
     keeper
         .call(
             CallId::from("stop"),

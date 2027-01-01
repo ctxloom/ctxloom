@@ -492,3 +492,5 @@ images set beyond those that ctxloom allows; and that taskloom's store can be wr
 Later: a proxy of ctxloom's family, a program of its own, with rules like a firewall's and a part for each agent's program that keeps the login outside (planned only, nothing decided); iron-proxy as a second proxy, which would keep the login outside and give the login a second way; the daemon in a dev container, starting agents' containers beside its own; docker with
 administrator's rights and other runtimes; macOS and Windows, where containers run in a virtual machine, a socket file may not cross into it, and an agent may reach more of the
 machine's services.
+
+**Agents on another computer**, later too: the runner goes there with its agent, and there it is a full checkout in place of a worktree. The owner, 31 December: "we're not making this change now". Nothing of it is built.

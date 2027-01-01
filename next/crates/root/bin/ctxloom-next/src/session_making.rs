@@ -8,7 +8,7 @@ use loadout::{Item, Kind, State};
 use session::domain::StartWanted;
 use session_app::{Admission, Making, Refused};
 use sha2::{Digest as _, Sha256};
-use words_v2::domain::{Piece, Place, Server, Waits};
+use words_v2::domain::{Piece, Place, Server, Urgency, Waits};
 use worker_ports::outside::{Admitted, Config, Whole};
 use worker_ports::Refusal;
 
@@ -215,6 +215,25 @@ fn within_limits(admission: &Admission) -> Result<(), Refused> {
     }
 }
 
+/// The ways of delivery that the adapter of `program` lists where its agent runs: the terminal's for a person's own worker, the pipe's
+/// for a child. Every program takes a wake.
+fn ways_of(program: &str, at_a_terminal: bool) -> Vec<Urgency> {
+    let adapter = crate::programs::named(program).unwrap_or_else(crate::programs::chosen);
+    let ways = if at_a_terminal {
+        worker_runner::ways_of(adapter.wake().deliveries())
+    } else {
+        worker_runner::ways_of(adapter.child_deliveries())
+    };
+    ways.iter()
+        .map(|way| match way {
+            worker_rules::Way::Wake => Urgency::Wake,
+            worker_rules::Way::Steer => Urgency::Steer,
+            worker_rules::Way::Urgent => Urgency::Urgent,
+            worker_rules::Way::Interrupt => Urgency::Interrupt,
+        })
+        .collect()
+}
+
 fn admission(
     admitted: Admitted,
     config: &dyn Config,
@@ -279,6 +298,7 @@ fn admission(
             give_up_after: seconds(times.give_up_after),
             ask: seconds(times.ask_wait),
         },
+        ways: ways_of(&admitted.role.program, at_a_terminal),
         program_titles: false,
         model_for_titles: !config.title_model().is_empty(),
         missing: notes,

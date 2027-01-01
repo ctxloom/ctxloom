@@ -64,6 +64,7 @@ struct Fake;
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         Ok(Admission {
+            ways: Vec::new(),
             program: stand_in_exe().display().to_string(),
             model: String::new(),
             effort: String::new(),

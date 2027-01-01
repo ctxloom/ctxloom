@@ -5,7 +5,7 @@ use worker_rules::Way;
 
 /// The ways of `deliveries`, as a static list: a wake is always taken, and a list of the adapter's that leaves out the
 /// wake still has one.
-pub(crate) fn ways_of(deliveries: &[MessageDelivery]) -> &'static [Way] {
+pub fn ways_of(deliveries: &[MessageDelivery]) -> &'static [Way] {
     let has = |d| deliveries.contains(&d);
     match (
         has(MessageDelivery::Steer),

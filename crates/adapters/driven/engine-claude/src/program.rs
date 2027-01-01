@@ -20,6 +20,11 @@ use crate::{plugins, Claude};
 pub struct ClaudeCode;
 
 impl AgentProgram for ClaudeCode {
+    fn child_deliveries(&self) -> &'static [agent_feed_port::MessageDelivery] {
+        use engine_ports::ChildEngine as _;
+        Claude::new().deliveries()
+    }
+
     fn name(&self) -> &'static str {
         crate::NAME
     }

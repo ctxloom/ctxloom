@@ -38,6 +38,7 @@ fn setup(program: &str) -> Setup {
 
 fn admission() -> Admission {
     Admission {
+        ways: Vec::new(),
         library_home: String::new(),
         leave_out: Vec::new(),
         program: "claude".into(),

@@ -93,6 +93,10 @@ impl Model for Nothing {
 }
 
 impl AgentProgram for FakeProgram {
+    fn child_deliveries(&self) -> &'static [agent_feed_port::MessageDelivery] {
+        &[agent_feed_port::MessageDelivery::Wake]
+    }
+
     fn name(&self) -> &'static str {
         self.name
     }

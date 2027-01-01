@@ -90,6 +90,7 @@ impl Making for Fake {
             });
         }
         Ok(Admission {
+            ways: Vec::new(),
             library_home: String::new(),
             leave_out: Vec::new(),
             program: stand_in_exe().display().to_string(),

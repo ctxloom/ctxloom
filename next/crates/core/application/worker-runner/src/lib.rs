@@ -16,3 +16,4 @@ pub use body::{
 pub use equipment::{ChildEnv, Equipment, Program, PromptsOff, Surrounded, Surroundings};
 pub use leftover::{Left, Leftover, Leftovers};
 pub use settle::{settle, Settled, TurnAfter};
+pub use ways::ways_of;

@@ -24,6 +24,7 @@ impl Making for Fake {
             });
         }
         Ok(Admission {
+            ways: Vec::new(),
             program: "claude".into(),
             model: "haiku".into(),
             effort: String::new(),

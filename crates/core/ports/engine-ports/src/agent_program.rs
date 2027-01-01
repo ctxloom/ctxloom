@@ -86,6 +86,8 @@ pub trait AgentProgram: Send + Sync {
     fn adapter(&self, here: Option<&Path>, env: &EnvSnapshot, fs: &dyn Fs) -> Adapter;
     /// The adapter as the library reads it: calling `program`, with no person's plugins.
     fn engine_calling(&self, program: &str) -> Arc<dyn Engine>;
+    /// The ways of delivery that the program takes a message in as a child on pipes; the terminal's are [`TerminalWake::deliveries`].
+    fn child_deliveries(&self) -> &'static [agent_feed_port::MessageDelivery];
     /// How the person's terminal is woken to take a message.
     fn wake(&self) -> Arc<dyn TerminalWake>;
     /// Whether the role's settings leave the prompts off.

@@ -2908,7 +2908,6 @@ fn a_message_sent_to_a_run_that_is_over_while_the_daemon_is_killed_is_owed_and_n
 
 /// A steer goes into the turn that runs: the program reads it inside that turn, at her terminal as in a child.
 #[test]
-#[ignore = "pending: the run lowers every way to what its launch lists, and the launch lists only the wake (session-app making.rs: `ways: vec![Urgency::Wake]`), so a steer waits for the turn's end like a wake"]
 fn a_steer_sent_to_her_worker_in_a_turn_is_given_to_the_agent_in_that_turn() {
     let mut world = world();
     let (_terminal, _agent) = running(&mut world);

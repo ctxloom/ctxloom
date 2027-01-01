@@ -53,6 +53,7 @@ impl Making for Fake {
 
 fn admission() -> Admission {
     Admission {
+        ways: Vec::new(),
         library_home: String::new(),
         leave_out: Vec::new(),
         program: "claude".into(),

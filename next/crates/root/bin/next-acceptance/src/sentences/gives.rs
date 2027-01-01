@@ -364,15 +364,32 @@ fn guidance_changed(t: &mut Vec<Sentence>) {
         t,
         r#"it is told that @Q changed and that @Q is gone"#,
         |w, a| {
-            let told = hook_gifts(w, &w.cur.clone());
-            expect(told.iter().any(|t| t.contains(a.get(1))), || {
-                format!("it was not told that {} changed: {told:?}", a.get(1))
-            })?;
-            expect(
-                told.iter()
-                    .any(|t| t.contains(a.get(2)) && t.contains("no longer available")),
-                || format!("it was not told that {} is gone: {told:?}", a.get(2)),
-            )
+            let name = w.cur.clone();
+            // What is due comes with a prompt's hook, a piece or a sentence for each answer: the next prompt brings what is left.
+            let mut told = hook_gifts(w, &name);
+            for _ in 0..4 {
+                let (changed, gone) = (
+                    told.iter().any(|t| t.contains(a.get(1))),
+                    told.iter()
+                        .any(|t| t.contains(a.get(2)) && t.contains("no longer available")),
+                );
+                if changed && gone {
+                    return Ok(());
+                }
+                let before = w.agent(&name).events_of("hooked").len();
+                w.agent(&name)
+                    .order(
+                        &serde_json::json!({"op":"hook","event":"UserPromptSubmit","payload":{}}),
+                    )
+                    .map_err(|e| wrong(e.to_string()))?;
+                w.wait_event(&name, "hooked", before + 1)?;
+                told = hook_gifts(w, &name);
+            }
+            Err(wrong(format!(
+                "it was not told that {} changed and that {} is gone: {told:?}",
+                a.get(1),
+                a.get(2)
+            )))
         },
     );
 }

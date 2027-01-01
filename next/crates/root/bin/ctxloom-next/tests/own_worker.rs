@@ -2901,3 +2901,33 @@ fn a_steer_sent_to_her_worker_in_a_turn_is_given_to_the_agent_in_that_turn() {
         )
     });
 }
+
+/// RUN-TERMINAL-007 with the stand-in (the scenario itself is a probe of the real program): Esc ends the turn by the hook `Interrupt`, and
+/// the wake that waits is given in a turn of its own, at once; what the turn had taken is not given again.
+#[test]
+fn esc_at_her_terminal_ends_the_turn_and_the_wake_that_waits_is_given_and_nothing_again() {
+    let mut world = world();
+    let (_terminal, _agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"now the docs\""
+        ))
+        .expect("sent");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"esc"}))
+        .expect("ordered");
+    world
+        .wait_event(PLACE, "turn-begun", 2)
+        .unwrap_or_else(|e| panic!("{e:?}: the wake that waited was not given after Esc"));
+    assert_eq!(handed(&world, "now the docs"), 1);
+    world.settle();
+    assert_eq!(handed(&world, "check the tests"), 1);
+    assert_eq!(handed(&world, "now the docs"), 1);
+}

@@ -72,10 +72,9 @@ impl Alert {
             Told::Suspended { subscription } => Some(Alert::Suspended {
                 handler: (*subscription).to_owned(),
             }),
-            // A connection that is down is made again by itself, and an event that waited has been handled: neither is a line of ours.
-            // Nor does anybody see angzarr's own lines of them: ctxloom-next installs no tracing subscriber. angzarr is about to take
-            // `Released` out.
-            Told::Disconnected { .. } | Told::Released { .. } => None,
+            // A connection that is down is made again by itself: no line of ours. Nor does anybody see angzarr's own line of it:
+            // ctxloom-next installs no tracing subscriber.
+            Told::Disconnected { .. } => None,
         }
     }
 
@@ -253,19 +252,13 @@ fn key_of(report: &Report<'_>) -> String {
         ),
         Told::Suspended { subscription } => format!("suspended|{subscription}"),
         Told::Disconnected { subscription, .. } => format!("disconnected|{subscription}"),
-        Told::Released {
-            subscription,
-            stream,
-            sequence,
-        } => format!("released|{subscription}|{}|{sequence}", stream_text(stream)),
     }
 }
 
 /// What an App's `on_serve_report` is given: each alert, as its line, to `sink`. It is called on the handler's task and does not
 /// block: `sink` is a line of a log and nothing else (no store, no hand-off to another handler).
 ///
-/// `Released` (a held event was handled at last) and `Disconnected` are no line, and angzarr's own lines of them are seen by nobody,
-/// as ctxloom-next installs no tracing subscriber.
+/// `Disconnected` is no line, and angzarr's own line of it is seen by nobody, as ctxloom-next installs no tracing subscriber.
 ///
 /// angzarr raises the alert at each try of a held event once the quick ones are spent, and does not say when the event is handled at
 /// last: so an event of a handler's stream is told once, at its first alert, and no more; a log that grows with the time a target is

@@ -58,17 +58,17 @@ proxy-smokescreen = { path = "crates/adapters/driven/proxy-smokescreen" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with
 # no [patch] in force, can only be pushed). Its rust-support is b0581c82.
-angzarr-embedded = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
-angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
-angzarr-store-sqlite = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
-angzarr-scheduler = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
-angzarr-proto = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
-angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
+angzarr-embedded = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
+angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
+angzarr-store-sqlite = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
+angzarr-scheduler = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
+angzarr-proto = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
+angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
 # The served half of angzarr (the runners' door serves its coordinator edges behind a gate of ours), at the same commit.
-angzarr-embedded-serve = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
-angzarr-proto-status = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
-angzarr-coordinator = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948" }
-angzarr-coordinator-grpc = { git = "https://github.com/angzarr-io/angzarr", rev = "6666e4649d6990879b05716a9e049afe50edc948", default-features = false, features = ["commands", "reads", "subscribe"] }
+angzarr-embedded-serve = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
+angzarr-proto-status = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
+angzarr-coordinator = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25" }
+angzarr-coordinator-grpc = { git = "https://github.com/angzarr-io/angzarr", rev = "5f4d414017b7e12ee40951a81cc2d29f824bcc25", default-features = false, features = ["commands", "reads", "subscribe"] }
 
 # Crates of the old workspace, by path (next/old-crates.allow lists the ones allowed).
 # They take their own dependencies from the old root, so their rust-support is its pin.

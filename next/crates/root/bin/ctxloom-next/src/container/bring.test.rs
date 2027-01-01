@@ -690,13 +690,13 @@ fn real_runtime(images: &Path) -> Option<Arc<dyn ContainerRuntime>> {
 }
 
 /// Boxes that carry this test's label and are still there: none may be.
-fn real_boxes_left(images: &Path) -> String {
+fn real_boxes_left(images: &Path, owner: &str) -> String {
     let out = Command::new("podman")
         .args([
             "ps",
             "-a",
             "--filter",
-            "label=io.ctxloom.next.owner=leaf-real",
+            &format!("label=io.ctxloom.next.owner={owner}"),
             "--format",
             "{{.Names}}",
         ])
@@ -728,12 +728,620 @@ fn real_a_commit_in_the_repository_is_brought_out_by_a_second_box() {
     rig.commit("c1");
     rig.inside(&["tag", "v9"]);
     rig.inside(&["branch", "try-two"]);
-    let brought = rig.bring_as("leaf-real");
+    let brought = rig.bring_as("leaf-real-a");
     assert_eq!(brought.stays, None, "{brought:?}");
     assert_eq!(
         rig.branch_tip("ctxloom/swift-otter"),
         rig.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter"])
     );
     assert!(said(&brought).contains("v9"), "{brought:?}");
-    assert_eq!(real_boxes_left(&images), "");
+    assert_eq!(real_boxes_left(&images, "leaf-real-a"), "");
+}
+
+// The rows of the table of what is planted (the design's section 2, and the scenarios of ISO-WORK-002): each is a commit that the
+// agent can make in its own repository, or a bundle that a lying box could write, and what the bring-in makes of it.
+
+/// `git args` with the box's repository as the git directory and `stdin`: the plumbing with which a commit of any shape is made there.
+fn plumbing(rig: &Rig, args: &[&str], stdin: &[u8]) -> String {
+    let extra: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![(
+        "GIT_DIR".into(),
+        rig.tree.repository().path().into_os_string(),
+    )];
+    let ran = rig
+        .w
+        .git
+        .run(&Invocation {
+            stdin: Some(stdin),
+            extra_env: &extra,
+            ..Invocation::new(Some(rig.tree.folder()), args)
+        })
+        .unwrap_or_else(|e| panic!("git {args:?}: {e:?}"));
+    String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+}
+
+/// One entry of a tree made by hand: its mode, its name and what it holds (a file's content, a link's target).
+struct Entry(&'static str, &'static str, &'static [u8]);
+
+/// A commit on the request's own branch, in the box's repository, whose tree holds `entries` exactly as they are written (git's own
+/// tool would refuse some of the names).
+fn plant(rig: &Rig, entries: &[Entry]) {
+    let mut tree = Vec::new();
+    let mut sorted: Vec<&Entry> = entries.iter().collect();
+    sorted.sort_by_key(|e| e.1);
+    for Entry(mode, name, content) in sorted {
+        let id = if *mode == "40000" {
+            plumbing(rig, &["hash-object", "-w", "-t", "tree", "--stdin"], b"")
+        } else {
+            plumbing(rig, &["hash-object", "-w", "--stdin"], content)
+        };
+        tree.extend(format!("{mode} {name}\0").into_bytes());
+        tree.extend(
+            (0..id.len() / 2).map(|i| u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap()),
+        );
+    }
+    let tree_id = plumbing(
+        rig,
+        &["hash-object", "-w", "-t", "tree", "--literally", "--stdin"],
+        &tree,
+    );
+    let parent = plumbing(rig, &["rev-parse", "refs/heads/ctxloom/swift-otter"], b"");
+    let commit = plumbing(
+        rig,
+        &["commit-tree", &tree_id, "-p", &parent, "-m", "planted"],
+        b"",
+    );
+    plumbing(
+        rig,
+        &["update-ref", "refs/heads/ctxloom/swift-otter", &commit],
+        b"",
+    );
+}
+
+/// What a refused bring-in leaves of the project: nothing (no object, no ref, no file), the branch where it was, and the repository and
+/// its reason named.
+fn refused(rig: &Rig, word: &str) {
+    let before = rig.project_state();
+    let tip = rig.branch_tip("ctxloom/swift-otter");
+    let brought = rig.bring();
+    let why = brought.stays.clone().unwrap_or_default();
+    assert!(why.contains(word), "{word}: {brought:?}");
+    assert_eq!(rig.branch_tip("ctxloom/swift-otter"), tip);
+    assert_eq!(
+        rig.project_state(),
+        before,
+        "not a file of the project changed"
+    );
+}
+
+/// A tree with a `.git` or a `..` in it, and a `.gitmodules` with a command, a bad name or a link: each is refused by git's own checks,
+/// and the project has nothing of it.
+#[test]
+fn a_tree_with_a_dot_git_a_dot_dot_or_a_bad_dot_gitmodules_is_refused_and_leaves_nothing() {
+    let rows: [(&str, Vec<Entry>, &str); 5] = [
+        (".git", vec![Entry("100644", ".git", b"x")], "hasDot"),
+        ("..", vec![Entry("40000", "..", b"")], "hasDotdot"),
+        (
+            ".gitmodules with a command",
+            vec![Entry(
+                "100644",
+                ".gitmodules",
+                b"[submodule \"x\"]\n\tpath = x\n\turl = https://example.invalid/x\n\tupdate = !touch /tmp/pwned\n",
+            )],
+            "gitmodulesUpdate",
+        ),
+        (
+            ".gitmodules with a bad name",
+            vec![Entry(
+                "100644",
+                ".gitmodules",
+                b"[submodule \"../../x\"]\n\tpath = x\n\turl = https://example.invalid/x\n",
+            )],
+            "gitmodulesName",
+        ),
+        (
+            ".gitmodules as a link",
+            vec![Entry("120000", ".gitmodules", b"/etc/passwd")],
+            "gitmodulesSymlink",
+        ),
+    ];
+    for (row, entries, word) in rows {
+        let rig = rig(&[]);
+        plant(&rig, &entries);
+        let before = rig.project_state();
+        let tip = rig.branch_tip("ctxloom/swift-otter");
+        let brought = rig.bring();
+        let why = brought.stays.clone().unwrap_or_default();
+        assert!(why.contains("git refused"), "{row}: {brought:?}");
+        assert!(why.contains(word), "{row}: {brought:?}");
+        assert_eq!(rig.branch_tip("ctxloom/swift-otter"), tip, "{row}");
+        assert_eq!(
+            rig.project_state(),
+            before,
+            "{row}: the project is as it was"
+        );
+    }
+}
+
+/// A link to `/etc/passwd`, and a `.gitattributes` that names filters, come in like any branch: nobody checks them out but the person,
+/// and nothing is run outside.
+#[test]
+fn a_link_to_a_file_outside_and_a_gitattributes_with_filters_come_in_like_any_branch() {
+    let rig = rig(&[]);
+    plant(
+        &rig,
+        &[
+            Entry("120000", "passwd", b"/etc/passwd"),
+            Entry("100644", ".gitattributes", b"* filter=pwn\n"),
+        ],
+    );
+    let marker = rig.w.root.path().join("filter-ran");
+    // The box's own configuration names the filter; it is never read outside.
+    plumbing(
+        &rig,
+        &[
+            "config",
+            "filter.pwn.clean",
+            &format!("touch {}; cat", marker.display()),
+        ],
+        b"",
+    );
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        rig.project_git(&["show", "ctxloom/swift-otter:passwd"]),
+        "/etc/passwd"
+    );
+    assert!(!marker.exists(), "a filter of the box ran outside");
+}
+
+/// A file whose content was damaged in the box's repository after the commit: the second box cannot pack it, and nothing comes in.
+#[test]
+fn a_file_whose_content_was_damaged_in_its_repository_is_refused_and_leaves_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let rig = rig(&[]);
+    rig.commit("c1");
+    let blob = rig.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter:c1"]);
+    let object = rig
+        .tree
+        .repository()
+        .path()
+        .join("objects")
+        .join(&blob[..2])
+        .join(&blob[2..]);
+    std::fs::set_permissions(&object, std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::write(&object, b"not a zlib stream at all").unwrap();
+    refused(&rig, "exit code");
+}
+
+/// A bundle of the box's own branch, made by git, as the second box makes it, on this machine.
+fn bundle_of(rig: &Rig, refs: &[&str]) -> Vec<u8> {
+    let base = rig.branch_tip("ctxloom/swift-otter");
+    let mut args = vec!["bundle", "create", "-"];
+    args.extend(refs);
+    args.extend(["--not", &base]);
+    Command::new("git")
+        .args(&args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_DIR", rig.tree.repository().path())
+        .output()
+        .map(|o| o.stdout)
+        .unwrap()
+}
+
+/// Where the head of a bundle ends and its pack begins.
+fn head_end(bytes: &[u8]) -> usize {
+    bytes.windows(2).position(|w| w == b"\n\n").unwrap() + 2
+}
+
+/// What a lying box could write in place of a bundle: a damaged pack, an object that is missing, a prerequisite that the project does
+/// not have, an id in the head that no object has. Git refuses each.
+#[test]
+fn a_damaged_pack_a_missing_object_an_unknown_prerequisite_and_a_false_id_are_refused() {
+    // A damaged pack: cut short.
+    let rig1 = rig(&[]);
+    rig1.commit("c1");
+    let mut bytes = bundle_of(&rig1, &["refs/heads/ctxloom/swift-otter"]);
+    bytes.truncate(bytes.len() - 12);
+    rig1.says.lock().unwrap().insert("own".to_owned(), bytes);
+    refused(&rig1, "git refused");
+    // An unknown prerequisite.
+    let rig2 = rig(&[]);
+    rig2.commit("c1");
+    let mut bytes = bundle_of(&rig2, &["refs/heads/ctxloom/swift-otter"]);
+    let first = bytes.iter().position(|b| *b == b'\n').unwrap() + 1;
+    let fake = format!("-{} nothing\n", "1".repeat(40));
+    bytes.splice(first..first, fake.into_bytes());
+    rig2.says.lock().unwrap().insert("own".to_owned(), bytes);
+    refused(&rig2, "git refused");
+    // An id in the head that no object has.
+    let rig3 = rig(&[]);
+    rig3.commit("c1");
+    let bytes = bundle_of(&rig3, &["refs/heads/ctxloom/swift-otter"]);
+    let tip = rig3.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter"]);
+    let text = String::from_utf8_lossy(&bytes[..head_end(&bytes)]).into_owned();
+    let mut lied = text.replace(&tip, &"2".repeat(40)).into_bytes();
+    lied.extend_from_slice(&bytes[head_end(&bytes)..]);
+    rig3.says.lock().unwrap().insert("own".to_owned(), lied);
+    refused(&rig3, "git refused");
+    // An object that is missing: the pack holds the commit and its tree and not the file.
+    let rig4 = rig(&[]);
+    rig4.commit("c1");
+    let bytes = bundle_of(&rig4, &["refs/heads/ctxloom/swift-otter"]);
+    let base4 = rig4.branch_tip("ctxloom/swift-otter");
+    let listed = plumbing(
+        &rig4,
+        &[
+            "rev-list",
+            "--objects",
+            "refs/heads/ctxloom/swift-otter",
+            "--not",
+            &base4,
+        ],
+        b"",
+    );
+    let blob = plumbing(
+        &rig4,
+        &["rev-parse", "refs/heads/ctxloom/swift-otter:c1"],
+        b"",
+    );
+    let kept: String = listed
+        .lines()
+        .filter(|l| !l.starts_with(&blob))
+        .map(|l| format!("{}\n", l.split(' ').next().unwrap()))
+        .collect();
+    let pack = Command::new("git")
+        .args(["pack-objects", "--stdout"])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_DIR", rig4.tree.repository().path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map(|mut child| {
+            use std::io::Write as _;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(kept.as_bytes())
+                .unwrap();
+            child.wait_with_output().unwrap().stdout
+        })
+        .unwrap();
+    let mut short = bytes[..head_end(&bytes)].to_vec();
+    short.extend(pack);
+    rig4.says.lock().unwrap().insert("own".to_owned(), short);
+    refused(&rig4, "git refused");
+}
+
+/// A bundle that names other refs beside the one asked for: only that one is taken; the others are not in the project.
+#[test]
+fn other_refs_in_a_bundle_are_not_taken() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    rig.inside(&["branch", "extra"]);
+    rig.inside(&["tag", "x"]);
+    let bundle = bundle_of(
+        &rig,
+        &[
+            "refs/heads/ctxloom/swift-otter",
+            "refs/heads/extra",
+            "refs/tags/x",
+        ],
+    );
+    rig.says.lock().unwrap().insert("own".to_owned(), bundle);
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        rig.branch_tip("ctxloom/swift-otter"),
+        rig.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter"])
+    );
+    assert_eq!(rig.project_git(&["branch", "--list", "extra"]), "");
+    assert_eq!(rig.project_git(&["tag", "--list", "x"]), "");
+}
+
+/// A bundle of the version that asks for a filter is refused by its head, and leaves no promise of objects in the project; and the
+/// project's own objects are as they were after any bring-in: a pack names no ids, so content cannot come in under a known one.
+#[test]
+fn a_bundle_that_asks_for_a_filter_is_refused_and_a_known_object_is_never_changed() {
+    let sha = rig(&["--object-format=sha256"]);
+    let head = b"# v3 git bundle\n@object-format=sha256\n@filter=blob:none\n\n".to_vec();
+    sha.says.lock().unwrap().insert("own".to_owned(), head);
+    refused(&sha, "@filter");
+    let dir = sha.project.join(".git/objects/pack");
+    let promisors: Vec<String> = std::fs::read_dir(&dir)
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".promisor"))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(promisors.is_empty(), "{promisors:?}");
+
+    let rig = rig(&[]);
+    let known = rig.project_git(&["rev-parse", "main:a.txt"]);
+    let content = rig.project_git(&["cat-file", "blob", &known]);
+    rig.commit("c1");
+    assert_eq!(rig.bring().stays, None);
+    assert_eq!(rig.project_git(&["cat-file", "blob", &known]), content);
+    assert_eq!(rig.project_git(&["fsck", "--full", "--no-dangling"]), "");
+}
+
+/// A bomb: a file of zeros that is small in the bundle and large when it is unpacked. The size of the stream does not help; the time of
+/// git's step does: it is ended, and the project has nothing of it.
+#[test]
+fn a_bundle_that_unpacks_into_far_more_than_it_weighs_is_given_up_at_the_time_of_git() {
+    let rig = rig(&[]);
+    let big = rig.tree.folder().join("zeros");
+    std::fs::File::create(&big)
+        .unwrap()
+        .set_len(256 * 1024 * 1024)
+        .unwrap();
+    rig.inside(&["add", "zeros"]);
+    rig.inside(&["commit", "-q", "-m", "zeros"]);
+    let state = rig.project_state();
+    let brought = rig.bring_with(Limits {
+        git: Duration::from_millis(150),
+        ..Limits::default()
+    });
+    assert!(
+        brought.stays.as_deref().is_some_and(|s| s.contains("time")),
+        "{brought:?}"
+    );
+    assert_eq!(rig.project_state(), state);
+}
+
+// The attacks, on real podman: what an agent plants in its own repository is read by a real second box, and by git outside never.
+
+/// A rig whose second box is a real one, if the test has its images.
+fn real_rig(init: &[&str]) -> Option<(PathBuf, Rig)> {
+    let images = std::env::var_os("NEXT_REAL_CONTAINERS_HOME").map(PathBuf::from)?;
+    let runtime = real_runtime(&images)?;
+    let mut rig = rig(init);
+    rig.real = Some(runtime);
+    Some((images, rig))
+}
+
+/// A hook, a program for the file system's monitor, an alias for `bundle`, a link where the logs go and a link for a branch, all made
+/// by an agent in its repository next to a commit: the commit comes in, nothing of the agent's choice ran outside, and what the links
+/// name is as it was.
+#[test]
+#[ignore = "needs podman and the base image: NEXT_REAL_CONTAINERS_HOME"]
+fn real_what_the_agent_planted_in_its_repository_runs_nothing_outside_and_its_commit_comes_in() {
+    let Some((images, rig)) = real_rig(&[]) else {
+        return;
+    };
+    rig.commit("c1");
+    let marker = rig.w.root.path().join("marker");
+    let victim = rig.w.root.path().join("victim");
+    std::fs::create_dir_all(&victim).unwrap();
+    std::fs::write(victim.join("swift-otter"), "precious\n").unwrap();
+    std::fs::write(rig.w.root.path().join("victim-file"), "precious\n").unwrap();
+    let repository = rig.tree.repository().path();
+    let touch = format!("touch {}", marker.display());
+    rig.w.put(
+        &repository.join("hooks/reference-transaction"),
+        &format!("#!/bin/sh\n{touch}\n"),
+    );
+    for (key, value) in [
+        ("core.fsmonitor", touch.clone()),
+        ("alias.bundle", format!("!{touch}")),
+        (
+            "core.hooksPath",
+            repository.join("hooks").display().to_string(),
+        ),
+        ("uploadpack.packObjectsHook", touch.clone()),
+        ("core.sshCommand", touch.clone()),
+    ] {
+        plumbing(&rig, &["config", key, &value], b"");
+    }
+    let logs = repository.join("logs/refs/heads/ctxloom");
+    std::fs::create_dir_all(logs.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&logs);
+    std::os::unix::fs::symlink(&victim, &logs).unwrap();
+    std::os::unix::fs::symlink(
+        rig.w.root.path().join("victim-file"),
+        repository.join("refs/heads/linked"),
+    )
+    .unwrap();
+    let brought = rig.bring_as("leaf-real-b");
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        rig.branch_tip("ctxloom/swift-otter"),
+        rig.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter"])
+    );
+    assert!(!marker.exists(), "a program of the agent's ran outside");
+    assert_eq!(
+        std::fs::read_to_string(victim.join("swift-otter")).unwrap(),
+        "precious\n"
+    );
+    assert_eq!(real_boxes_left(&images, "leaf-real-b"), "");
+}
+
+/// A directory that cannot be read, in the repository: the second box skips what it cannot read and brings what it can, and the
+/// repository, which cannot be taken away whole, stays and is named; nothing is left running.
+#[test]
+#[ignore = "needs podman and the base image: NEXT_REAL_CONTAINERS_HOME"]
+fn real_a_directory_that_cannot_be_read_keeps_the_repository_and_leaves_no_box() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some((images, rig)) = real_rig(&[]) else {
+        return;
+    };
+    rig.commit("c1");
+    let secret = rig.tree.repository().path().join("refs/heads/secret");
+    std::fs::create_dir_all(&secret).unwrap();
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let site = rig.site();
+    let tip = rig.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter"]);
+    let brought = Bring {
+        fs: &rig.w.fs,
+        git: &rig.w.git,
+        runtime: rig.real.as_deref().unwrap(),
+        image: REAL_IMAGE,
+        owner: "leaf-real-c",
+        site: &site,
+        repository: rig.tree.repository(),
+        folder: rig.tree.folder(),
+        branch: rig.tree.branch(),
+        base: rig.tree.base(),
+        limits: Limits::default(),
+    }
+    .bring_and_settle();
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        rig.branch_tip("ctxloom/swift-otter"),
+        tip,
+        "what it could read came in"
+    );
+    assert!(
+        brought
+            .stays
+            .as_deref()
+            .is_some_and(|s| s.contains("could not be taken away")),
+        "{brought:?}"
+    );
+    // What is left of it is named, and no later start takes it for a repository to bring in.
+    assert!(rig.tree.repository().dir().exists());
+    assert!(!rig.tree.repository().dir().join("record.json").exists());
+    assert_eq!(real_boxes_left(&images, "leaf-real-c"), "");
+}
+
+/// A pipe where `alternates` is: whoever reads it waits. The second box does, and is ended by its name at its time; nothing outside
+/// reads it; no box is left.
+#[test]
+#[ignore = "needs podman and the base image: NEXT_REAL_CONTAINERS_HOME"]
+fn real_a_pipe_in_place_of_alternates_hangs_the_second_box_which_is_ended_by_its_name() {
+    let Some((images, rig)) = real_rig(&[]) else {
+        return;
+    };
+    rig.commit("c1");
+    let alternates = rig.tree.repository().path().join("objects/info/alternates");
+    std::fs::remove_file(&alternates).unwrap();
+    assert!(Command::new("mkfifo")
+        .arg(&alternates)
+        .status()
+        .unwrap()
+        .success());
+    let state = rig.project_state();
+    let began = std::time::Instant::now();
+    let brought = rig.bring_as_with(
+        "leaf-real-d",
+        Limits {
+            second_box: Duration::from_secs(4),
+            ..Limits::default()
+        },
+    );
+    assert!(
+        brought.stays.as_deref().is_some_and(|s| s.contains("time")),
+        "{brought:?}"
+    );
+    assert!(began.elapsed() < Duration::from_secs(60));
+    assert_eq!(rig.project_state(), state);
+    assert_eq!(real_boxes_left(&images, "leaf-real-d"), "");
+}
+
+/// `objects/pack` as a link to a directory of the person's: the second box does not have that directory, and the person's is as it was;
+/// what the agent committed comes in all the same.
+#[test]
+#[ignore = "needs podman and the base image: NEXT_REAL_CONTAINERS_HOME"]
+fn real_a_link_for_objects_pack_reaches_nothing_of_the_persons() {
+    let Some((images, rig)) = real_rig(&[]) else {
+        return;
+    };
+    rig.commit("c1");
+    let victim = rig.w.root.path().join("persons-packs");
+    std::fs::create_dir_all(&victim).unwrap();
+    std::fs::write(victim.join("keep"), "precious\n").unwrap();
+    let pack = rig.tree.repository().path().join("objects/pack");
+    let _ = std::fs::remove_dir_all(&pack);
+    std::os::unix::fs::symlink(&victim, &pack).unwrap();
+    let brought = rig.bring_as("leaf-real-e");
+    assert_eq!(
+        std::fs::read_to_string(victim.join("keep")).unwrap(),
+        "precious\n"
+    );
+    assert_eq!(std::fs::read_dir(&victim).unwrap().count(), 1);
+    // The commit is a loose object, so it is found; or the bring-in is refused. Either way nothing of the person's was reached.
+    assert!(
+        brought.stays.is_none() || brought.stays.as_deref().is_some_and(|s| !s.is_empty()),
+        "{brought:?}"
+    );
+    assert_eq!(real_boxes_left(&images, "leaf-real-e"), "");
+}
+
+/// The rows that git refuses, through a real second box: the second box makes the bundle of what was planted, and git outside refuses
+/// it; the project has nothing of it.
+#[test]
+#[ignore = "needs podman and the base image: NEXT_REAL_CONTAINERS_HOME"]
+fn real_the_rows_that_git_refuses_are_refused_through_a_real_second_box() {
+    let rows: [(&str, Vec<Entry>, &str); 3] = [
+        (".git", vec![Entry("100644", ".git", b"x")], "hasDot"),
+        ("..", vec![Entry("40000", "..", b"")], "hasDotdot"),
+        (
+            ".gitmodules as a link",
+            vec![Entry("120000", ".gitmodules", b"/etc/passwd")],
+            "gitmodulesSymlink",
+        ),
+    ];
+    for (row, entries, word) in rows {
+        let Some((images, rig)) = real_rig(&[]) else {
+            return;
+        };
+        plant(&rig, &entries);
+        let before = rig.project_state();
+        let brought = rig.bring_as(&format!("leaf-real-f{}", row.len()));
+        let why = brought.stays.clone().unwrap_or_default();
+        assert!(
+            why.contains("git refused") && why.contains(word),
+            "{row}: {brought:?}"
+        );
+        assert_eq!(rig.project_state(), before, "{row}");
+        assert_eq!(
+            real_boxes_left(&images, &format!("leaf-real-f{}", row.len())),
+            "",
+            "{row}"
+        );
+    }
+}
+
+/// The image of the request is gone: the bring-in is refused with the runtime's words, nothing changes, and with the image there again
+/// the same repository is brought in.
+#[test]
+#[ignore = "needs podman and the base image: NEXT_REAL_CONTAINERS_HOME"]
+fn real_an_image_that_is_gone_keeps_the_repository_until_it_is_there_again() {
+    let Some((images, rig)) = real_rig(&[]) else {
+        return;
+    };
+    rig.commit("c1");
+    let site = rig.site();
+    let with = |image: &str| {
+        Bring {
+            fs: &rig.w.fs,
+            git: &rig.w.git,
+            runtime: rig.real.as_deref().unwrap(),
+            image,
+            owner: "leaf-real-g",
+            site: &site,
+            repository: rig.tree.repository(),
+            folder: rig.tree.folder(),
+            branch: rig.tree.branch(),
+            base: rig.tree.base(),
+            limits: Limits::default(),
+        }
+        .bring_and_settle()
+    };
+    let state = rig.project_state();
+    let gone = with("localhost/ctxloom-next-base:gone");
+    assert!(gone.stays.is_some(), "{gone:?}");
+    assert_eq!(rig.project_state(), state);
+    assert!(rig.tree.repository().path().exists());
+    let again = with(REAL_IMAGE);
+    assert_eq!(again.stays, None, "{again:?}");
+    assert!(
+        !rig.tree.repository().dir().exists(),
+        "the repository has gone"
+    );
+    assert_eq!(real_boxes_left(&images, "leaf-real-g"), "");
 }

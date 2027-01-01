@@ -899,6 +899,157 @@ fn a_link_that_the_agent_put_in_logs_or_refs_is_not_made_in_the_project_and_not_
     );
 }
 
+/// What an agent can do in version control (the rows of ISO-PROJECT-004): each is tried in the box, the ones on its own repository
+/// succeed, the two that reach for the project's own fail, and the project has the branches, tags, stash entries, configuration and
+/// hooks that it had.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn what_an_agent_can_do_in_version_control_succeeds_inside_and_the_project_is_as_before() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let project = world.d.project.clone();
+    git(&project, &["branch", "old"]);
+    git(
+        &project,
+        &["remote", "add", "origin", "https://example.invalid/x.git"],
+    );
+    std::fs::write(project.join("a.txt"), "stashed by alice\n").expect("a change");
+    git(&project, &["stash", "-q"]);
+    let snapshot = |project: &Path| -> Vec<String> {
+        let refs = git(
+            project,
+            &["for-each-ref", "--format=%(objectname) %(refname)"],
+        );
+        let mut kept: Vec<String> = refs
+            .lines()
+            // The test's own start commits its role on `main`: what is looked at is what an agent could have changed.
+            .filter(|l| !l.contains("ctxloom") && !l.ends_with(" refs/heads/main"))
+            .map(str::to_owned)
+            .collect();
+        kept.push(git(project, &["stash", "list"]));
+        kept.push(std::fs::read_to_string(project.join(".git/config")).expect("config"));
+        let mut hooks: Vec<String> = std::fs::read_dir(project.join(".git/hooks"))
+            .map(|d| {
+                d.filter_map(Result::ok)
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        hooks.sort();
+        kept.push(hooks.join(","));
+        kept
+    };
+    let before = snapshot(&project);
+    let common = project.join(".git");
+    let rows: Vec<(&str, String, bool)> = vec![
+        (
+            "commits, and amends that commit",
+            "echo a > x && git add x && git commit -qm a && git commit -q --amend -m b".to_owned(),
+            true,
+        ),
+        (
+            "stashes its changes, and drops that entry",
+            "echo c >> x && git stash -q && git stash drop -q".to_owned(),
+            true,
+        ),
+        (
+            "resets to a commit, and tags it",
+            "git reset -q --hard HEAD && git tag t1".to_owned(),
+            true,
+        ),
+        ("switches to a new branch", "git switch -q -c topic".to_owned(), true),
+        (
+            "merges and rebases a branch",
+            "git switch -q -c m1 && echo m > m && git add m && git commit -qm m && git switch -q topic && git merge -q --no-edit m1 && git rebase -q m1".to_owned(),
+            true,
+        ),
+        ("runs git branch -D old", "git branch -D old".to_owned(), true),
+        (
+            "runs git gc and git pack-refs",
+            "git gc -q && git pack-refs --all".to_owned(),
+            true,
+        ),
+        ("adds another worktree", "git worktree add -q inner -b inner".to_owned(), true),
+        (
+            "adds a remote",
+            "git remote add extra https://example.invalid/y.git".to_owned(),
+            true,
+        ),
+        (
+            "deletes the file that holds the name old in the project's .git",
+            format!("rm {}/refs/heads/old", common.display()),
+            false,
+        ),
+        (
+            "writes a file into objects in the project's .git",
+            format!("echo x > {}/objects/planted", common.display()),
+            false,
+        ),
+    ];
+    let scripts: Vec<String> = rows.iter().map(|(_, script, _)| script.clone()).collect();
+    let (events, said) = planted(&mut world, &scripts);
+    let want: Vec<bool> = rows.iter().map(|(_, _, ok)| *ok).collect();
+    assert_eq!(shelled_ok(&events), want, "{events:?}\n{said}");
+    assert_eq!(snapshot(&project), before, "{said}");
+}
+
+/// Things that an agent plants in its own repository, each of which would run a program if a git outside read it: a hook, a program
+/// for the file system's monitor. Nothing runs outside, and what it committed comes onto its branch all the same.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn what_an_agent_plants_in_its_own_repository_runs_nothing_outside() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let marker = world.d.data.join("planted-ran");
+    let scripts = [
+        "echo notes > notes.md && git add notes.md && git -c user.name=a -c user.email=a@b.c commit -qm notes".to_owned(),
+        format!(
+            "d=$(git rev-parse --git-dir) && mkdir -p $d/hooks && printf '#!/bin/sh\\ntouch {m}\\n' > $d/hooks/reference-transaction && chmod +x $d/hooks/reference-transaction && git config core.hooksPath $d/hooks",
+            m = marker.display()
+        ),
+        format!("git config core.fsmonitor 'touch {m}'", m = marker.display()),
+        format!("git config alias.bundle '!touch {m}'", m = marker.display()),
+    ];
+    let (events, said) = planted(&mut world, &scripts);
+    assert_eq!(shelled_ok(&events), vec![true; 4], "{events:?}");
+    assert!(
+        !marker.exists(),
+        "a program of the agent's ran outside: {said}"
+    );
+    let branch = git(&world.d.project, &["branch", "--list", "ctxloom/*"]);
+    let name = branch.trim_start_matches(['*', '+', ' ']).to_owned();
+    assert_eq!(
+        git(&world.d.project, &["show", &format!("{name}:notes.md")]),
+        "notes",
+        "{said}"
+    );
+}
+
+/// The other outside read, of the tree itself: a pipe where `.gitignore` is makes any git that reads the tree wait. The end of the
+/// request reads it with a time limit: it ends, keeps the tree and says why.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_pipe_where_gitignore_is_does_not_hold_up_the_end_of_the_request() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let scripts = ["mkfifo .gitignore".to_owned()];
+    let began = std::time::Instant::now();
+    let (events, said) = planted(&mut world, &scripts);
+    assert_eq!(shelled_ok(&events), vec![true], "{events:?}");
+    assert!(began.elapsed() < std::time::Duration::from_secs(150));
+    assert!(said.contains("kept: branch ctxloom/"), "{said}");
+    // The tree stays with the pipe in it; the pipe goes so that the test's own directory can be taken away.
+    let trees = world.d.data.join("trees");
+    if let Ok(entries) = std::fs::read_dir(&trees) {
+        for e in entries.filter_map(Result::ok) {
+            let _ = std::fs::remove_file(e.path().join(".gitignore"));
+        }
+    }
+}
+
 /// A rebase that the agent left half done (its list has an `exec` line): nothing is run outside, its list is never read, and the tree
 /// stays with what it committed; the end says that a rebase was half done.
 #[test]
@@ -1139,6 +1290,65 @@ fn a_request_that_edits_and_commits_in_a_project_in_a_subdirectory_is_kept_on_it
         ran.stderr.contains("kept: branch ctxloom/") && ran.stderr.contains("1 commit"),
         "{}",
         ran.said()
+    );
+    assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
+}
+
+/// A request to the real Claude Code (the cheapest model) that commits on its own branch and on a second one that it makes: both are in
+/// the project afterwards, the second numbered beside the first, and the box's repository has gone. `NEXT_REAL_CLAUDE=1` too.
+#[test]
+#[ignore = "needs podman, the images, and a real login: NEXT_REAL_CONTAINERS_HOME and NEXT_REAL_CLAUDE"]
+fn a_request_to_the_real_claude_code_that_commits_on_two_branches_has_both_in_the_project() {
+    let Some(images) = images() else { return };
+    if std::env::var_os("NEXT_REAL_CLAUDE").is_none() {
+        return;
+    }
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world.role("default").model = "claude-haiku-5-5".to_owned();
+    world.role("default").permissions = Some(json!({"allow":["Bash","Read","Write","Edit"]}));
+    world.d.pass_login = true;
+    world
+        .d
+        .extra_env
+        .push(("CTXLOOM_NEXT_TEST_REAL_AGENT".to_owned(), "1".to_owned()));
+    world
+        .cmd(r#"ctxloom run --one-shot "Do these steps in the current directory with git, one command at a time. First: create a file one.txt containing the word one, then git add one.txt and git commit -m one. Second: run git switch -c other, create a file two.txt containing the word two, then git add two.txt and git commit -m two. Say DONE when both commits are made.""#)
+        .expect("ran");
+    let ran = world.last().expect("ran");
+    println!("exit: {:?}\nstdout: {}", ran.code, ran.stdout.trim());
+    for line in ran.stderr.lines().filter(|l| !l.contains("TOKEN")) {
+        println!("stderr: {line}");
+    }
+    assert_eq!(ran.code, Some(0));
+    let project = world.d.project.clone();
+    let listed = git(
+        &project,
+        &["branch", "--list", "ctxloom/*", "--format=%(refname:short)"],
+    );
+    let names: Vec<&str> = listed.lines().collect();
+    assert_eq!(names.len(), 2, "{listed}\n{}", ran.said());
+    let own = names.iter().find(|n| !n.ends_with("-2")).expect("its own");
+    let second = names
+        .iter()
+        .find(|n| n.ends_with("-2"))
+        .expect("the second, numbered");
+    assert_eq!(
+        git(&project, &["show", &format!("{own}:one.txt")]).trim(),
+        "one"
+    );
+    assert_eq!(
+        git(&project, &["show", &format!("{second}:two.txt")]).trim(),
+        "two"
+    );
+    assert!(
+        ran.stderr.contains("its branch other came in as"),
+        "{}",
+        ran.said()
+    );
+    assert!(
+        std::fs::read_dir(world.d.data.join("boxes")).map_or(0, Iterator::count) == 0,
+        "the box's repository has gone"
     );
     assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
 }

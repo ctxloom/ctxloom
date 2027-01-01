@@ -180,6 +180,10 @@ impl Bring<'_> {
             &self.site.orchestrator_dir,
             &["update-ref", "-d", &BoxRepository::in_ref(self.site)],
         );
+        // The record goes first: what is left of a repository that could not be taken away whole is no repository to bring in again.
+        let _ = self
+            .fs
+            .remove_file(&self.repository.dir().join("record.json"));
         self.fs
             .remove_dir_all(self.repository.dir())
             .err()
@@ -234,16 +238,9 @@ impl Bring<'_> {
             Some(path) => {
                 let head = self.head_of(&path, &format)?;
                 let want = format!("refs/heads/{}", self.branch);
-                if head.refs.len() != 1 || head.refs[0].1 != want {
-                    return Err(format!(
-                        "the bundle of its branch names more than {want}: {}",
-                        head.refs
-                            .iter()
-                            .map(|(_, n)| n.as_str())
-                            .take(NAMES_MAX)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
+                // Only the one ref that was asked for is fetched, whatever else the bundle names.
+                if !head.refs.iter().any(|(_, name)| *name == want) {
+                    return Err(format!("the bundle of its branch does not name {want}"));
                 }
                 self.take_in(&path, &format, "own", &[(&want, &in_ref)])?;
                 Some(self.git_text(

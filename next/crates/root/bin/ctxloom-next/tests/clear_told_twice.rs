@@ -92,6 +92,31 @@ fn told_again(inside: bool) {
         !shown.lines().any(|l| l.trim_start().starts_with("3 ")),
         "a third run: {shown}"
     );
+    // The same clear is told once more, now that the run that goes on has begun and is the run that the hook meets. The telling that
+    // makes no run makes no record: the record of the session after this one would name a run that no runner serves, with the number of
+    // a process that lives, and the daemon reads such a record as "the runner of that run took its lock" (the watch of a run that is
+    // starting, the wait of a start), so a start of that session that the resume's clean-up does not meet would be taken for a lost
+    // runner.
+    let told = world.agent(WORKER).events_of("hooked").len();
+    world
+        .agent(WORKER)
+        .order(&json!({"op":"hook","event":"SessionStart","payload":{"source":"clear"}}))
+        .expect("order");
+    world
+        .wait_event(WORKER, "hooked", told + 1)
+        .expect("the hook was made");
+    std::thread::sleep(Duration::from_secs(1));
+    let stray = world
+        .d
+        .data
+        .join("workers")
+        .join("amber-quiet-heron_3")
+        .join("runner.process");
+    assert!(
+        !stray.exists(),
+        "a record of a runner that is not: {}",
+        std::fs::read_to_string(&stray).unwrap_or_default()
+    );
     // The worker goes on: it takes the next message in the conversation that it is in.
     step(
         &mut world,

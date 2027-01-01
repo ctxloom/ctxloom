@@ -183,7 +183,15 @@ impl Handover {
                 *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next, lock));
                 Cleared::Ended
             }
-            Ok(false) => Cleared::Repeat,
+            Ok(false) => {
+                // This telling makes no run: what it wrote of itself for the session after this one names a run that no runner serves, and
+                // is taken away while its lock is held, so that nobody reads it as a runner that took the lock.
+                let worker = held::place_of(worker_rules::session_of(&next));
+                if let Ok(file) = self.places.runner_process(&worker) {
+                    let _ = self.fs.remove_file(&file);
+                }
+                Cleared::Repeat
+            }
             Err(_) => {
                 *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next, lock));
                 Cleared::Failed

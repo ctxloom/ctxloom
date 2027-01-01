@@ -230,10 +230,10 @@ impl Facts {
             .room(ask.room)
             .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(within))
             .await
-            .map_err(|e| RecordError::new(&e.to_string()))?;
+            .map_err(|e| RecordError::new(e.to_string()))?;
         let events = answered
             .events()
-            .map_err(|e| RecordError::new(&e.to_string()))?;
+            .map_err(|e| RecordError::new(e.to_string()))?;
         Ok(events.into_iter().find_map(|event| match event {
             run_v2::domain::RunEvent::MessageHandedOver(h) if h.item.guidance => Some(h.item.text),
             _ => None,

@@ -240,7 +240,7 @@ async fn a_hook_with_the_runner_gone_prints_nothing_warns_in_words_and_exits_wel
     let (code, out, err) = run_hook(world.hook_command("PreToolUse"), b"{}");
     assert_eq!((code, out.as_str()), (0, ""));
     assert!(
-        err.starts_with("the runner could not be reached after 3 tries"),
+        err.starts_with("the runner could not be reached after 2 tries"),
         "{err}"
     );
 }

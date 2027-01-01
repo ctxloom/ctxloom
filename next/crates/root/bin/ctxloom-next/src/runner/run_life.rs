@@ -466,7 +466,7 @@ struct Reader {
 }
 
 /// What the person was told already of the start, as it was given when the reader was made: it never changes.
-struct Noted(Vec<String>);
+pub(super) struct Noted(pub(super) Vec<String>);
 
 impl Reader {
     fn compare(brought: &Brought) -> Vec<String> {

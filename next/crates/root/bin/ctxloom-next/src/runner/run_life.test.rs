@@ -1028,8 +1028,7 @@ mod reading {
             worker: worker_ports::WorkerName::from("w"),
             home: None,
             at: at(root, bin).0,
-            hooks: None,
-            noted: Vec::new(),
+            noted: crate::runner::run_life::Noted(Vec::new()),
         }
     }
 
@@ -1060,6 +1059,75 @@ mod reading {
         put(&file, &format!("{whole}\n{{\"type\":\"assis"));
         assert!(!reader.resumable(&launch));
         assert!(!reader.holds("/work/tree", &launch.conversation, "m1").held);
+    }
+
+    /// RUN-LIFE-001, WORKER-GOON-001: a resumed conversation has the system prompt that it began with and what hooks gave it since its last
+    /// compaction; the run is told both, by name and content id, read from the conversation's own file, and the servers that the start
+    /// before had and this has not.
+    #[test]
+    fn a_resumed_conversation_tells_the_run_what_it_holds_by_name_and_id_and_which_server_is_gone()
+    {
+        use loadout::guidance::{changed_words, removed_words};
+        let dir = TestDir::new("reading-holds");
+        let home = dir.path().join("home");
+        let session = "0e0e0e0e-1111-4222-8333-444444444444";
+        let id = |block: &str| crate::session_making::id_of(block);
+        let began = loadout::block("naming", "N one");
+        let errors = loadout::block("errors", "E one");
+        let told = loadout::block("naming", "N two");
+        let prompt = format!("You are an agent.\n{began}\n\n{errors}");
+        let hook = format!(
+            "{}\n{told}\n\n{}",
+            changed_words("naming"),
+            removed_words("errors")
+        );
+        let line = |value: serde_json::Value| format!("{value}\n");
+        put(
+            &conversation_file(&home),
+            &(line(
+                json!({"type":"attachment","attachment":{"type":"prompt_snapshot","systemPrompt":[prompt]}}),
+            ) + &line(
+                json!({"type":"attachment","attachment":{"type":"hook_additional_context","content":[hook]}}),
+            )),
+        );
+        put(
+            &home.join(engine_claude::MCP_CONFIG_FILE),
+            r#"{"mcpServers":{"search":{"command":"s"},"ledger":{"command":"l"},"ctxloom":{"command":"c"}}}"#,
+        );
+        let (project, bin) = world(dir.path(), &dir.path().join("account/.ctxloom"));
+        let mut launch = launch(dir.path(), &project, &bin);
+        launch.conversation = session.into();
+        launch.opening.directory = "/work/tree".into();
+        launch.servers.retain(|s| s.name == "ledger");
+        let mut reader = reader(dir.path(), &bin);
+        reader.home = Some(WorkerHome(home));
+        let holds = reader.holds_of(&launch);
+        assert!(holds.from_conversation);
+        assert_eq!(
+            holds.from_start,
+            vec![
+                ("naming".to_owned(), id(&began)),
+                ("errors".to_owned(), id(&errors))
+            ]
+        );
+        assert_eq!(
+            holds.by_hooks,
+            vec![
+                ("naming".to_owned(), id(&told)),
+                ("errors".to_owned(), String::new())
+            ],
+            "told changed, and told that it no longer holds"
+        );
+        assert_eq!(
+            holds.gone,
+            ["search"],
+            "the server that the start before had and this has not"
+        );
+        // A run with no conversation, or one that cannot be read, holds nothing of its own.
+        launch.conversation = String::new();
+        assert_eq!(reader.holds_of(&launch), run_app::Holds::default());
+        launch.conversation = "1f1f1f1f-1111-4222-8333-444444444444".into();
+        assert_eq!(reader.holds_of(&launch), run_app::Holds::default());
     }
 
     #[test]

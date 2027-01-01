@@ -94,6 +94,8 @@ struct Agent {
     reply_seq: u64,
     started: std::time::Instant,
     transcript: Transcript,
+    /// The text of the system prompt file that this process was started with: what a new conversation has (a clear, a compaction).
+    prompt_file_text: Option<String>,
     /// Claude's stream says nothing, not even that it has started, until it is first written to: this agent's `init` and its
     /// `ready` are owed until the first line of its input (a terminal's, and a turn that it goes on with by itself, say them at once).
     hello_due: bool,
@@ -217,6 +219,7 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
     let transcript = Transcript::new(env("CLAUDE_CONFIG_DIR"), &real_cwd, &session);
     let mut agent = Agent {
         transcript,
+        prompt_file_text: None,
         hello_due: false,
         dir,
         test_home,
@@ -298,6 +301,11 @@ impl Agent {
         if let Some(file) = arg_after(args, "--append-system-prompt-file") {
             let text = std::fs::read_to_string(file).unwrap_or_default();
             self.event(json!({"ev":"guidance","text":text}));
+            // A conversation that begins carries the prompt; one that is resumed keeps the one it began with.
+            if arg_after(args, "--resume").is_none() {
+                self.transcript.snapshot(&text);
+            }
+            self.prompt_file_text = Some(text);
         }
         // As Claude: a conversation that was never written to is not there to be resumed, and it says so and ends at once.
         if let (Some(id), Form::Pipes) = (arg_after(args, "--resume"), self.form) {
@@ -672,6 +680,9 @@ impl Agent {
             u64::from(self.pid) + 1000 * self.reply_seq
         );
         self.transcript.begin_session(&self.session);
+        if let Some(text) = &self.prompt_file_text {
+            self.transcript.snapshot(text);
+        }
         for line in wire::cleared(&old, &self.session, &self.cwd) {
             self.emit(&line);
         }
@@ -696,6 +707,28 @@ impl Agent {
             );
         }
         answer
+    }
+
+    /// The program compacts its conversation.
+    fn compact(&mut self) {
+        let _ = self.hook("PreCompact", None, &json!({"trigger":"manual"}));
+        // What hooks gave is gone, and the system prompt stays with the text it had: a new snapshot stands after the boundary.
+        self.transcript.compacted();
+        if let Some(text) = &self.prompt_file_text {
+            self.transcript.snapshot(text);
+        }
+        self.event(json!({"ev":"compacted"}));
+        let started = self.hook("SessionStart", None, &json!({"source":"compact"}));
+        self.given_by_hook(&started);
+        let _ = self.hook("PostCompact", None, &json!({"trigger":"manual"}));
+    }
+
+    /// A hook that a test orders, as Claude calls it. It is done, and what it gave is in the conversation, when `hooked` is said.
+    fn ordered_hook(&self, order: &Value) {
+        let event = order.get("event").and_then(Value::as_str).unwrap_or("Stop");
+        let answer = self.hook(event, None, order.get("payload").unwrap_or(&Value::Null));
+        self.given_by_hook(&answer);
+        self.event(json!({"ev":"hooked","event":event}));
     }
 
     fn given_by_hook(&self, answer: &hooks::HookAnswer) {
@@ -861,11 +894,7 @@ impl Agent {
                 order.get("tool").and_then(Value::as_bool).unwrap_or(false),
             ),
             "tool" => self.tool(order),
-            "hook" => {
-                let event = order.get("event").and_then(Value::as_str).unwrap_or("Stop");
-                let answer = self.hook(event, None, order.get("payload").unwrap_or(&Value::Null));
-                self.given_by_hook(&answer);
-            }
+            "hook" => self.ordered_hook(order),
             "mcp" => self.mcp_call(order),
             "file" => self.write_file(name, text),
             "ask" => self.ask(order),
@@ -919,12 +948,7 @@ impl Agent {
                 self.config.limited = order.get("on").and_then(Value::as_bool).unwrap_or(true);
                 self.config.limit_resets_at = order.get("resets_at").and_then(Value::as_u64);
             }
-            "compact" => {
-                let _ = self.hook("PreCompact", None, &json!({"trigger":"manual"}));
-                self.event(json!({"ev":"compacted"}));
-                let started = self.hook("SessionStart", None, &json!({"source":"compact"}));
-                self.given_by_hook(&started);
-            }
+            "compact" => self.compact(),
             "exit" => {
                 let code = order
                     .get("code")

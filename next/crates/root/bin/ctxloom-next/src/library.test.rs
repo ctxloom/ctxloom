@@ -240,23 +240,24 @@ fn test_each_fragment_is_given_in_a_block_with_its_name_and_a_fragment_with_a_pr
     assert_eq!(names, ["project#careful", "project#tone"]);
 }
 
+/// What the run holds is names: a name that an agent was given is never given to another block. When a twin of the same short name comes
+/// into the library, the blocks of both are named by their full references, and the name that the agent had no longer stands for a block:
+/// it is out, and what replaces it is new.
 #[test]
-fn test_a_running_agents_block_keeps_its_name_when_a_twin_comes_into_the_library() {
+fn test_a_name_that_the_agent_was_given_goes_to_no_other_block_when_a_twin_comes_into_the_library()
+{
     let dir = TestDir::new("library-kept");
     let folder = project(dir.path(), SCRIBE);
     let libraries = libraries(dir.path());
+    let none = std::collections::BTreeSet::new();
+    let asked = crate::companions::Asked::default();
     let first = libraries
-        .items(
-            "scribe",
-            &folder,
-            &Default::default(),
-            (&crate::companions::Asked::default(), &[]),
-        )
-        .expect("items");
-    let kept = first
-        .iter()
-        .map(|i| (i.reference.clone(), i.name.clone()))
-        .collect();
+        .guidance_reading("scribe", &folder, &none, (&asked, &[]))
+        .expect("the reading");
+    let held: std::collections::BTreeSet<String> =
+        first.blocks.iter().map(|b| b.name.clone()).collect();
+    assert!(held.contains("project#tone"), "{held:?}");
+    assert!(first.out.is_empty());
     // A second bundle whose last name is the same (`team/project`) has a fragment of the same short name, and the profile names it.
     let own = folder.join(".ctxloom/content/bundles/v2/project");
     put(
@@ -270,38 +271,53 @@ fn test_a_running_agents_block_keeps_its_name_when_a_twin_comes_into_the_library
     );
     put(&twin.join("fragments/tone.md"), "TWIN-BODY\n");
     put(&own.join("fragments/tone.md"), "TONE-CORRECTED\n");
-    // Without what the agent was given, the two have the same short name, so each is given its full reference.
-    let fresh = libraries
-        .items(
-            "scribe",
-            &folder,
-            &Default::default(),
-            (&crate::companions::Asked::default(), &[]),
-        )
-        .expect("items");
-    assert!(
-        fresh.iter().all(|i| i.name != "project#tone"),
-        "{:?}",
-        fresh.iter().map(|i| &i.name).collect::<Vec<_>>()
-    );
     let now = libraries
-        .items(
-            "scribe",
-            &folder,
-            &kept,
-            (&crate::companions::Asked::default(), &[]),
-        )
-        .expect("items");
-    let corrected = now
+        .guidance_reading("scribe", &folder, &held, (&asked, &[]))
+        .expect("the reading");
+    let names: Vec<&str> = now.blocks.iter().map(|b| b.name.as_str()).collect();
+    assert!(
+        !names.contains(&"project#tone"),
+        "neither of the two takes the name that was given: {names:?}"
+    );
+    assert!(now
+        .blocks
         .iter()
-        .find(|i| i.block.contains("TONE-CORRECTED"))
-        .expect("the corrected block");
-    assert_eq!(corrected.name, "project#tone");
-    let twin = now
+        .any(|b| b.block.contains("TONE-CORRECTED")));
+    assert!(now.blocks.iter().any(|b| b.block.contains("TWIN-BODY")));
+    assert_eq!(
+        now.out,
+        ["project#tone"],
+        "the name that the agent had no longer stands for a block, and its bundle can be read"
+    );
+}
+
+/// A bundle that cannot be read now is not out: nothing is said of what the agent holds of it.
+#[test]
+fn test_a_block_of_a_bundle_that_cannot_be_read_is_not_out_and_one_left_out_of_the_role_is() {
+    let dir = TestDir::new("library-out");
+    let folder = project(dir.path(), SCRIBE);
+    let libraries = libraries(dir.path());
+    let asked = crate::companions::Asked::default();
+    let held: std::collections::BTreeSet<String> = ["project#tone", "gone#rule", "acme#tasks"]
         .iter()
-        .find(|i| i.block.contains("TWIN-BODY"))
-        .expect("the twin");
-    assert_ne!(twin.name, "project#tone", "{}", twin.name);
+        .map(|s| (*s).to_owned())
+        .collect();
+    let got = libraries
+        .guidance_reading("scribe", &folder, &held, (&asked, &[]))
+        .expect("the reading");
+    assert!(got.blocks.iter().any(|b| b.name == "project#tone"));
+    assert!(
+        got.out.is_empty(),
+        "a name whose bundle is not in the library is a companion's, or cannot be read: {:?}",
+        got.out
+    );
+    // Her own settings leave a fragment out of the role: the bundle is there, and the block is out.
+    let tone = "ctxloom+local:project#fragments/tone";
+    let left = libraries
+        .guidance_reading("scribe", &folder, &held, (&asked, &[tone.to_owned()]))
+        .expect("the reading");
+    assert!(left.blocks.iter().all(|b| b.name != "project#tone"));
+    assert_eq!(left.out, ["project#tone"]);
 }
 
 #[test]
@@ -352,10 +368,11 @@ fn test_a_runner_reads_the_home_layer_the_daemon_read_whatever_its_own_home_is()
     );
     // A child's runner: the worker's own home. A terminal's: a cleaned environment. Both read the recorded place, and see the
     // same fragments (so none looks changed, gone or new).
-    let seen_by_daemon = daemon.items(
+    let none = std::collections::BTreeSet::new();
+    let seen_by_daemon = daemon.guidance_reading(
         "homey",
         &folder,
-        &Default::default(),
+        &none,
         (&crate::companions::Asked::default(), &[]),
     );
     assert!(seen_by_daemon.is_some());
@@ -367,28 +384,30 @@ fn test_a_runner_reads_the_home_layer_the_daemon_read_whatever_its_own_home_is()
         ("a terminal", env_of(dir.path(), None)),
     ] {
         let runner = super::super::real::libraries_of(&fs(), &env, &got.library_home);
-        let seen = runner.items(
+        let seen = runner.guidance_reading(
             "homey",
             &folder,
-            &Default::default(),
+            &none,
             (&crate::companions::Asked::default(), &[]),
         );
         assert_eq!(
             seen.as_ref()
-                .map(|items| items.iter().map(|i| i.block.clone()).collect::<Vec<_>>()),
-            seen_by_daemon
-                .as_ref()
-                .map(|items| items.iter().map(|i| i.block.clone()).collect::<Vec<_>>()),
+                .map(|r| r.blocks.iter().map(|i| i.block.clone()).collect::<Vec<_>>()),
+            seen_by_daemon.as_ref().map(|r| r
+                .blocks
+                .iter()
+                .map(|i| i.block.clone())
+                .collect::<Vec<_>>()),
             "{who} reads another library than the daemon"
         );
     }
     // A worker opened before the place was recorded has none: it falls back to the home of its own process, as before.
     let before = super::super::real::libraries_of(&fs(), &env_of(dir.path(), Some(&account)), "");
     assert!(before
-        .items(
+        .guidance_reading(
             "homey",
             &folder,
-            &Default::default(),
+            &none,
             (&crate::companions::Asked::default(), &[]),
         )
         .is_some());

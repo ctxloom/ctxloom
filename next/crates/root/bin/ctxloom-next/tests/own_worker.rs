@@ -1301,7 +1301,9 @@ fn a_resume_gives_the_guidance_as_it_is_now_and_her_terminal_says_what_changed()
     assert!(!given[1].contains("Always say what you ran."), "{given:?}");
     let screen = second.screen();
     assert!(
-        screen.contains("the guidance developer changed since the worker was last started"),
+        screen.contains(
+            "the guidance guidance-developer#g00 changed since the worker was last started"
+        ),
         "{screen}"
     );
 }
@@ -1321,7 +1323,9 @@ fn the_first_resume_after_a_typed_clear_says_what_the_role_brings_differently() 
     let second = resume_for(&mut world, 2);
     let screen = second.screen();
     assert!(
-        screen.contains("the guidance developer changed since the worker was last started"),
+        screen.contains(
+            "the guidance guidance-developer#g00 changed since the worker was last started"
+        ),
         "after a clear nothing of the role is said: {screen}"
     );
 }
@@ -1346,9 +1350,94 @@ fn the_first_resume_after_two_typed_clears_says_what_the_role_brings_differently
     let second = resume_for(&mut world, 2);
     let screen = second.screen();
     assert!(
-        screen.contains("the guidance developer changed since the worker was last started"),
+        screen.contains(
+            "the guidance guidance-developer#g00 changed since the worker was last started"
+        ),
         "after two clears nothing of the role is said: {screen}"
     );
+}
+
+/// One hook of the stand-in agent, as Claude calls it, waited for until it is done and what it gave is in the conversation.
+fn hook_of(world: &World, event: &str) {
+    let before = world.agent(PLACE).events_of("hooked").len();
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"hook","event":event,"payload":{}}))
+        .expect("ordered");
+    world
+        .wait_event(PLACE, "hooked", before + 1)
+        .expect("the hook is done");
+}
+
+/// What the agent was given by hooks, each text, in order.
+fn given_by_hooks(world: &World) -> Vec<String> {
+    world
+        .agent(PLACE)
+        .events_of("given")
+        .iter()
+        .filter(|e| e["by"] == "hook")
+        .map(|e| e["text"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// RUN-FEED-019: the program goes on after a clear that she types with the guidance that it was started with, and what hooks gave is gone
+/// from the new conversation. The first prompt of it brings what changed since the start, once.
+#[test]
+fn after_a_clear_that_she_types_the_first_prompt_brings_the_guidance_that_changed_since_the_start_once(
+) {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let (mut terminal, _agent) = running(&mut world);
+    world.role("developer").guidance = vec!["Always say what you saw.".to_owned()];
+    world.d.write_files();
+    // Told before the clear, in the first conversation.
+    hook_of(&world, "UserPromptSubmit");
+    assert_eq!(
+        given_by_hooks(&world).len(),
+        1,
+        "{:?}",
+        given_by_hooks(&world)
+    );
+    terminal.type_line("/clear").expect("typed");
+    world.wait_event(PLACE, "cleared", 1).expect("cleared");
+    shown_with(&mut world, &["cleared", "  2  "]);
+    // The first prompt of the new conversation: the agent has the start's text again, and is told what changed since, once.
+    hook_of(&world, "UserPromptSubmit");
+    let told = given_by_hooks(&world);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(
+        told[1].starts_with("[ctxloom] Every earlier text of the guidance block")
+            && told[1].contains("Always say what you saw."),
+        "{told:?}"
+    );
+    hook_of(&world, "UserPromptSubmit");
+    assert_eq!(given_by_hooks(&world).len(), 2, "once");
+}
+
+/// WORKER-GOON-001, RUN-LIFE-001: a resumed conversation has the system prompt it began with, whatever the new launch says; the run is told
+/// what that holds by its file, and the first prompt brings the difference.
+#[test]
+fn a_resumed_conversation_is_told_at_its_first_prompt_what_the_role_says_now_and_it_did_not_begin_with(
+) {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let (terminal, agent) = running(&mut world);
+    rest(&mut world, terminal, agent);
+    world.role("developer").guidance = vec!["Always say what you saw.".to_owned()];
+    world.d.write_files();
+    let _second = resume_for(&mut world, 2);
+    hook_of(&world, "UserPromptSubmit");
+    let told = given_by_hooks(&world);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("[ctxloom] Every earlier text of the guidance block")
+            && told[0].contains("Always say what you saw."),
+        "{told:?}"
+    );
+    hook_of(&world, "UserPromptSubmit");
+    assert_eq!(given_by_hooks(&world).len(), 1, "once");
 }
 
 /// What the list says of the worker: `starting` is a state that nothing alarms, so it must not be one that lasts.

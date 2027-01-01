@@ -18,6 +18,39 @@ use std::time::Instant;
 const IMAGE: &str = "localhost/ctxloom-next-base:own";
 const LABEL: &str = "io.ctxloom.next.owner";
 
+/// What a trial on the kept big project leaves in it (a worktree, a branch, a ref) is taken away, before the trial and after it.
+struct Tidy {
+    project: PathBuf,
+    trees: PathBuf,
+}
+
+impl Tidy {
+    fn new(project: &Path, trees: PathBuf) -> Tidy {
+        let tidy = Tidy {
+            project: project.to_path_buf(),
+            trees,
+        };
+        tidy.clear();
+        tidy
+    }
+
+    fn clear(&self) {
+        let _ = std::fs::remove_dir_all(&self.trees);
+        git_in(&self.project, &["worktree", "prune"]);
+        git_in(&self.project, &["branch", "-D", "ctxloom/otter"]);
+        git_in(
+            &self.project,
+            &["update-ref", "-d", "refs/ctxloom/in/otter"],
+        );
+    }
+}
+
+impl Drop for Tidy {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 fn images() -> Option<PathBuf> {
     std::env::var_os("NEXT_REAL_CONTAINERS_HOME").map(PathBuf::from)
 }
@@ -190,6 +223,35 @@ fn in_box(images: &Path, s: &Setup, script: &str) -> Output {
         .arg(volume(&s.gitfile(), &s.tree().join(".git"), "ro"))
         .arg(volume(&s.repository(), &s.repository(), "rw"))
         .arg(format!("--workdir={}", s.tree().display()))
+        .arg(IMAGE)
+        .args(["sh", "-c", script])
+        .output()
+        .expect("podman")
+}
+
+/// `script` in the second box: the same image, no network, no worktree and no token, the box's repository and the project's version
+/// control read-only, and git told where the repository is. What it writes on its standard output is the stream that ctxloom reads.
+fn in_second_box(images: &Path, s: &Setup, script: &str) -> Output {
+    let volume = |outside: &Path, mode: &str| {
+        format!(
+            "--volume={}:{}:{mode}",
+            outside.display(),
+            outside.display()
+        )
+    };
+    podman(images)
+        .args(["run", "--rm", "--network=none", "--cap-drop=ALL"])
+        .args([
+            "--security-opt=no-new-privileges",
+            "--read-only",
+            "--tmpfs=/tmp:rw,size=64m",
+        ])
+        .args(["--userns=keep-id", "--http-proxy=false", "--env-host=false"])
+        .arg(format!("--label={LABEL}=leaf-trial"))
+        .args(["-e", "HOME=/tmp", "-e", "GIT_CONFIG_GLOBAL=/dev/null"])
+        .arg(format!("-e=GIT_DIR={}", s.repository().display()))
+        .arg(volume(&s.project().join(".git"), "ro"))
+        .arg(volume(&s.repository(), "ro"))
         .arg(IMAGE)
         .args(["sh", "-c", script])
         .output()
@@ -454,16 +516,27 @@ fn real_the_quarantine_of_a_bundle_with_the_big_project_costs_less_than_two_seco
     };
     std::fs::create_dir_all(&dir.0).unwrap();
     std::os::unix::fs::symlink(&project, s.project()).unwrap();
+    let _tidy = Tidy::new(&project, s.tree().parent().unwrap().to_path_buf());
     let began = Instant::now();
     make_repository(&s);
     let made = began.elapsed();
     let tip = git(&s.project(), &["rev-parse", "ctxloom/otter"]);
-    let script = format!(
-        "set -e; g='git {IDENT}'; echo new > n_$$.txt; $g add .; $g commit -qm inside; \
-         $g bundle create - refs/heads/ctxloom/otter --not {tip}"
-    );
+    // The first box makes the commit; what it costs is no part of the bring-in.
     let began = Instant::now();
-    let bundled = in_box(&images, &s, &script);
+    let committed = in_box(
+        &images,
+        &s,
+        &format!("set -e; g='git {IDENT}'; echo new > n_$$.txt; $g add .; $g commit -qm inside"),
+    );
+    let first_box = began.elapsed();
+    assert!(committed.status.success(), "{}", said(&committed));
+    // The second box alone: no network, no worktree, the box's repository and the project's version control read-only.
+    let began = Instant::now();
+    let bundled = in_second_box(
+        &images,
+        &s,
+        &format!("set -e; git bundle create - refs/heads/ctxloom/otter --not {tip}"),
+    );
     let second_box = began.elapsed();
     assert!(bundled.status.success(), "{}", said(&bundled));
     let bundle = dir.0.join("out.bundle");
@@ -519,7 +592,7 @@ fn real_the_quarantine_of_a_bundle_with_the_big_project_costs_less_than_two_seco
     );
     let brought = began.elapsed();
     eprintln!(
-        "MEASURES: repository {made:?}, second box {second_box:?}, quarantine fetch {quarantined:?}, fetch into the project {brought:?}"
+        "MEASURES: repository {made:?}, first box with its commit {first_box:?}, second box alone {second_box:?}, quarantine fetch {quarantined:?}, fetch into the project {brought:?}"
     );
     assert!(
         quarantined + brought < std::time::Duration::from_secs(2),

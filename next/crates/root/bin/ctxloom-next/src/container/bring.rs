@@ -19,7 +19,7 @@ use os::LockKind;
 use os::Mode;
 use tree_ports::WorkerSite;
 
-use super::repository::BoxRepository;
+use super::repository::{BoxRepository, REFS_AS_FILES};
 use crate::tell::visible;
 
 /// How much a second box may write, how long it has, and how long each git step of the bring-in has.
@@ -88,7 +88,7 @@ others)
   # What is to be brought is named anew in a repository of its own that only borrows: a branch, a stash entry or HEAD by what it
   # peels to, so that the bundle holds commits and no other kind of object, whatever the box made its refs point at.
   o="$t/o"
-  git init -q --bare --template= --ref-format=files --object-format="$(git rev-parse --show-object-format)" "$o" || exit 2
+  GIT_DEFAULT_REF_FORMAT=files git init -q --bare --template= --object-format="$(git rev-parse --show-object-format)" "$o" || exit 2
   printf '%s\n' "$GIT_DIR/objects" > "$o/objects/info/alternates"
   refs=""
   add() {
@@ -575,7 +575,6 @@ impl Bring<'_> {
                 "--quiet",
                 "--bare",
                 "--template=",
-                "--ref-format=files",
                 &format!("--object-format={format}"),
                 &dir_arg,
             ],
@@ -944,8 +943,12 @@ impl Bring<'_> {
 
     /// What git said on its output, or why it did not succeed.
     fn git_text(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        let extra = [(REFS_AS_FILES.0.into(), REFS_AS_FILES.1.into())];
         self.git()
-            .run(&Invocation::new(Some(dir), &bounded(args)))
+            .run(&Invocation {
+                extra_env: &extra,
+                ..Invocation::new(Some(dir), &bounded(args))
+            })
             .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
             .map_err(|e| failure(&e, self.limits.git))
     }

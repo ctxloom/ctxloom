@@ -1840,6 +1840,41 @@ fn a_project_whose_base_is_big_has_the_agents_commit_counted_above_the_base() {
     );
 }
 
+/// A git older than 2.45 does not know `--ref-format`: the repositories of the request and of the bring-in are made with the files format
+/// by the variable that every git reads or ignores, in the making, in the quarantine and in the second box.
+#[test]
+fn a_git_that_knows_no_ref_format_option_makes_the_repositories_and_brings_the_commits_in() {
+    let (w, old) = crate::container::test_world::world_with_old_git();
+    let project = w.project(&[]);
+    let tree = w.make(&project);
+    let fake = Arc::new(FakeRuntime::new(Runtime::Podman));
+    crate::container::test_world::host_second_box_on(
+        &fake,
+        w.root.path().join("scratch"),
+        Arc::default(),
+        format!("{}:/usr/bin:/bin", old.path().display()),
+    );
+    let rig = Rig {
+        w,
+        project,
+        tree,
+        fake,
+        says: Arc::default(),
+        real: None,
+    };
+    rig.commit("c1");
+    rig.w.put(&rig.tree.folder().join("stashed"), "s\n");
+    rig.inside(&["add", "stashed"]);
+    rig.inside(&["stash", "-q"]);
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        rig.project_git(&["rev-list", "--count", "main..ctxloom/swift-otter"]),
+        "1"
+    );
+    assert!(said(&brought).contains("its stash entry 1"), "{brought:?}");
+}
+
 /// A tree of an ordinary size is counted and passes.
 #[test]
 fn an_ordinary_tree_passes_the_count() {

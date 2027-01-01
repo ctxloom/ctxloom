@@ -212,9 +212,6 @@ impl BoxRepository {
                 "--quiet",
                 "--bare",
                 "--template=",
-                // Files for its refs, whatever the person's own settings ask for: ctxloom writes them (`packed-refs`), and the second box
-                // reads them.
-                "--ref-format=files",
                 &format_arg,
                 &branch_arg,
                 &repository_arg,
@@ -380,10 +377,19 @@ struct Ask<'a> {
     dir: &'a Path,
 }
 
+/// Files for the refs of a repository that ctxloom makes, whatever the person's own settings ask for: ctxloom writes them (`packed-refs`),
+/// and the second box reads them. By the variable, which a git older than 2.45 ignores and which every newer one reads over the settings;
+/// the option `--ref-format` is unknown to the older.
+pub(super) const REFS_AS_FILES: (&str, &str) = ("GIT_DEFAULT_REF_FORMAT", "files");
+
 impl Ask<'_> {
     fn text(&self, args: &[&str], dir: &Path) -> Result<String, String> {
+        let extra = [(REFS_AS_FILES.0.into(), REFS_AS_FILES.1.into())];
         self.git
-            .run(&Invocation::new(Some(dir), args))
+            .run(&Invocation {
+                extra_env: &extra,
+                ..Invocation::new(Some(dir), args)
+            })
             .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
             .map_err(|e| format!("git {}: {e:?}", git_cli::subcommand(args)))
     }

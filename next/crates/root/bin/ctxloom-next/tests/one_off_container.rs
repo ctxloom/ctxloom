@@ -1478,3 +1478,696 @@ fn a_request_that_needs_a_tool_the_role_does_not_allow_is_declined_by_the_progra
     assert_eq!(git(&project, &["branch", "--list", "ctxloom/*"]), "");
     assert_eq!(labelled(&world.d.home), Vec::<String>::new());
 }
+
+// ---- what a companion needs in the box (ISO-WALL-005) ----
+
+use next_acceptance::library_fixture::Companion;
+
+/// The requests of one world, each held at its first turn so that what is ordered is done inside the box: what has been seen of the
+/// agent's events is counted, as they are kept for the whole of the test home.
+#[derive(Default)]
+struct Seat {
+    turns: usize,
+    shells: usize,
+}
+
+/// What a script that ran in the box came to.
+#[derive(Debug)]
+struct Shelled {
+    ok: bool,
+    said: String,
+}
+
+impl Seat {
+    fn start(&mut self, world: &mut World) {
+        world.plan(AGENT)["held"] = json!(true);
+        world.flush_plan(AGENT).expect("planned");
+        world
+            .start_cmd(r#"ctxloom run --one-shot "held""#)
+            .expect("started");
+        self.turns += 1;
+        world
+            .wait_event(AGENT, "turn-begun", self.turns)
+            .expect("in a turn");
+    }
+
+    /// The scripts, run in the box one after the other, and what each came to.
+    fn shell(&mut self, world: &World, scripts: &[String]) -> Vec<Shelled> {
+        let agent = world.agent(AGENT);
+        for script in scripts {
+            agent
+                .order(&json!({"op":"shell","text":script}))
+                .expect("ordered");
+        }
+        let events = world
+            .wait_event(AGENT, "shelled", self.shells + scripts.len())
+            .expect("every script ran");
+        let these = events
+            .iter()
+            .filter(|e| e["ev"] == "shelled")
+            .skip(self.shells)
+            .map(|e| Shelled {
+                ok: e["ok"] == true,
+                said: e["said"].as_str().unwrap_or_default().to_owned(),
+            })
+            .collect();
+        self.shells += scripts.len();
+        these
+    }
+
+    /// The request ends: what it printed, with nothing of ctxloom's left running.
+    fn finish(&self, world: &mut World) -> String {
+        world
+            .agent(AGENT)
+            .order(&json!({"op":"end"}))
+            .expect("ended");
+        let ran = world.started.last_mut().expect("a request").wait();
+        assert_eq!(ran.code, Some(0), "{}", ran.said());
+        assert_eq!(
+            wait_labelled_gone(&world.d.home),
+            Vec::<String>::new(),
+            "{}",
+            ran.said()
+        );
+        ran.stderr
+    }
+
+    /// One request that runs `scripts` and ends.
+    fn request(&mut self, world: &mut World, scripts: &[String]) -> (Vec<Shelled>, String) {
+        self.start(world);
+        let done = self.shell(world, scripts);
+        (done, self.finish(world))
+    }
+}
+
+fn all_ok(done: &[Shelled]) {
+    for (i, one) in done.iter().enumerate() {
+        assert!(one.ok, "script {i} failed inside: {}", one.said);
+    }
+}
+
+/// A script that says why it fails, as `shelled` carries the standard error and nothing else of it.
+fn check(test: &str, why: &str) -> String {
+    let why = why.replace('\'', "");
+    format!("{test} || {{ echo '{why}' >&2; exit 1; }}")
+}
+
+/// A world whose person registered the companion `acme` (a program of the test's own), which asks for `container`.
+fn acme_world(images: &Path, container: String) -> World {
+    let mut world = world(images);
+    let mut acme = Companion::new("acme");
+    acme.container = container;
+    world.d.companions.push(acme);
+    world
+}
+
+/// Where a companion's directories of a test are: beside the test's home, data directory and project, and holding none of them.
+fn acme_dir(world: &World, name: &str) -> PathBuf {
+    let dir = world
+        .d
+        .data
+        .parent()
+        .expect("the test")
+        .join("acme")
+        .join(name);
+    std::fs::create_dir_all(&dir).expect("a directory of the companion");
+    dir
+}
+
+fn container_yaml(directories: &[(&Path, bool)], variables: &[(&str, &str)]) -> String {
+    let mut yaml = String::from("container:\n  directories:\n");
+    for (path, writable) in directories {
+        yaml.push_str(&format!(
+            "    - path: {}\n      writable: {writable}\n",
+            path.display()
+        ));
+    }
+    yaml.push_str("  variables:\n");
+    for (name, value) in variables {
+        yaml.push_str(&format!("    {name}: {value}\n"));
+    }
+    yaml
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_companions_directories_are_in_the_box_as_it_says_and_what_the_agent_writes_is_there_outside() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = acme_world(&images, String::new());
+    let (beta, ro) = (acme_dir(&world, "projects/beta"), acme_dir(&world, "one"));
+    let elsewhere = acme_dir(&world, "not-asked");
+    std::fs::write(beta.join("note"), "planted").unwrap();
+    std::fs::write(ro.join("note"), "planted").unwrap();
+    std::fs::write(elsewhere.join("secret"), "s").unwrap();
+    world.d.companions[0].container = container_yaml(
+        &[(beta.as_path(), true), (ro.as_path(), false)],
+        &[("ACME_PROJECT", "beta")],
+    );
+    let scripts = [
+        check(
+            &format!(
+                "test \"$(cat {b}/note)\" = planted && echo by-the-agent > {b}/made",
+                b = beta.display()
+            ),
+            "the writable directory is not readable and writable",
+        ),
+        check(
+            &format!(
+                "test \"$(cat {r}/note)\" = planted && ! (echo x > {r}/made) 2>/dev/null",
+                r = ro.display()
+            ),
+            "the read-only directory is not readable, or can be changed",
+        ),
+        check("test \"$ACME_PROJECT\" = beta", "the variable is not there"),
+        check(
+            &format!("test ! -e {}", elsewhere.display()),
+            "what the companion did not ask for is there",
+        ),
+    ];
+    let (done, said) = Seat::default().request(&mut world, &scripts);
+    all_ok(&done);
+    assert_eq!(
+        std::fs::read_to_string(beta.join("made")).unwrap().trim(),
+        "by-the-agent",
+        "what the agent wrote is there outside"
+    );
+    assert!(!ro.join("made").exists());
+    assert!(
+        said.contains(&format!(
+            "mounted: acme; for acme {} (writable), {} (read-only)",
+            beta.display(),
+            ro.display()
+        )),
+        "{said}"
+    );
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn ctxloom_s_own_directory_what_lies_in_it_and_what_lies_above_it_are_refused_by_name_and_the_request_is_answered(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = acme_world(&images, String::new());
+    let fine = acme_dir(&world, "fine");
+    std::fs::write(fine.join("note"), "planted").unwrap();
+    let own = world.d.data.clone();
+    let inside = own.join("container");
+    // Her home holds today's directory of ctxloom (`.ctxloom`), which the test home has.
+    let above = world.d.home.clone();
+    assert!(inside.is_dir());
+    world.d.companions[0].container = container_yaml(
+        &[
+            (fine.as_path(), true),
+            (own.as_path(), true),
+            (inside.as_path(), true),
+            (above.as_path(), false),
+        ],
+        &[],
+    );
+    let scripts = [
+        check(
+            &format!("test \"$(cat {}/note)\" = planted", fine.display()),
+            "the other directory is not there",
+        ),
+        check(
+            &format!(
+                "test ! -e {}/container/proxy-images && test ! -e {}/.ctxloom",
+                own.display(),
+                above.display()
+            ),
+            "a refused directory is there",
+        ),
+    ];
+    let (done, said) = Seat::default().request(&mut world, &scripts);
+    all_ok(&done);
+    for (dir, because) in [
+        (&own, "it is ctxloom's own directory"),
+        (&inside, "it lies in ctxloom's own directory"),
+        (&above, "it holds ctxloom's own directory"),
+    ] {
+        assert!(
+            said.contains(&format!(
+                "acme was refused {}, because {because}",
+                dir.display()
+            )),
+            "{dir:?}: {said}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_link_in_the_path_that_leads_into_ctxloom_s_own_directory_is_refused_and_one_that_does_not_is_mounted_where_it_leads(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = acme_world(&images, String::new());
+    let real = acme_dir(&world, "real");
+    std::fs::write(real.join("note"), "planted").unwrap();
+    let base = world.d.data.parent().expect("the test").join("acme");
+    let (fine, bad) = (base.join("fine-link"), base.join("bad-link"));
+    std::os::unix::fs::symlink(&real, &fine).unwrap();
+    std::os::unix::fs::symlink(world.d.data.join("container"), &bad).unwrap();
+    world.d.companions[0].container =
+        container_yaml(&[(fine.as_path(), false), (bad.as_path(), true)], &[]);
+    let scripts = [
+        check(
+            &format!("test \"$(cat {}/note)\" = planted", fine.display()),
+            "a link to an ordinary directory is not mounted where it leads",
+        ),
+        check(
+            &format!("test ! -e {}/proxy-images", bad.display()),
+            "the link into ctxloom's own directory was followed",
+        ),
+    ];
+    let (done, said) = Seat::default().request(&mut world, &scripts);
+    all_ok(&done);
+    assert!(
+        said.contains(&format!(
+            "acme was refused {}, because it lies in ctxloom's own directory",
+            bad.display()
+        )),
+        "{said}"
+    );
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_directory_that_holds_the_project_or_its_version_control_is_refused_and_the_agent_s_worktree_is_as_it_was(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = acme_world(&images, String::new());
+    let fine = acme_dir(&world, "fine");
+    // The project's version control, which is read-only inside as a whole, and the directory that holds the project.
+    let git_dir = world.d.project.join(".git");
+    let above = world.d.project.parent().expect("a parent").to_path_buf();
+    world.d.companions[0].container = container_yaml(
+        &[
+            (git_dir.as_path(), true),
+            (above.as_path(), true),
+            (fine.as_path(), true),
+        ],
+        &[],
+    );
+    let scripts = [check(
+        &format!(
+            "echo x > {}/HEAD 2>/dev/null && exit 1; test -d {}",
+            git_dir.display(),
+            fine.display()
+        ),
+        "the project's version control can be written",
+    )];
+    let (done, said) = Seat::default().request(&mut world, &scripts);
+    all_ok(&done);
+    for dir in [&git_dir, &above] {
+        assert!(
+            said.contains(&format!("acme was refused {}", dir.display())),
+            "{dir:?}: {said}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_directory_that_does_not_exist_is_named_and_the_request_is_answered() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = acme_world(&images, String::new());
+    let gone = world.d.data.parent().expect("the test").join("acme/gone");
+    let relative = "~/.acme/projects/beta";
+    world.d.companions[0].container = format!(
+        "container:\n  directories:\n    - path: {}\n    - path: {relative}\n",
+        gone.display()
+    );
+    let (done, said) = Seat::default().request(&mut world, &[check("true", "no")]);
+    all_ok(&done);
+    assert!(
+        said.contains(&format!(
+            "not mounted: {} for acme, because it does not exist",
+            gone.display()
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "not mounted: {relative} for acme, because the path is not absolute"
+        )),
+        "{said}"
+    );
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_companion_that_is_left_out_for_the_role_is_not_in_its_box_and_asked_anew_at_each_start_it_gives_the_directory_it_names_then(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = acme_world(&images, String::new());
+    let (one, two) = (acme_dir(&world, "one"), acme_dir(&world, "two"));
+    std::fs::write(one.join("note"), "one").unwrap();
+    std::fs::write(two.join("note"), "two").unwrap();
+    let mut seat = Seat::default();
+    // A companion that is left out for the role has no program, no directory and no variable in its box.
+    world.d.companions[0].container =
+        container_yaml(&[(one.as_path(), true)], &[("ACME_PROJECT", "beta")]);
+    world.set_setting("companions.left-out", r#"{"default":["acme"]}"#);
+    let (done, said) = seat.request(
+        &mut world,
+        &[check(
+            &format!(
+                "test ! -e /usr/local/bin/ctxloom-companion-acme && test ! -e {} && test -z \"$ACME_PROJECT\"",
+                one.display()
+            ),
+            "something of a companion that was left out is in the box",
+        )],
+    );
+    all_ok(&done);
+    assert!(!said.contains("acme"), "{said}");
+    // Not left out: the first start gives what it asks for then, the next what it asks for by the next version of it.
+    world.set_setting("companions.left-out", "{}");
+    let (done, _) = seat.request(
+        &mut world,
+        &[check(
+            &format!(
+                "test \"$(cat {}/note)\" = one && test ! -e {} && test -x /usr/local/bin/ctxloom-companion-acme",
+                one.display(),
+                two.display()
+            ),
+            "the first version's directory is not the only one",
+        )],
+    );
+    all_ok(&done);
+    world.d.companions[0].container = container_yaml(&[(two.as_path(), true)], &[]);
+    let (done, _) = seat.request(
+        &mut world,
+        &[check(
+            &format!(
+                "test \"$(cat {}/note)\" = two && test ! -e {}",
+                two.display(),
+                one.display()
+            ),
+            "the directory of the first version is still there",
+        )],
+    );
+    all_ok(&done);
+}
+
+/// Alice answers `project trust` for her project, as she would.
+fn trust_project(world: &mut World) {
+    let mut terminal = world
+        .d
+        .terminal(&["project".into(), "trust".into()])
+        .expect("a terminal");
+    terminal
+        .wait(next_acceptance::driver::deadline(), |s| s.contains("[y/N]"))
+        .expect("the question");
+    terminal.type_line("y").expect("an answer");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !terminal.screen().contains("Trusted:") {
+        assert!(std::time::Instant::now() < end, "the yes was not kept");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_companion_that_only_the_project_registers_has_its_program_and_no_directory_until_alice_registers_it_too(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = acme_world(&images, String::new());
+    let beta = acme_dir(&world, "projects/beta");
+    std::fs::write(beta.join("note"), "planted").unwrap();
+    world.d.companions[0].registered_by_alice = false;
+    world.d.companions[0].fragments = vec![("tasks".to_owned(), "COMPANION-TASKS".to_owned())];
+    world.d.companions[0].container =
+        container_yaml(&[(beta.as_path(), true)], &[("ACME_PROJECT", "beta")]);
+    // The project's shared settings register it; Alice's own do not.
+    let shared = world.d.project.join(".ctxloom");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(
+        shared.join("config.yaml"),
+        "schema_version: 10\ncompanions:\n  acme: {}\n",
+    )
+    .unwrap();
+    trust_project(&mut world);
+    let mut seat = Seat::default();
+    let (done, said) = seat.request(
+        &mut world,
+        &[
+            check(
+                "test -x /usr/local/bin/ctxloom-companion-acme",
+                "the program of the companion is not there",
+            ),
+            check(
+                &format!("test ! -e {}", beta.display()),
+                "the directory of a companion that only the project registers is there",
+            ),
+        ],
+    );
+    all_ok(&done);
+    assert!(
+        said.contains(&format!(
+            "not mounted: {} for acme, because only the project registers acme",
+            beta.display()
+        )),
+        "{said}"
+    );
+    assert!(said.contains("your own settings"), "{said}");
+    // Alice registers it in her own settings too: the directory is there at the next start.
+    world.d.companions[0].registered_by_alice = true;
+    let (done, said) = seat.request(
+        &mut world,
+        &[check(
+            &format!("test \"$(cat {}/note)\" = planted", beta.display()),
+            "the directory is not there once she registered the companion",
+        )],
+    );
+    all_ok(&done);
+    assert!(
+        said.contains(&format!(
+            "mounted: acme; for acme {} (writable)",
+            beta.display()
+        )),
+        "{said}"
+    );
+}
+
+// ---- the real companions in the box: taskloom and ltk ----
+//
+// `NEXT_REAL_TASKLOOM` is a static taskloom that asks for its directory in a container, `NEXT_REAL_LTK` an ltk; both are run with the
+// home and the data directory of the test and nothing else of the machine's. taskloom is asked with the environment of `PATH` only, so
+// a program of the test's own in front of it gives it the throwaway directory of the test where the account's own would be.
+
+fn real_program(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable).map(PathBuf::from)
+}
+
+/// The world of the real companions: taskloom and ltk are registered, taskloom's program is in front of the real one, and the project
+/// has a marker, a rule of ltk's, and one task that was added outside, which makes the directory that taskloom asks for.
+fn real_companions_world(images: &Path, taskloom: &Path, ltk: &Path) -> (World, PathBuf) {
+    let mut world = world(images);
+    let bin = world.d.bin.clone();
+    let kept = world
+        .d
+        .data
+        .parent()
+        .expect("the test")
+        .join("taskloom-data");
+    std::fs::copy(taskloom, bin.join("taskloom.real")).expect("the real taskloom");
+    let wrapper = format!(
+        "#!/bin/sh\n[ -n \"$TASKLOOM_HOME\" ] || TASKLOOM_HOME='{}'\nexport TASKLOOM_HOME\nexec '{}' \"$@\"\n",
+        kept.display(),
+        bin.join("taskloom.real").display()
+    );
+    std::fs::write(bin.join("taskloom"), wrapper).expect("taskloom's program");
+    std::os::unix::fs::symlink(ltk, bin.join("ltk")).expect("ltk's program");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(bin.join("taskloom"), std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        std::fs::set_permissions(
+            bin.join("taskloom.real"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .expect("executable");
+    }
+    for name in ["taskloom", "ltk"] {
+        // Their programs are the real ones: no fake stands in for them.
+        let mut companion = Companion::new(name);
+        companion.how = next_acceptance::library_fixture::How::NotInstalled;
+        world.d.companions.push(companion);
+    }
+    let project = world.d.project.clone();
+    std::fs::create_dir_all(project.join(".ctxloom")).unwrap();
+    std::fs::write(project.join(".ctxloom/project"), "proj-one\n").unwrap();
+    std::fs::create_dir_all(project.join(".ltk")).unwrap();
+    std::fs::write(
+        project.join(".ltk/config.yaml"),
+        "schema_version: 1\ndefaults:\n  on_parse_error: allow\nrules:\n  - id: no-cargo-build\n    match: { command: [cargo, build] }\n    message: \"Build through the task runner.\"\n    suggest: \"just build\"\n",
+    )
+    .unwrap();
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-q", "-m", "marker and rule"]);
+    (world, kept)
+}
+
+/// A taskloom call outside, as the person's own: the test's home and nothing else of the environment.
+fn taskloom_outside(world: &World, args: &[&str]) -> (bool, String) {
+    outside_of(&world.d.bin, &world.d.project, &world.d.home, args)
+}
+
+/// The same from the places alone, which a thread can hold.
+fn outside_of(bin: &Path, project: &Path, home: &Path, args: &[&str]) -> (bool, String) {
+    let out = Command::new(bin.join("taskloom"))
+        .args(args)
+        .current_dir(project)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .output()
+        .expect("taskloom");
+    (
+        out.status.success(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+#[test]
+#[ignore = "needs podman, the images of a container build, and NEXT_REAL_TASKLOOM and NEXT_REAL_LTK"]
+fn taskloom_adds_a_task_inside_that_is_seen_outside_and_the_reverse_while_both_have_the_list_open()
+{
+    let (Some(images), Some(taskloom), Some(ltk)) = (
+        images(),
+        real_program("NEXT_REAL_TASKLOOM"),
+        real_program("NEXT_REAL_LTK"),
+    ) else {
+        return;
+    };
+    let _alone = alone(&images);
+    let (mut world, kept) = real_companions_world(&images, &taskloom, &ltk);
+    // The directory that taskloom asks for is there once a task was added.
+    let (ok, said) = taskloom_outside(&world, &["tasks", "add", "from outside, first"]);
+    assert!(ok, "{said}");
+    assert!(kept.join("projects/proj-one").is_dir());
+    let mut seat = Seat::default();
+    seat.start(&mut world);
+    // Inside to outside.
+    let done = seat.shell(
+        &world,
+        &[check(
+            "taskloom tasks add 'from inside, one' >/dev/null",
+            "taskloom inside could not add a task",
+        )],
+    );
+    all_ok(&done);
+    let (ok, listed) = taskloom_outside(&world, &["tasks", "list"]);
+    assert!(ok && listed.contains("from inside, one"), "{listed}");
+    // Outside to inside.
+    let (ok, said) = taskloom_outside(&world, &["tasks", "add", "from outside, two"]);
+    assert!(ok, "{said}");
+    let done = seat.shell(
+        &world,
+        &[check(
+            "taskloom tasks list | grep -q 'from outside, two'",
+            "the task that was added outside is not seen inside",
+        )],
+    );
+    all_ok(&done);
+    // Both at once: twenty-five adds each, the two in step, and every one of them is there on both sides.
+    let (bin, project, home) = (
+        world.d.bin.clone(),
+        world.d.project.clone(),
+        world.d.home.clone(),
+    );
+    let outside = std::thread::scope(|scope| {
+        let outside = scope.spawn(|| {
+            (0..25)
+                .map(|i| {
+                    outside_of(
+                        &bin,
+                        &project,
+                        &home,
+                        &["tasks", "add", &format!("out-{i:02}")],
+                    )
+                })
+                .collect::<Vec<_>>()
+        });
+        let done = seat.shell(
+            &world,
+            &[check(
+                "i=0; while [ $i -lt 25 ]; do taskloom tasks add \"in-$i\" >/dev/null 2>&1 || { echo \"add $i failed\" >&2; exit 1; }; i=$((i+1)); done",
+                "an add inside failed",
+            )],
+        );
+        all_ok(&done);
+        outside.join().expect("the adds outside")
+    });
+    for (i, (ok, said)) in outside.iter().enumerate() {
+        assert!(ok, "add {i} outside: {said}");
+    }
+    let (ok, listed) = taskloom_outside(&world, &["tasks", "list"]);
+    assert!(ok, "{listed}");
+    for i in 0..25 {
+        assert!(listed.contains(&format!("out-{i:02}")), "out-{i:02}");
+        assert!(
+            listed.contains(&format!("in-{i}\"")) || listed.contains(&format!("in-{i}")),
+            "in-{i}"
+        );
+    }
+    let done = seat.shell(
+        &world,
+        &[check(
+            "n=0; for i in $(seq 0 24); do o=$(printf 'out-%02d' $i); taskloom tasks list | grep -q \"$o\" || { echo \"$o is not seen inside\" >&2; exit 1; }; done",
+            "a task added outside is not seen inside",
+        )],
+    );
+    all_ok(&done);
+    let said = seat.finish(&mut world);
+    assert!(
+        said.contains(&format!(
+            "for taskloom {} (writable)",
+            kept.join("projects/proj-one").display()
+        )),
+        "{said}"
+    );
+}
+
+#[test]
+#[ignore = "needs podman, the images of a container build, and NEXT_REAL_TASKLOOM and NEXT_REAL_LTK"]
+fn the_real_ltk_refuses_a_command_inside_by_the_rule_of_the_project() {
+    let (Some(images), Some(taskloom), Some(ltk)) = (
+        images(),
+        real_program("NEXT_REAL_TASKLOOM"),
+        real_program("NEXT_REAL_LTK"),
+    ) else {
+        return;
+    };
+    let _alone = alone(&images);
+    let (mut world, _) = real_companions_world(&images, &taskloom, &ltk);
+    let (done, said) = Seat::default().request(
+        &mut world,
+        &[
+            check(
+                "ltk check --command 'cargo build' | grep -q '\"decision\": \"deny\"'",
+                "the command that the rule names is not refused",
+            ),
+            check(
+                "ltk check --command 'git status' | grep -q '\"decision\": \"allow\"'",
+                "a command that no rule names is refused",
+            ),
+        ],
+    );
+    all_ok(&done);
+    assert!(
+        said.contains("mounted: ltk, taskloom") || said.contains("mounted: taskloom, ltk"),
+        "{said}"
+    );
+}

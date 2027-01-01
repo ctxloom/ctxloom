@@ -404,7 +404,12 @@ impl OneOffBox {
     /// What the start says of the companions that are mounted, and of each directory that is not.
     fn say_mounted(&self, given: &Given) {
         if !self.companions.is_empty() {
-            let names: Vec<&str> = self.companions.iter().map(|(n, _)| n.as_str()).collect();
+            // The person knows a companion by the name it is registered under, not by the program that the box runs.
+            let names: Vec<&str> = self
+                .companions
+                .iter()
+                .map(|(n, _)| n.strip_prefix("ctxloom-companion-").unwrap_or(n))
+                .collect();
             crate::tell::line(&self.told(&mounted_line(&names, given)));
         }
         for line in &given.not_mounted {

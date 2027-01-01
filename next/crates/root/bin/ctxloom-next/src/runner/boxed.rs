@@ -152,7 +152,9 @@ impl Whereabouts {
         let companions: Vec<(String, PathBuf)> = registered
             .into_iter()
             .filter_map(|r| {
-                found(&*self.fs, &self.at.path, &r.name).map(|program| (r.name, program))
+                // The program as the box runs it: a companion that ships with ctxloom by its own name, any other as `ctxloom-companion-NAME`.
+                let name = library::companion::program(&r.name);
+                found(&*self.fs, &self.at.path, &name).map(|program| (name, program))
             })
             .collect();
         let needs = self.needs_of(launch, &project)?;

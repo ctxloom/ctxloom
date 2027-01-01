@@ -39,6 +39,9 @@ pub struct Companion {
     pub more: String,
     /// What the program prints, on both outputs, before it does what `how` says.
     pub prints: String,
+    /// The section `container:` of its loadout, as the document has it (from `container:` on, at the top level): what it needs in a
+    /// container.
+    pub container: String,
 }
 
 impl Companion {
@@ -51,6 +54,7 @@ impl Companion {
             ran: false,
             more: String::new(),
             prints: String::new(),
+            container: String::new(),
         }
     }
 
@@ -78,6 +82,7 @@ pub fn write_companions(bin: &Path, companions: &[Companion]) {
             yaml.push_str(&format!("    {name}:\n      content: \"{text}\"\n"));
         }
         yaml.push_str(&c.more);
+        yaml.push_str(&c.container);
         let loadout = bin.join(format!("{}.loadout", c.name));
         put(&loadout, &yaml);
         let body = match c.how {

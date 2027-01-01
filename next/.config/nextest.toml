@@ -38,3 +38,9 @@ slow-timeout = { period = "120s", terminate-after = 10 }
 [[profile.default.overrides]]
 filter = 'package(ctxloom-next) & (binary(session_secret) | binary(session_door))'
 slow-timeout = { period = "60s", terminate-after = 5 }
+
+# A request in a real container (run only when asked): a real proxy, real networks and a real box for each request, and some of the tests
+# make two or start a request again after killing the first: minutes, each waiting for a box or a proxy.
+[[profile.default.overrides]]
+filter = 'package(ctxloom-next) & binary(one_off_container)'
+slow-timeout = { period = "120s", terminate-after = 10 }

@@ -113,6 +113,8 @@ pub(crate) struct OneOffBox {
     pub memory_mb: u32,
     /// What a test mounts besides: the directories of its stand-in agent (read-only) and of its home (writable), and the stand-in's path.
     pub stand_in: Option<StandIn>,
+    /// Directories that a test that runs the real program in the box has mounted read-only, at the same path (its own programs).
+    pub test_read_only: Vec<PathBuf>,
     shared: Arc<Shared>,
     /// The way out, until it is taken away: when the box has ended, or at the end of the request, whichever comes first. The lock is
     /// held while it is taken away, so that the end of the request waits for a way that is going.
@@ -199,6 +201,7 @@ impl OneOffBox {
             plugins: None,
             person_env: Vec::new(),
             stand_in: None,
+            test_read_only: Vec::new(),
             shared: Arc::new(Shared::default()),
             way: Arc::new(Mutex::new(None)),
         })
@@ -452,6 +455,9 @@ impl OneOffBox {
         let mut mounts = vec![at(&self.home, true, &self.home)];
         for (name, program) in &self.companions {
             mounts.push(at(program, false, &Path::new("/usr/local/bin").join(name)));
+        }
+        for p in &self.test_read_only {
+            mounts.push(at(p, false, p));
         }
         if let Some(stand_in) = &self.stand_in {
             for p in &stand_in.read_only {

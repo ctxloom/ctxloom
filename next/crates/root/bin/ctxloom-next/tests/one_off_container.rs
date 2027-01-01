@@ -2171,3 +2171,59 @@ fn the_real_ltk_refuses_a_command_inside_by_the_rule_of_the_project() {
         "{said}"
     );
 }
+
+/// A request to the real Claude Code (the cheapest model) in the box whose wish adds a task: taskloom, the real one and registered by the
+/// person, is in the box and keeps the task in the directory that it asked for, where taskloom outside finds it. `NEXT_REAL_CLAUDE=1`.
+#[test]
+#[ignore = "needs podman, the images, NEXT_REAL_TASKLOOM, NEXT_REAL_LTK, and a real login: NEXT_REAL_CONTAINERS_HOME and NEXT_REAL_CLAUDE"]
+fn a_request_to_the_real_claude_code_whose_wish_adds_a_task_has_the_task_in_the_list_outside() {
+    let (Some(images), Some(taskloom), Some(ltk)) = (
+        images(),
+        real_program("NEXT_REAL_TASKLOOM"),
+        real_program("NEXT_REAL_LTK"),
+    ) else {
+        return;
+    };
+    if std::env::var_os("NEXT_REAL_CLAUDE").is_none() {
+        return;
+    }
+    let _alone = alone(&images);
+    let (mut world, kept) = real_companions_world(&images, &taskloom, &ltk);
+    let (ok, said) = taskloom_outside(&world, &["tasks", "add", "from outside, first"]);
+    assert!(ok, "{said}");
+    world.role("default").model = "claude-haiku-5-5".to_owned();
+    world.role("default").permissions = Some(json!({"allow":["Bash","Read"]}));
+    world.d.pass_login = true;
+    world
+        .d
+        .extra_env
+        .push(("CTXLOOM_NEXT_TEST_REAL_AGENT".to_owned(), "1".to_owned()));
+    // The real program in the box has no stand-in's directory mounted, and taskloom's program here finds the real one beside it.
+    world.d.extra_env.push((
+        "CTXLOOM_NEXT_TEST_BOX_READ_ONLY".to_owned(),
+        world.d.bin.display().to_string(),
+    ));
+    world
+        .cmd(r#"ctxloom run --one-shot "Use the Bash tool to run exactly this command: taskloom tasks add 'the parser needs a test from the agent' . Then say DONE and nothing else.""#)
+        .expect("ran");
+    let ran = world.last().expect("ran");
+    println!("exit: {:?}\nstdout: {}", ran.code, ran.stdout.trim());
+    for line in ran.stderr.lines().filter(|l| !l.contains("TOKEN")) {
+        println!("stderr: {line}");
+    }
+    assert_eq!(ran.code, Some(0));
+    assert!(
+        ran.stderr.contains(&format!(
+            "for taskloom {} (writable)",
+            kept.join("projects/proj-one").display()
+        )),
+        "{}",
+        ran.said()
+    );
+    let (ok, listed) = taskloom_outside(&world, &["tasks", "list"]);
+    assert!(
+        ok && listed.contains("the parser needs a test from the agent"),
+        "{listed}"
+    );
+    assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
+}

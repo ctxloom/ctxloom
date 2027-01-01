@@ -29,6 +29,31 @@ fn a_program_the_box_does_not_have_is_said_and_a_mounted_companion_or_a_present_
 }
 
 #[test]
+fn the_program_of_a_hook_is_the_first_word_of_its_command() {
+    for (command, program) in [
+        ("ltk evaluate", "ltk"),
+        ("  taskloom  tasks list ", "taskloom"),
+        ("/usr/local/bin/ltk evaluate --x", "/usr/local/bin/ltk"),
+        ("jq", "jq"),
+        ("", ""),
+    ] {
+        assert_eq!(super::program_of(command), program, "{command:?}");
+    }
+    // Said for what it is: a companion that is mounted is not said to be missing because its command has arguments.
+    let companions = vec![("ltk".to_owned(), PathBuf::from("/opt/bin/ltk"))];
+    let (said, refusal) = judge(
+        &[need(
+            "hook a/pre_tool",
+            &super::program_of("ltk evaluate"),
+            true,
+        )],
+        &companions,
+        &["ltk".to_owned()],
+    );
+    assert!(said.is_empty() && refusal.is_none());
+}
+
+#[test]
 fn a_guard_whose_program_is_not_there_refuses_the_start() {
     let needs = [
         need("hook g/pre_tool", "no-such-guard", true),

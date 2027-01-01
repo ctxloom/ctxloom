@@ -86,7 +86,7 @@ pub struct BuildArgs {
 
 pub(crate) use before::{before_start, AtTheTerminal, Offer};
 pub(crate) use launcher::{BoxEnding, BoxLauncher, BoxStart, SharedSetup, Started};
-pub(crate) use needs::Needed;
+pub(crate) use needs::{program_of, Needed};
 pub(crate) use one_off::{OneOffBox, StandIn, CLAIMED};
 pub(crate) use place::{ContainerPlacing, NoContainers};
 

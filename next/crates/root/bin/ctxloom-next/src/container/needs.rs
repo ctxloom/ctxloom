@@ -19,6 +19,16 @@ pub(crate) struct Needed {
     pub guard: bool,
 }
 
+/// The program that a command calls: its first word. A hook's command is a line (`ltk evaluate`), and what has to be in the box is the
+/// program.
+pub(crate) fn program_of(command: &str) -> String {
+    command
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
 /// What the start says of the programs that are not in the box, and its refusal when one of them is a guard's.
 pub(crate) fn judge(
     needs: &[Needed],

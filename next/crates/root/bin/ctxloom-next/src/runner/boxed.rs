@@ -169,6 +169,7 @@ impl Whereabouts {
         )?;
         start.memory_mb = self.memory_mb(settings.container_memory);
         start.stand_in = self.stand_in.clone();
+        start.test_read_only = test_read_only(&self.env);
         start.moments = Arc::clone(&self.moments);
         start.moments.reached(crate::container::CLAIMED);
         start.needs = needs;
@@ -262,7 +263,7 @@ impl Whereabouts {
             }
             needs.push(crate::container::Needed {
                 by: format!("hook {}", piece.name),
-                program: hook.command,
+                program: crate::container::program_of(&hook.command),
                 // `on_failure: deny`, by its name: this crate does not depend on the crate that defines it. [inferred]
                 guard: hook.on_failure.is_some_and(|f| format!("{f:?}") == "Deny"),
             });
@@ -286,7 +287,7 @@ impl Whereabouts {
                 {
                     needs.push(crate::container::Needed {
                         by: format!("server {}", server.item.name),
-                        program: server.item.command.clone(),
+                        program: crate::container::program_of(&server.item.command),
                         guard: false,
                     });
                 }
@@ -323,6 +324,26 @@ pub(super) fn stand_in_of(host: &super::Host<'_>) -> Option<crate::container::St
         writable: vec![PathBuf::from(home)],
         lend: host.agent_env.keys().cloned().collect(),
     })
+}
+
+/// The directories that a test that runs the real program in the box has mounted read-only: `CTXLOOM_NEXT_TEST_BOX_READ_ONLY`, a list
+/// of paths.
+#[cfg(feature = "test-support")]
+fn test_read_only(env: &EnvSnapshot) -> Vec<PathBuf> {
+    env.var("CTXLOOM_NEXT_TEST_BOX_READ_ONLY")
+        .map(|list| {
+            list.to_string_lossy()
+                .split(':')
+                .filter(|p| !p.is_empty())
+                .map(PathBuf::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(not(feature = "test-support"))]
+fn test_read_only(_: &EnvSnapshot) -> Vec<PathBuf> {
+    Vec::new()
 }
 
 #[cfg(not(feature = "test-support"))]

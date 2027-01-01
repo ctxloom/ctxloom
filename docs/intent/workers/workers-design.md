@@ -148,7 +148,7 @@ An agent stops, clears and closes its child, and agrees that it has finished, by
 | **WorkerHalted** | why: refused, with what to do; or kept crashing, with since when and how many tries; or where an old agent still runs; for the policy: name, spawned by | waits, for that reason; no present run, so that a message which wakes it asks for a start; if an old agent still runs, the present session counts again, and no next one is awaited | its spawning worker |
 | **StoreDamaged** | run, what cannot be read; for the policy: name, spawned by | misses a readable store | its spawning worker |
 | **StoreAsideWanted** | name; for the reactor: the session and the file that cannot be read, as StoreDamaged said `[inferred]` | | `worker-files` |
-| **StoreSetAside** | where it lies; for the policy: session, name, spawned by, and whether it still waits | has a store again | session, unless it waits; its spawning worker: something may be missing |
+| **StoreSetAside** | where it lies; for the policy: session, the run whose store it was, name, spawned by, and whether it still waits | has a store again | session; its spawning worker: something may be missing |
 | **PersonAsked** | what for: the host for this worker, a question, a change; the text, the choices, until when, which only the question for the host has: a question about the work stays open, and a change does too `[inferred]`; for a change all that AskPerson says; for the policy, for the host: name, spawned by. Once more for the same question, after a sleep: only which, and the new end `[inferred]` | an open question, with the change that is asked for, and its end; once more: only the end is new; for the host: rests while it is open, and no message starts it | alarm `person`; its spawning worker, for the host, the first time |
 | **PersonAnswered** | which, the answer, who; for policy and reactor: for a yes for the host the session, and whether something else still holds it, for a yes to a change the directory, file, old id and new text | takes it off; keeps a yes for the host until a stop | session; `worker-files`, for a change |
 | **EntryDismissed** | which entry | | |
@@ -218,9 +218,10 @@ Each row is a policy of the daemon that follows `worker`. It sees the event alon
 | Policy | Event here | becomes | in | If it is refused |
 |---|---|---|---|---|
 | `ToSession` | SessionWanted | command OpenSession | session | nothing: it is over, and the worker hears of that end |
-| | MessageAccepted and MessagesLeft, if a start is wanted | command StartSession, for a message; if a run did not take it, with that run, which is over | session | nothing: it runs, is being started, or is over |
+| | MessageAccepted and MessagesLeft, if a start is wanted | command StartSession, for a message; if a run did not take it, with that run, which is over | session | nothing: it runs, is being started, is over, or its last run's store cannot be read; the message stays owed |
 | | WorkerStopped with a session | command StopSession | session | nothing: it is over |
-| | WorkerResumed, StoreSetAside, PersonAnswered with a yes for the host, each with a session and nothing that still holds it | command StartSession | session | nothing: it runs, or is over |
+| | WorkerResumed, PersonAnswered with a yes for the host, each with a session and nothing that still holds it | command StartSession | session | nothing: it runs, or is over, or its last run's store cannot be read: then RecordStoreDamaged is on its way here, and a start comes of StoreSetAside |
+| | StoreSetAside with a session | fact RecordStoreSetAside: the run, whether the worker still waits | session | cannot be |
 | | ClearAsked | command ClearSession | session | nothing: it is over |
 | | SessionEndWanted, CloseDelayed | command EndSession, with the mark "finished" if they have it | session | nothing: it is over |
 | `MessagesToRun` | MessageAccepted with a run; MessagesPassedOn, for each message | command PostMessage | run | fact RecordMessagesLeft, to this worker |

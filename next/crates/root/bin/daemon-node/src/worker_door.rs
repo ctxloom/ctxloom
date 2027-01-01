@@ -842,6 +842,7 @@ impl Keeper {
                     from: String::new(),
                     accepted: Timestamp::UNIX_EPOCH,
                     may_wake: false,
+                    place: 0,
                 })
                 .has_message(false)
                 // A person's own worker works where she is: no worktree.
@@ -884,6 +885,7 @@ impl Keeper {
             from: worker_v2::default_worker::PERSON.to_owned(),
             accepted: self.now(),
             may_wake: true,
+            place: 0,
         };
         match self
             .client()

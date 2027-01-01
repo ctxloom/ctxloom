@@ -344,6 +344,7 @@ fn wake(id: &str, text: &str) -> Item {
         text: text.to_owned(),
         urgency: Urgency::Wake,
         guidance: false,
+        place: 0,
         from: "daemon".to_owned(),
         accepted: angzarr_embedded::Timestamp::constant(0, 0),
         passed_before: false,

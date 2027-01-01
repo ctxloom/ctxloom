@@ -596,6 +596,7 @@ impl DefaultRun {
                 text: e.launch.request.clone(),
                 urgency: Urgency::Wake,
                 guidance: false,
+                place: 0,
                 from: PERSON.to_owned(),
                 accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
                 passed_before: false,
@@ -673,13 +674,7 @@ impl DefaultRun {
                         Urgency::Steer | Urgency::Urgent
                     )
             })
-            .min_by_key(|w| {
-                (
-                    std::cmp::Reverse(rank(w.item.urgency)),
-                    w.item.accepted,
-                    w.seq,
-                )
-            })
+            .min_by_key(|w| (std::cmp::Reverse(rank(w.item.urgency)), w.item.place, w.seq))
             .map(|w| w.item.clone())
     }
 
@@ -804,13 +799,7 @@ impl DefaultRun {
     #[cfg(any(test, feature = "test-support"))]
     pub fn waiting(&self) -> Vec<String> {
         let mut at: Vec<&Waiting> = self.waiting.iter().collect();
-        at.sort_by_key(|w| {
-            (
-                std::cmp::Reverse(rank(w.item.urgency)),
-                w.item.accepted,
-                w.seq,
-            )
-        });
+        at.sort_by_key(|w| (std::cmp::Reverse(rank(w.item.urgency)), w.item.place, w.seq));
         at.into_iter().map(|w| w.item.id.clone()).collect()
     }
 
@@ -1142,6 +1131,7 @@ impl DefaultRun {
                 text: composed.text,
                 urgency: Urgency::Wake,
                 guidance: true,
+                place: 0,
                 from: String::new(),
                 accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
                 passed_before: false,

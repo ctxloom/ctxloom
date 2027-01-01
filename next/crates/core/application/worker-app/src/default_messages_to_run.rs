@@ -28,6 +28,7 @@ pub fn post(run: &str, message: &words_v2::domain::Message, passed_before: bool)
             text: message.text.clone(),
             urgency: message.urgency,
             guidance: false,
+            place: message.place,
             from: message.from.clone(),
             accepted: message.accepted,
             passed_before,

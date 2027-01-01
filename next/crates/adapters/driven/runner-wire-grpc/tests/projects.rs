@@ -293,6 +293,7 @@ impl Rig {
                 text: format!("message {n}"),
                 urgency: Urgency::Wake,
                 guidance: false,
+                place: 0,
                 from: "daemon".into(),
                 accepted: angzarr_embedded::Timestamp::constant(0, 0),
                 passed_before: false,

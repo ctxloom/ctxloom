@@ -33,6 +33,7 @@ fn msg(id: &str, from: &str) -> Message {
         from: from.to_owned(),
         accepted: at(1),
         may_wake: false,
+        place: 0,
     }
 }
 
@@ -2339,13 +2340,18 @@ fn a_message_whose_id_is_owed_already_changes_nothing() {
 
 #[test]
 fn the_set_up_of_a_run_passes_on_all_that_is_owed_the_most_urgent_first_and_then_the_oldest() {
+    // The oldest is the one accepted first: its place in the worker's stream. The times are the callers' clocks, read before the
+    // commands met in the stream, and here they run the other way.
     let mut urgent = msg("late-but-urgent", BOSS);
     urgent.urgency = Urgency::Urgent;
     urgent.accepted = at(5);
+    urgent.place = 1;
     let mut old = msg("old", BOSS);
     old.accepted = at(1);
+    old.place = 2;
     let mut newer = msg("newer", BOSS);
-    newer.accepted = at(3);
+    newer.accepted = at(9);
+    newer.place = 0;
     let given = then(
         ready(),
         vec![
@@ -2361,8 +2367,32 @@ fn the_set_up_of_a_run_passes_on_all_that_is_owed_the_most_urgent_first_and_then
     };
     assert_eq!(p.run, "brisk-copper-moth.1.1");
     let ids: Vec<&str> = p.messages.iter().map(|m| m.message.id.as_str()).collect();
-    assert_eq!(ids, ["late-but-urgent", "old", "newer"]);
+    assert_eq!(ids, ["late-but-urgent", "newer", "old"]);
     assert!(p.messages.iter().all(|m| !m.passed_before));
+}
+
+#[test]
+fn a_message_is_given_its_place_in_the_stream_whatever_the_time_it_is_accepted_at() {
+    // The second is accepted at an earlier time than the first (two callers read the clock, then met in the stream), and the first is
+    // settled before the third comes: the places are 0, 1, 2 and never a count of what is owed.
+    let mut given = ready();
+    let mut places = Vec::new();
+    for (id, time) in [("m1", 9), ("m2", 1), ("m3", 1)] {
+        let events = w(given.clone())
+            .send_to(&send_cmd(id, BOSS), at(time))
+            .unwrap();
+        places.push(accepted_of(&events).message.place);
+        given.extend(events);
+        if id == "m1" {
+            given.push(
+                MessagesSettled {
+                    ids: vec!["m1".into()],
+                }
+                .into(),
+            );
+        }
+    }
+    assert_eq!(places, [0, 1, 2]);
 }
 
 #[test]
@@ -2552,6 +2582,7 @@ fn a_message_that_came_after_a_stop_is_not_taken_off_by_the_cut_of_that_stop() {
         vec![accepted_ev(
             Message {
                 may_wake: true,
+                place: 0,
                 ..msg("m2", PERSON)
             },
             1,

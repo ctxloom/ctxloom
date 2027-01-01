@@ -80,6 +80,8 @@ pub struct DefaultWorker {
     awaited: bool,
     /// Every message that is not done with, whole, in the order of acceptance.
     owed: Vec<Owed>,
+    /// How many messages this worker has accepted, each once: the place of the next.
+    accepted: u64,
     /// The present run: the one that the worker heard of last and has neither stopped nor cleared, that has not refused a message, and
     /// since which the worker was not halted. None without one.
     run: String,
@@ -333,6 +335,7 @@ impl DefaultWorker {
     }
 
     fn fold_accepted(&mut self, e: &MessageAccepted) {
+        self.accepted = self.accepted.max(e.message.place + 1);
         if e.message.from != CTXLOOM {
             self.writers.insert(e.message.from.clone());
         }
@@ -558,11 +561,14 @@ impl DefaultWorker {
             from: CTXLOOM.to_owned(),
             accepted: now,
             may_wake: false,
+            place: 0,
         }
     }
 
     /// The event that a message makes: the run that it goes to, and whether a start is wanted for it.
-    fn accepted(&self, message: Message) -> MessageAccepted {
+    fn accepted(&self, mut message: Message) -> MessageAccepted {
+        // Its place in this stream: what "the oldest" means, whatever time the caller read.
+        message.place = self.accepted;
         let wakes = message.may_wake;
         MessageAccepted {
             message,
@@ -1074,12 +1080,9 @@ impl DefaultWorker {
     /// All that is owed, passed to `run`: the most urgent first, then the oldest, each with whether it was passed to a run before.
     fn passed_on(&self, run: &str) -> MessagesPassedOn {
         let mut owed: Vec<&Owed> = self.owed.iter().collect();
-        owed.sort_by_key(|o| {
-            (
-                std::cmp::Reverse(rank(o.message.urgency)),
-                o.message.accepted,
-            )
-        });
+        // A stable sort of what is owed, which is in the order of acceptance: the oldest is the one accepted first, whatever time each
+        // carries.
+        owed.sort_by_key(|o| std::cmp::Reverse(rank(o.message.urgency)));
         MessagesPassedOn {
             name: self.name.clone(),
             run: run.to_owned(),

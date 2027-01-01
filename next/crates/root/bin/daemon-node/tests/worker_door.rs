@@ -535,6 +535,7 @@ async fn a_message_of_the_person_wakes_a_child_that_has_no_worktree() {
             from: "amber-quiet-heron".into(),
             accepted: angzarr_embedded::Timestamp::constant(1, 0),
             may_wake: true,
+            place: 0,
         })
         .has_message(true)
         .directory(String::new())

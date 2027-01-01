@@ -9,6 +9,7 @@ fn message(id: &str) -> Message {
         from: "boss".into(),
         accepted: angzarr_embedded::Timestamp::constant(5, 0),
         may_wake: true,
+        place: 0,
     }
 }
 
@@ -24,6 +25,13 @@ fn a_message_is_posted_to_its_run_as_the_run_holds_it_and_the_command_names_the_
     );
     assert_eq!(item.urgency, Urgency::Steer);
     assert!(!item.guidance && !item.passed_before);
+}
+
+#[test]
+fn a_message_is_posted_with_the_place_that_the_worker_gave_it() {
+    let mut m = message("m1");
+    m.place = 7;
+    assert_eq!(post("brisk-copper-moth.1.1", &m, false).items[0].place, 7);
 }
 
 #[test]

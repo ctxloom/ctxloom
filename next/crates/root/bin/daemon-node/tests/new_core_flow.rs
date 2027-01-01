@@ -1464,6 +1464,7 @@ async fn a_post_to_a_run_that_is_over_is_refused_and_a_fact_to_it_records_nothin
                 text: "now the docs".into(),
                 urgency: words_v2::domain::Urgency::Wake,
                 guidance: false,
+                place: 0,
                 from: "boss".into(),
                 accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
                 passed_before: false,

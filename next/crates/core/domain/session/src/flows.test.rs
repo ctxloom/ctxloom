@@ -294,6 +294,7 @@ fn message(id: &str, from: &str) -> x::Message {
         from: from.to_owned(),
         accepted: at(1),
         may_wake: false,
+        place: 0,
     }
 }
 
@@ -597,6 +598,7 @@ fn item_of(msg: &x::Message, passed_before: bool) -> x::Item {
         text: msg.text.clone(),
         urgency: msg.urgency,
         guidance: false,
+        place: 0,
         from: msg.from.clone(),
         accepted: msg.accepted,
         passed_before,

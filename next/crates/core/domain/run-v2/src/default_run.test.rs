@@ -18,6 +18,7 @@ fn item(id: &str, urgency: Urgency) -> Item {
         text: format!("words of {id}"),
         urgency,
         guidance: false,
+        place: 0,
         passed_before: false,
     }
 }
@@ -634,6 +635,50 @@ fn what_is_more_urgent_goes_first_then_the_oldest() {
         .unwrap();
     let after = run(then(vec![begun(launch()), prepared()], events));
     assert_eq!(after.waiting(), vec!["hot", "old", "new"]);
+}
+
+fn placed(id: &str, place: u64, time: i64) -> Item {
+    Item {
+        place,
+        accepted: ts(time),
+        ..item(id, Urgency::Wake)
+    }
+}
+
+#[test]
+fn the_oldest_is_the_first_accepted_by_its_place_and_not_by_its_time() {
+    let r = run(vec![begun(launch()), prepared()]);
+    // m1 was accepted first, and the clock that stamped it was read later than m2's.
+    let events = r
+        .post(&post(vec![placed("m2", 1, 1), placed("m1", 0, 9)]))
+        .unwrap();
+    let after = run(then(vec![begun(launch()), prepared()], events));
+    assert_eq!(after.waiting(), vec!["m1", "m2"]);
+}
+
+#[test]
+fn the_oldest_does_not_depend_on_which_of_two_posts_arrives_first() {
+    let given = vec![begun(launch()), prepared()];
+    let first = run(given.clone())
+        .post(&post(vec![placed("m2", 1, 5)]))
+        .unwrap();
+    let mid = then(given, first);
+    let second = run(mid.clone())
+        .post(&post(vec![placed("m1", 0, 5)]))
+        .unwrap();
+    assert_eq!(run(then(mid, second)).waiting(), vec!["m1", "m2"]);
+}
+
+#[test]
+fn an_item_that_is_more_urgent_still_goes_before_an_older_one() {
+    let r = run(vec![begun(launch()), prepared()]);
+    let hot = Item {
+        place: 5,
+        ..item("hot", Urgency::Urgent)
+    };
+    let events = r.post(&post(vec![placed("old", 0, 1), hot])).unwrap();
+    let after = run(then(vec![begun(launch()), prepared()], events));
+    assert_eq!(after.waiting(), vec!["hot", "old"]);
 }
 
 #[test]
@@ -1939,6 +1984,7 @@ fn a_one_off_request_is_taken_by_the_first_turn_and_its_words_are_the_first_word
                 text: "check the tests".into(),
                 urgency: Urgency::Wake,
                 guidance: false,
+                place: 0,
                 from: String::new(),
                 accepted: ts(0),
                 passed_before: false,

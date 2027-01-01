@@ -113,6 +113,7 @@ impl Family for DefaultFamily {
             from: e.from.clone(),
             accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
             may_wake: false,
+            place: 0,
         };
         Ok(Outputs::new().send_to(
             root(&e.to),

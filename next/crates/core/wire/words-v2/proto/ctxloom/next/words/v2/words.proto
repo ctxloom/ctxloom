@@ -24,6 +24,9 @@ message Message {
   google.protobuf.Timestamp accepted = 5;
   // Whether it may wake a session that sleeps; the worker decides that.
   bool may_wake = 6;
+  // Its place in the worker's stream of accepted messages, counted from 0 by the worker as it accepts: what "the oldest" means. The
+  // time above is the caller's clock and can tell another order than the stream's.
+  uint64 place = 7;
 }
 
 // A message or a piece of guidance, as the run holds it: the id of guidance is the id of its content.
@@ -37,6 +40,8 @@ message Item {
   google.protobuf.Timestamp accepted = 6;
   // Whether it was passed to a run before this one: the program's own record is asked at the hand-over whether its conversation holds it.
   bool passed_before = 7;
+  // The place that the worker gave the message (Message.place): of two of one urgency the lower goes first. Guidance has none.
+  uint64 place = 8;
 }
 
 // One thing the start carries whole, with the id of its content: guidance, a command, a skill, a hook, a denied tool.

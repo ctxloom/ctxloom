@@ -31,6 +31,7 @@ fn message(id: &str, from: &str) -> Message {
         from: from.into(),
         accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
         may_wake: false,
+        place: 0,
     }
 }
 

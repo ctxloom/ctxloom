@@ -122,6 +122,7 @@ async fn open_own(core: &NewCore) {
             from: String::new(),
             accepted: angzarr_embedded::Timestamp::constant(1, 0),
             may_wake: false,
+            place: 0,
         })
         .has_message(false)
         .directory("/work".to_owned())
@@ -168,6 +169,7 @@ async fn forty_messages_of_the_most_wait_for_a_worker_that_rests_and_its_start_g
                 from: "you".into(),
                 accepted: angzarr_embedded::Timestamp::constant(1, 0),
                 may_wake: false,
+                place: 0,
             })
             .name(WORKER.to_owned())
             .send_with(

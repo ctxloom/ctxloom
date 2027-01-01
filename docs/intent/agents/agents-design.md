@@ -27,8 +27,10 @@ programs differ, the adapter names an ability, and the rule speaks of the abilit
 | **Is the conversation's last turn still open?** Only then is the program told to go on (RUN-FEED-012) | the conversation's file | see the open questions |
 | **When does a turn run, and what does it answer?** | said by the program; see "What Claude Code does" | see the open questions |
 | **Does it recognise a message that comes twice?** | a child: by the id. At a terminal: the same text, if it comes again at once | see the open questions |
+| **By which hook is it told guidance that changed, and how much does an answer take?** | UserPromptSubmit, and PostToolUse after a compaction; 10,000 characters | none is needed: it reads its file at every step |
+| **Which guidance does its conversation hold?** | the conversation's file: the last `prompt_snapshot`, and the hooks' texts after the last compaction | what its file says now |
 | **Does it go on with a turn that was cut?** | yes, with a variable at its start | not by itself; see the open questions |
-| **What does a clear or a compaction remove?** | see Runs | nothing: guidance is read from its file at every step of the model |
+| **What does a clear or a compaction remove?** | what hooks gave; the system prompt stays | nothing: guidance is read from its file at every step of the model |
 | **Does it wait out a usage limit?** | see Runs | yes, for as long as it takes. It says when it tries next, which is the end of the limit only if the provider names one |
 | **Are its prompts off?** | said by a mode in the role's settings | also when the role's settings say nothing; see below |
 | **Does it make titles?** | yes | yes, in its first turn |
@@ -106,6 +108,17 @@ Seen with version 2.1.358 on Linux, on 31 December 2026, unless the row says "do
 | At a terminal, 60 seconds have passed since an ordinary turn, a prompt that a hook blocked, a Stop hook that failed or ran out of time, an API error (after StopFailure), or a turn with a background command | the hook `Notification` with `idle_prompt`, once, with `session_id` and `prompt_id` | 2 of 2 each |
 | The same after Esc (130 seconds), or while text is typed and not sent (110 seconds) | no `idle_prompt` | 2 of 2 each |
 | She sends queued messages with Ctrl+Enter | neither Stop nor Interrupt | documented |
+| A hook at a prompt says that a guidance block is replaced | the new text is followed, and not mentioned to the person | 3 of 3, and 2 of 2 with the default model |
+| The same says that a block no longer holds, and nothing replaces it | it is followed no longer | 3 of 3, 2 of 2 |
+| A compaction | takes what hooks gave; the system prompt stays, and with it the old rule, if the summary leaves the new one out | 3 of 3 |
+| The replacement is given again after it | followed | 6 of 6, 2 of 2 |
+| A long text comes in parts, in the words of Runs | the earlier text is followed until the last part, then the new one | 3 of 3, 2 of 2 |
+| A typed clear | takes what hooks gave; the system prompt is that of the running process | seen |
+| A conversation is resumed with other guidance at its start | it keeps the system prompt it began with, and what hooks gave | seen |
+| The runner is killed when a hook has answered | the file has the text, as `hook_additional_context`, exactly if the resumed agent knows it | 1 of 1 |
+| Another hook blocks the prompt | the text is not in the file | seen |
+| A hook's answer is over 10,000 characters | it goes into a file, and the agent sees the first 2,000 | documented |
+| A hook at a prompt takes over 30 seconds | it is cancelled, and the prompt goes without it | documented |
 
 **So the adapter reads:**
 
@@ -114,6 +127,8 @@ Seen with version 2.1.358 on Linux, on 31 December 2026, unless the row says "do
 | a child: `init` | a turn has started, with the ids it names, or none |
 | a child: the echo of a message | in a turn that had not taken it: it has joined. Outside a turn: nothing |
 | a child: `result` | the turn has ended, with the ids it names; completed, failed or cut |
+| UserPromptSubmit, of a child too | beside what follows here: which guidance is due is asked for (Runs) |
+| PostCompact, and not PreCompact, which can still be stopped | the conversation was shortened |
 | a terminal: UserPromptSubmit | a turn has started, or a prompt has joined, with the ids in its text and the prompt's id |
 | a terminal: Stop, StopFailure | whatever runs has ended; StopFailure `rate_limit` is a usage limit, any other a failure |
 | a terminal: Interrupt | the turn of that prompt has ended, interrupted by the person |

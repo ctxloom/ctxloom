@@ -142,3 +142,39 @@ async fn runs_are_listed_by_the_numbers_of_the_session_and_the_run() {
         ["w.1.2", "w.1.9", "w.1.10", "w.2.1", "w.9.1", "w.10.1"]
     );
 }
+
+/// Angzarr hands a projector the events of up to eight streams at once, and the three views share one file with the store: writers of
+/// many streams at once each land their row, none is refused as busy, and a row is its own stream's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_writes_of_many_streams_at_once_each_land_in_the_file_they_share() {
+    let dir = test_dir::TestDir::new("views-at-once");
+    let pool = angzarr_store_sqlite::sqlx::SqlitePool::connect_with(
+        angzarr_store_sqlite::sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(dir.path().join("daemon.db"))
+            .create_if_missing(true),
+    )
+    .await
+    .expect("a file pool");
+    let views = Views::create(pool).await.expect("views");
+    let writes = (0..32).map(|n| {
+        let views = views.clone();
+        async move {
+            let name = format!("w{n}");
+            for seq in 1..=8 {
+                views
+                    .worker_is(&name, seq, Patch::State("resting", ""))
+                    .await?;
+                views
+                    .worker_damaged_is(&name, seq + 8, ("resting", ""), seq % 2 == 0)
+                    .await?;
+            }
+            Ok::<_, sqlx::Error>(())
+        }
+    });
+    for done in futures::future::join_all(writes).await {
+        done.expect("a write refused");
+    }
+    let workers = views.workers().await.expect("workers");
+    assert_eq!(workers.len(), 32);
+    assert!(workers.iter().all(|w| w.state == "resting" && w.damaged));
+}

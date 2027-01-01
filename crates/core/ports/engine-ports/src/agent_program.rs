@@ -114,10 +114,6 @@ pub trait AgentProgram: Send + Sync {
     fn persons_plugins(&self, _env: &EnvSnapshot, _fs: &dyn Fs) -> Option<std::path::PathBuf> {
         None
     }
-    /// The prefixes of the variables that are the program's own (its login, its settings): no companion sets one in a container.
-    fn reserved_variables(&self) -> &'static [&'static str] {
-        &[]
-    }
     /// The variables by which a child's login is handed on, by name.
     fn credential_names(&self) -> &'static [&'static str];
     /// The files of a worker's home that can hold a secret.

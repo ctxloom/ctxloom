@@ -101,6 +101,17 @@ fn refusal(path: &Path, own: &[PathBuf], made_of: &[PathBuf]) -> Option<String> 
     None
 }
 
+/// Every place, outside and inside, that the box is made of, as production assembles them: the mounts of the tree, the others the box
+/// has (its home, programs, plugins) and the person's own checkout, whole.
+pub(crate) fn made_of(mounts: &[&[Mount]], checkout: &[PathBuf]) -> Vec<PathBuf> {
+    mounts
+        .iter()
+        .flat_map(|m| m.iter())
+        .flat_map(|m| [m.outside.clone(), m.inside.clone()])
+        .chain(checkout.iter().cloned())
+        .collect()
+}
+
 /// The places where the box has a temporary directory of its own: a mount there is hidden or hides, so it is left out.
 pub(crate) const BOX_TEMPORARY: [&str; 4] = ["/tmp", "/var/tmp", "/run", "/dev/shm"];
 
@@ -265,81 +276,18 @@ fn own_linked(fs: &dyn Fs, own: &[PathBuf]) -> Vec<PathBuf> {
     own.iter().filter_map(|p| fs.canonicalize(p).ok()).collect()
 }
 
-/// How a variable name is matched.
-enum Name {
-    Exactly(&'static str),
-    Begins(&'static str),
-    /// Ends with this, in either case.
-    Ends(&'static str),
-}
-
-/// The variables that no companion may set in a box, each with the reason beside it: what decides how programs are found or loaded, whom
-/// the agent talks to, or where its home, logins and version control are. What is the engine's own (its login, its settings) is said by
-/// the engine's adapter (`AgentProgram::reserved_variables`), and what this box sets itself is never replaced (see the environment).
-const REFUSED_VARIABLES: &[(Name, &str)] = &[
-    (Name::Exactly("PATH"), "it decides how programs are found"),
-    (
-        Name::Exactly("HOME"),
-        "it decides where the agent's home is",
-    ),
-    (
-        Name::Exactly("SHELL"),
-        "it decides which shell programs start",
-    ),
-    (Name::Exactly("ENV"), "it names a file that a shell runs"),
-    (
-        Name::Exactly("BASH_ENV"),
-        "it names a file that a shell runs",
-    ),
-    (
-        Name::Exactly("NODE_OPTIONS"),
-        "it decides how node programs are loaded",
-    ),
-    (
-        Name::Exactly("TMPDIR"),
-        "it decides where temporary files are",
-    ),
-    (Name::Begins("LD_"), "it decides how programs are loaded"),
-    (Name::Begins("DYLD_"), "it decides how programs are loaded"),
-    (
-        Name::Begins("GIT_"),
-        "it decides where version control works and what it runs",
-    ),
-    (Name::Begins("SSH_"), "it decides where logins and keys are"),
-    (
-        Name::Begins("XDG_"),
-        "it decides where the agent's files are",
-    ),
-    (Name::Begins("CTXLOOM_"), "it is ctxloom's own"),
-    (Name::Ends("_PROXY"), "it decides whom the agent talks to"),
-];
-
-/// Why `name` with `value` cannot be set in a box by a companion: a name that decides what the box is (the table), one that the engine
-/// keeps as its own (`engine`, prefixes), one that an environment cannot carry, or a value that cannot be.
-pub(crate) fn variable_refusal(name: &str, value: &str, engine: &[&str]) -> Option<String> {
+/// Why `name` with `value` cannot be set in a box: a name that an environment cannot carry, or a value that cannot be. Nothing else is
+/// refused: registering a companion is full consent (what ctxloom has set already is never replaced, which the environment sees).
+pub(crate) fn variable_refusal(name: &str, value: &str) -> Option<String> {
     let plain = !name.is_empty()
         && !name.starts_with(|c: char| c.is_ascii_digit())
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     if !plain {
         return Some("the name is not one that an environment carries".to_owned());
     }
-    if value.contains(['\0', '\n']) {
-        return Some("the value holds a line end or a zero".to_owned());
-    }
-    if name == "CTXLOOM_PROJECT_ID" {
-        return None;
-    }
-    if let Some(prefix) = engine.iter().find(|p| name.starts_with(**p)) {
-        return Some(format!("it is the engine's own ({prefix}...)"));
-    }
-    REFUSED_VARIABLES.iter().find_map(|(how, why)| {
-        let hit = match how {
-            Name::Exactly(n) => name == *n,
-            Name::Begins(p) => name.starts_with(p),
-            Name::Ends(e) => name.to_ascii_uppercase().ends_with(e),
-        };
-        hit.then(|| (*why).to_owned())
-    })
+    value
+        .contains(['\0', '\n'])
+        .then(|| "the value holds a line end or a zero".to_owned())
 }
 
 /// The line that a start says of what it mounted: the companions whose program is there, and for each that was given directories those,

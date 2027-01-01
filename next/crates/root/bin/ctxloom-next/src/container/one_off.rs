@@ -18,7 +18,9 @@ use file_system::Fs;
 use git_cli::{Invocation, Runner};
 use tree_ports::{IgnoredRule, WorkerSite, WorkerTrees};
 
-use super::asks::{judge_asks, mounted_line, variable_refusal, CompanionAsk, Given, BOX_TEMPORARY};
+use super::asks::{
+    judge_asks, made_of, mounted_line, variable_refusal, CompanionAsk, Given, BOX_TEMPORARY,
+};
 use super::bring::{Bring, Limits};
 use super::launcher::{BoxStart, Started};
 use super::left::{self, Clearing};
@@ -62,14 +64,6 @@ struct Own<'a> {
     also: &'a [String],
 }
 
-/// Every place, outside and inside, that `mounts` are made of.
-fn places_of(mounts: &[Mount]) -> Vec<PathBuf> {
-    mounts
-        .iter()
-        .flat_map(|m| [m.outside.clone(), m.inside.clone()])
-        .collect()
-}
-
 /// What the start needs that is not made until the box is.
 pub(crate) struct OneOffBox {
     pub containers: Arc<Containers>,
@@ -89,12 +83,12 @@ pub(crate) struct OneOffBox {
     pub companions: Vec<(String, PathBuf)>,
     /// What the companions asked for at this start: directories and variables, judged when the tree is made.
     pub asks: Vec<CompanionAsk>,
+    /// What the second ask of the companions (for the box) could not have, as said: a companion that failed, or said nothing.
+    pub ask_notes: Vec<String>,
     /// The registered companions whose program was not found on this machine: said, and not mounted.
     pub programs_missing: Vec<String>,
     /// Where the box has a temporary directory of its own.
     pub temporary: Vec<PathBuf>,
-    /// The prefixes of the variables that the engine keeps as its own, which no companion sets.
-    pub engine_reserved: Vec<&'static str>,
     /// ctxloom's own directories, which no directory of a companion may be, lie in or hold.
     pub own_directories: Vec<PathBuf>,
     /// The moments of the start, which a test kills the command at; the real program has none.
@@ -195,8 +189,8 @@ impl OneOffBox {
             companions,
             asks: Vec::new(),
             own_directories: Vec::new(),
-            engine_reserved: Vec::new(),
             programs_missing: Vec::new(),
+            ask_notes: Vec::new(),
             temporary: BOX_TEMPORARY.iter().map(PathBuf::from).collect(),
             needs: Vec::new(),
             memory_mb: DEFAULT_MEMORY_MB,
@@ -400,7 +394,12 @@ impl OneOffBox {
         let mut not_set = Vec::new();
         for ask in &self.asks {
             for (name, value) in &ask.variables {
-                if let Some(why) = variable_refusal(name, value, &self.engine_reserved) {
+                if ask.by == crate::companions::By::Project {
+                    not_set.push(format!(
+                        "not set: {name} for {}, because only the project registers {}: register it in your own settings to have its variables",
+                        ask.name, ask.name
+                    ));
+                } else if let Some(why) = variable_refusal(name, value) {
                     not_set.push(format!("not set: {name} for {}, because {why}", ask.name));
                 } else if env.iter().any(|(n, _)| n == name) {
                     not_set.push(format!(
@@ -408,6 +407,8 @@ impl OneOffBox {
                         ask.name
                     ));
                 } else {
+                    // Said by name, never by value.
+                    not_set.push(format!("set: {name} for {}", ask.name));
                     env.push((name.clone(), value.clone()));
                 }
             }
@@ -430,6 +431,7 @@ impl OneOffBox {
         lines.extend(self.programs_missing.iter().map(|name| {
             format!("not mounted: the program of {name} was not found, so the agent has none of it")
         }));
+        lines.extend(self.ask_notes.iter().cloned());
         lines.extend(given.not_mounted.iter().cloned());
         lines.into_iter().map(|l| self.told(&l)).collect()
     }
@@ -442,11 +444,11 @@ impl OneOffBox {
     }
 
     /// The directories that the companions asked for, judged against what the box is made of.
-    fn judge_asks(&self, tree_made_of: &[PathBuf]) -> Given {
-        let mut made_of = tree_made_of.to_vec();
-        made_of.extend(places_of(&self.more_mounts()));
-        made_of.extend(places_of(&self.plugin_mounts()));
-        made_of.extend(self.persons_checkout());
+    fn judge_asks(&self, tree_mounts: &[Mount]) -> Given {
+        let made_of = made_of(
+            &[tree_mounts, &self.more_mounts(), &self.plugin_mounts()],
+            &self.persons_checkout(),
+        );
         judge_asks(
             &*self.fs,
             &self.asks,
@@ -550,7 +552,7 @@ impl OneOffBox {
             Some(&tree),
         );
         let lines = tree.lines();
-        let tree_made_of = places_of(&tree.mounts());
+        let tree_made_of = tree.mounts();
         self.state().tree = Some(tree);
         recorded?;
         written?;

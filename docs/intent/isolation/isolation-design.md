@@ -133,8 +133,15 @@ each as a finished path and writable or not, and variables. It works them out fo
 its directory of this project, writable, and for two variables: where its data lies and the project's name.
 
 - **The user's own registering is the yes.** Nobody is asked again, and each start lists what was mounted, with what is writable.
-- **What only the project registers gets no directory.** A companion that stands only in the shared settings of a trusted project brings its texts, hooks and servers, and its
-  program is mounted. The directories that it asks for are mounted only once the user has registered it in her own settings; until then each start names them as not mounted.
+- **What only the project registers gets no directory and no variable** (the owner, 1 January: "same rule as directories"). A companion that stands only in the shared settings of a trusted
+  project brings its texts, hooks and servers, and its program is mounted. What it asks for is mounted and set only once the user has registered it in her own settings; until then each
+  start names what it asked for (each directory with its path, each variable by its name alone, never a value) and says to register it in her own settings. How the person is asked comes
+  later, as a design of its own.
+- **Registering is full consent** (the owner, 1 January). Nothing a registered companion asks for is refused because it holds logins, keys or the person's home: whoever registers a
+  companion lets the agent at whatever that companion asks for. What ctxloom protects of its own stays refused: its own directory and what holds it, the project and the person's
+  checkout, the agent's repository and protected files, and the box's temporary places.
+- **Companions are asked twice at a start `[inferred]`**: once for guidance, hooks and servers when the session is made, and once for directories and variables when the box is made. What
+  each answer came to is never silent: a companion that fails, does not answer or whose program is not found is named by the start.
 - **A companion that the user has left out for a role is not in that role's container at all**: neither its program nor directories nor variables.
 - **ctxloom's own directory, what lies in it and what lies above it is refused by name.** The start goes on without it and says so. A directory that does not exist is named, and the
   start goes on without it too.
@@ -155,9 +162,9 @@ its directory of this project, writable, and for two variables: where its data l
   stored list of what was ever given writable. The start shows both places, and a person who sees a real place she does not know reads it there.
 - **A line names each directory that is not mounted and why** (not absolute, does not exist, is no directory, refused, asked twice, lies in another, or only the project
   registers the companion), and the line `mounted: ...` lists the companions and for each its directories with "writable" or "read-only".
-- **Variables `[inferred]`.** From every companion these are refused by name (one table in the code, each with its reason): `PATH`, `HOME`, `SHELL`, `ENV`, `BASH_ENV`, `NODE_OPTIONS`,
-  `TMPDIR`, `LD_*`, `DYLD_*`, `GIT_*`, `SSH_*`, `XDG_*`, `CTXLOOM_*` (but `CTXLOOM_PROJECT_ID`), `*_PROXY` in either case, and what the engine's adapter names as its own (Claude Code:
-  `ANTHROPIC_*`, `CLAUDE_*`). One that something has set already (ctxloom, the role, an earlier companion) is not replaced. The name, never the value, is said.
+- **Variables `[inferred]`.** Registering is full consent: a registered companion's variables are set as it names them, none is refused for what it decides. What ctxloom (or the role) has set
+  already is never replaced, and is named. A name or a value that no variable can have (an empty name, a name with a space or `=`, a value with a line end or a zero) is left out and
+  named. The start names each variable it set for a companion, by its name, never its value. A companion that only the project registers sets none (see above).
 - **What a companion is asked with `[inferred]`.** `PATH` and, named one by one for the companion, the variables that decide where its data lies: for taskloom `TASKLOOM_HOME`, when
   the person set it. No login, never the whole environment.
 - **What a companion's directory brings back out is written by the agent.** Nothing of ctxloom's outside follows a link in it, reads it back or runs it. The companion's own program

@@ -608,7 +608,7 @@ fn the_variables_that_a_companion_names_are_in_the_box_and_one_that_is_set_alrea
                 ("HTTPS_PROXY", "http://elsewhere:9"),
             ],
         ),
-        // What only the project registers brings its variables all the same; a second companion does not replace the first's.
+        // What only the project registers gets no variable either, as it gets no directory: the names are said, never a value.
         acme(
             By::Project,
             &[("ACME_PROJECT", "gamma"), ("ACME_MORE", "more")],
@@ -618,13 +618,23 @@ fn the_variables_that_a_companion_names_are_in_the_box_and_one_that_is_set_alrea
         .start
         .environment_and_notes(&command(), "http://10.9.0.2:4750");
     assert_eq!(value(&env, "ACME_PROJECT"), Some("beta"));
-    assert_eq!(value(&env, "ACME_MORE"), Some("more"));
+    assert_eq!(value(&env, "ACME_MORE"), None);
     assert_eq!(value(&env, "HTTPS_PROXY"), Some("http://10.9.0.2:4750"));
-    assert_eq!(not_set.len(), 2, "{not_set:?}");
+    assert_eq!(not_set.len(), 4, "{not_set:?}");
     assert!(not_set
         .iter()
         .all(|l| !l.contains("elsewhere") && !l.contains("gamma")));
-    assert!(not_set[0].contains("HTTPS_PROXY") && not_set[1].contains("ACME_PROJECT"));
+    // A variable that is set is said by its name; one that ctxloom has set already is not replaced.
+    assert_eq!(not_set[0], "set: ACME_PROJECT for acme");
+    assert!(not_set[1].contains("HTTPS_PROXY") && not_set[1].contains("set already"));
+    for (line, name) in [(&not_set[2], "ACME_PROJECT"), (&not_set[3], "ACME_MORE")] {
+        assert!(
+            line.contains(name)
+                && line.contains("only the project registers acme")
+                && line.contains("your own settings"),
+            "{line}"
+        );
+    }
 }
 
 #[test]
@@ -732,6 +742,9 @@ fn the_start_says_of_each_companion_and_directory_what_became_of_it_and_a_progra
     use crate::container::asks::{Given, Listed};
     let mut rig = rig();
     rig.start.programs_missing = vec!["gone".to_owned()];
+    rig.start.ask_notes = vec![
+        "the guidance of the companion slow is missing: its program did not end in time".to_owned(),
+    ];
     rig.start.companions = vec![(
         "ctxloom-companion-acme".to_owned(),
         PathBuf::from("/opt/acme"),
@@ -751,6 +764,7 @@ fn the_start_says_of_each_companion_and_directory_what_became_of_it_and_a_progra
         [
             "mounted: acme; for acme /data/a (read-only)",
             "not mounted: the program of gone was not found, so the agent has none of it",
+            "the guidance of the companion slow is missing: its program did not end in time",
             "not mounted: /x for acme, because it does not exist",
         ]
     );

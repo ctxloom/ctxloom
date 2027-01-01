@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use container_ports::Mount;
 use file_system::Fs;
 use test_dir::TestDir;
 
@@ -34,10 +35,21 @@ fn world() -> World {
     std::fs::create_dir_all(project.join(".git")).unwrap();
     std::fs::create_dir_all(base.join("home/.acme/projects/beta")).unwrap();
     std::fs::create_dir_all(base.join("home/.acme/one")).unwrap();
+    // What the box is made of is assembled by the function that the start uses: the tree's mounts, and the person's own checkout whole.
+    let mount = |p: PathBuf, write| Mount {
+        outside: p.clone(),
+        inside: p,
+        write,
+    };
+    let mounts = [
+        mount(tree, true),
+        mount(project.join(".git"), false),
+        mount(project.join(".claude"), false),
+    ];
     World {
         fs,
         own,
-        made_of: vec![tree, project.join(".git"), project.join(".claude")],
+        made_of: super::made_of(&[&mounts], &[project]),
         root,
     }
 }
@@ -394,45 +406,7 @@ fn where_the_real_place_differs_from_the_path_named_the_person_reads_both() {
 }
 
 #[test]
-fn a_variable_that_decides_how_programs_are_found_or_whom_the_agent_talks_to_is_refused_by_name_from_every_companion(
-) {
-    for name in [
-        "PATH",
-        "HOME",
-        "SHELL",
-        "ENV",
-        "BASH_ENV",
-        "LD_PRELOAD",
-        "LD_LIBRARY_PATH",
-        "DYLD_INSERT_LIBRARIES",
-        "GIT_DIR",
-        "GIT_SSH_COMMAND",
-        "SSH_AUTH_SOCK",
-        "NODE_OPTIONS",
-        "https_proxy",
-        "HTTPS_PROXY",
-        "NO_PROXY",
-        "all_proxy",
-        "ANTHROPIC_API_KEY",
-        "CLAUDE_CODE_OAUTH_TOKEN",
-        "CTXLOOM_DATA_DIR",
-        "XDG_CONFIG_HOME",
-        "TMPDIR",
-    ] {
-        let why = variable_refusal(name, "v", &["ANTHROPIC_", "CLAUDE_"]);
-        assert!(why.is_some(), "{name}");
-    }
-    for name in [
-        "TASKLOOM_HOME",
-        "CTXLOOM_PROJECT_ID",
-        "ACME_PROJECT",
-        "PROXYLESS",
-    ] {
-        assert_eq!(variable_refusal(name, "v", &["ANTHROPIC_"]), None, "{name}");
-    }
-    // What is the engine's is the engine's words.
-    assert!(variable_refusal("CLAUDE_X", "v", &[]).is_none());
-    // A name or a value that an environment cannot carry.
+fn a_name_or_a_value_that_no_variable_can_have_is_refused_and_nothing_else_is() {
     for (name, value) in [
         ("", "v"),
         ("A B", "v"),
@@ -442,8 +416,19 @@ fn a_variable_that_decides_how_programs_are_found_or_whom_the_agent_talks_to_is_
         ("A", "x\ny"),
     ] {
         assert!(
-            variable_refusal(name, value, &[]).is_some(),
+            variable_refusal(name, value).is_some(),
             "{name:?} {value:?}"
         );
+    }
+    // Registering is full consent: a name that decides programs, proxies or logins is the companion's to set.
+    for name in [
+        "PATH",
+        "LD_PRELOAD",
+        "GIT_DIR",
+        "SSH_AUTH_SOCK",
+        "ANTHROPIC_API_KEY",
+        "TASKLOOM_HOME",
+    ] {
+        assert_eq!(variable_refusal(name, "v"), None, "{name}");
     }
 }

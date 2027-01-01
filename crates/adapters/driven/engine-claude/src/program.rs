@@ -132,10 +132,6 @@ impl AgentProgram for ClaudeCode {
         plugins::of_person(env, fs).map(|p| std::path::PathBuf::from(p.plugins_dir))
     }
 
-    fn reserved_variables(&self) -> &'static [&'static str] {
-        &["ANTHROPIC_", "CLAUDE_"]
-    }
-
     fn plan_token(&self) -> &'static str {
         // The first of the credential variables: what `claude setup-token` makes.
         crate::CHILD_CREDENTIAL_ENV[0]

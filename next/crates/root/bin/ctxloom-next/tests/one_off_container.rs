@@ -1930,6 +1930,10 @@ fn a_companion_that_only_the_project_registers_has_its_program_and_no_directory_
                 &format!("test ! -e {}", beta.display()),
                 "the directory of a companion that only the project registers is there",
             ),
+            check(
+                "test -z \"$ACME_PROJECT\"",
+                "the variable of a companion that only the project registers is there",
+            ),
         ],
     );
     all_ok(&done);
@@ -1941,14 +1945,25 @@ fn a_companion_that_only_the_project_registers_has_its_program_and_no_directory_
         "{said}"
     );
     assert!(said.contains("your own settings"), "{said}");
+    assert!(
+        said.contains("not set: ACME_PROJECT for acme, because only the project registers acme"),
+        "{said}"
+    );
+    assert!(!said.contains("=beta"), "a value is said: {said}");
     // Alice registers it in her own settings too: the directory is there at the next start.
     world.d.companions[0].registered_by_alice = true;
     let (done, said) = seat.request(
         &mut world,
-        &[check(
-            &format!("test \"$(cat {}/note)\" = planted", beta.display()),
-            "the directory is not there once she registered the companion",
-        )],
+        &[
+            check(
+                &format!("test \"$(cat {}/note)\" = planted", beta.display()),
+                "the directory is not there once she registered the companion",
+            ),
+            check(
+                "test \"$ACME_PROJECT\" = beta",
+                "the variable is not there once she registered the companion",
+            ),
+        ],
     );
     all_ok(&done);
     assert!(

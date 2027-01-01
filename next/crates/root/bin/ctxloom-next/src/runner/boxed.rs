@@ -168,8 +168,8 @@ impl Whereabouts {
         start.moments.reached(crate::container::CLAIMED);
         start.needs = needs;
         start.asks = asks;
+        start.ask_notes = asked.notes();
         start.programs_missing = programs_missing;
-        start.engine_reserved = crate::programs::chosen().reserved_variables().to_vec();
         start.own_directories = self.own_directories(launch);
         let person: Vec<(String, String)> = self
             .env

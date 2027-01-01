@@ -15,6 +15,7 @@ use std::time::Duration;
 use container_ports::{ContainerRuntime, Cut, StreamBox, LABEL_OWNER};
 use file_system::{Fs, Open, Perms};
 use git_cli::{Failure, Invocation, Runner};
+use os::LockKind;
 use os::Mode;
 use tree_ports::WorkerSite;
 
@@ -132,6 +133,57 @@ struct Head {
 }
 
 impl Bring<'_> {
+    /// What the end of a request and the next start do: under the repository's lock (one bring-in of a repository at a time), bring in
+    /// what the box committed, and when all of it came in, let the repository and the ref of ours go. Nothing where there is no
+    /// repository. The ref goes first: a kill between the two leaves a repository that the next start brings in again, and nothing is
+    /// lost by that.
+    pub(crate) fn bring_and_settle(&self) -> Brought {
+        if !self.repository.exists(self.fs) {
+            return Brought::default();
+        }
+        let lock = match self.lock() {
+            Ok(lock) => lock,
+            Err(why) => {
+                return Brought {
+                    lines: Vec::new(),
+                    stays: Some(why),
+                }
+            }
+        };
+        let mut brought = self.run();
+        if brought.stays.is_none() {
+            brought.stays = self.settle().map(|why| visible(&why, 2000));
+        }
+        drop(lock);
+        brought
+    }
+
+    /// The lock of this repository, taken without waiting.
+    fn lock(&self) -> Result<std::fs::File, String> {
+        let at = self.repository.dir().join("bring.lock");
+        let file = self
+            .fs
+            .open(&at, Open::Create(Mode::PRIVATE_FILE))
+            .map_err(|e| format!("{}: {e}", at.display()))?;
+        match self.fs.os().try_lock(&file, LockKind::Exclusive) {
+            Ok(true) => Ok(file),
+            Ok(false) => Err("another command is bringing it in".to_owned()),
+            Err(e) => Err(format!("{}: {e}", at.display())),
+        }
+    }
+
+    /// The ref of ours goes, and the repository with it: what was brought in is on the branch.
+    fn settle(&self) -> Option<String> {
+        let _ = self.git_text(
+            &self.site.orchestrator_dir,
+            &["update-ref", "-d", &BoxRepository::in_ref(self.site)],
+        );
+        self.fs
+            .remove_dir_all(self.repository.dir())
+            .err()
+            .map(|e| format!("its repository could not be taken away: {e}"))
+    }
+
     /// Brings in what the box committed. What the person is told is in the lines, and a reason that the repository has to stay in
     /// `stays`: nothing of the project was changed then, but what was fetched and checked before the step that failed.
     pub(crate) fn run(&self) -> Brought {
@@ -427,15 +479,25 @@ impl Bring<'_> {
         let now = self
             .git_text(project, &["rev-parse", "--verify", "--quiet", &full])
             .unwrap_or_default();
-        if now != tip {
-            self.git_text(project, &["update-ref", &full, tip, &now])
-                .map_err(|e| format!("its branch could not be moved: {e}"))?;
+        // A mark is there from before the branch is moved until the index of the tree agrees with it: a kill between the two is made
+        // good by the next bring-in, which finds the branch where it should be and the mark still there.
+        let mark = self.repository.dir().join("moving");
+        let unfinished = self.fs.symlink_metadata(&mark).is_ok();
+        if now != tip || unfinished {
+            self.fs
+                .write_atomic(&mark, b"", Perms::Exact(Mode::FILE))
+                .map_err(|e| format!("{}: {e}", mark.display()))?;
+            if now != tip {
+                self.git_text(project, &["update-ref", &full, tip, &now])
+                    .map_err(|e| format!("its branch could not be moved: {e}"))?;
+            }
             if self.fs.symlink_metadata(self.folder).is_ok() {
                 self.git_text(self.folder, &["read-tree", "HEAD"])
                     .map_err(|e| {
                         format!("the tree could not be made to agree with its branch: {e}")
                     })?;
             }
+            let _ = self.fs.remove_file(&mark);
         }
         if !self.is_ancestor(self.base, tip)? {
             brought.lines.push(format!(
@@ -502,6 +564,18 @@ impl Bring<'_> {
                 &format!("{theirs}/"),
             ],
         )?;
+        // What a bring-in that was killed and is made again has brought in already is not brought in twice.
+        let known = self
+            .git_text(
+                project,
+                &[
+                    "for-each-ref",
+                    "--format=%(objectname)",
+                    &format!("refs/heads/{}-*", self.branch),
+                ],
+            )
+            .unwrap_or_default();
+        let known: Vec<&str> = known.lines().collect();
         let mut number = 1usize;
         for (index, line) in listed.lines().enumerate() {
             let Some((id, name)) = line.split_once(' ') else {
@@ -520,6 +594,9 @@ impl Bring<'_> {
                 Some(heads) => format!("its branch {}", heads.trim_start_matches("heads/")),
                 None => continue,
             };
+            if known.contains(&id) {
+                continue;
+            }
             // The next number that no branch has.
             let ours = loop {
                 number += 1;

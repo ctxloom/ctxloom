@@ -17,7 +17,7 @@ use tree_ports::{
     WorkerTrees,
 };
 
-use super::repository::{boxes_dir, BoxRepository, Parts};
+use super::repository::{boxes_dir, BoxRepository, Parts, Record};
 
 /// What ctxloom keeps at the root of a project, besides the files of the assistants' own settings (the programs say those): an agent in
 /// a container may not change them. Each is mounted read-only onto itself, and a missing one has an empty stand-in in its place (a file,
@@ -611,16 +611,18 @@ impl OneOffTree {
     }
 
     /// The end: the stand-ins go, and the tree goes with its branch if nothing changed in it and nothing was committed; else both stay
-    /// and the line says where and what.
+    /// and the line says where and what. `stays` is why the box's repository could not be brought in, if it could not: what it holds
+    /// is not counted, so the tree stays whatever it shows, for the bring-in of the next start to come onto.
     pub(crate) fn end(
         self,
         trees: &dyn WorkerTrees,
         fs: &Arc<dyn Fs>,
         git: &Runner,
         ignored: &IgnoredRule,
+        stays: Option<&str>,
     ) -> Ended {
         // The line names what the box wrote: it is shown through one function, whatever way the end took.
-        match self.judge(trees, fs, git, ignored) {
+        match self.judge(trees, fs, git, ignored, stays) {
             Ended::Kept { line, folder } => Ended::Kept {
                 line: crate::tell::visible(&line, LINE_MAX),
                 folder,
@@ -639,12 +641,23 @@ impl OneOffTree {
         fs: &Arc<dyn Fs>,
         git: &Runner,
         ignored: &IgnoredRule,
+        stays: Option<&str>,
     ) -> Ended {
         let found = self.look_at_version_control(fs);
         let changed = self.take_stand_ins_away(fs);
         let git = git.clone().contained();
         let branch = self.tree.branch.clone();
         let folder = self.tree.folder.clone();
+        if let Some(why) = stays {
+            return Ended::Kept {
+                line: format!(
+                    "kept: branch {branch} in {}, what the agent committed is not in it: {why}; its repository stays in {}",
+                    folder.display(),
+                    self.repository.path().display()
+                ),
+                folder,
+            };
+        }
         if !found.is_empty() {
             return Ended::Kept {
                 line: format!(
@@ -818,15 +831,30 @@ impl OneOffTree {
     }
 }
 
-/// What the bring-in reads of the tree: the end of a request and the next start use it, in the unit after this one.
-#[allow(
-    dead_code,
-    reason = "the end of a request and the next start bring in with it, in the unit after this one"
-)]
 impl OneOffTree {
     /// The tree's top.
     pub(crate) fn folder(&self) -> &Path {
         &self.tree.folder
+    }
+
+    /// What a later command needs to bring this tree's repository in: the request that owns it, and the image its second box is made from.
+    pub(crate) fn record(&self, owner: &str, image: &str) -> Record {
+        Record {
+            owner: owner.to_owned(),
+            image: image.to_owned(),
+            project: self.site.orchestrator_dir.clone(),
+            worker: self.site.worker.clone(),
+            branch: self.tree.branch.clone(),
+            base: self.tree.base.clone(),
+            folder: self.tree.folder.clone(),
+            common: self.common.clone(),
+            trees_dir: self.site.trees_dir.clone(),
+        }
+    }
+
+    /// The site of the request, with the name that its tree and its repository have.
+    pub(crate) fn site(&self) -> &WorkerSite {
+        &self.site
     }
 
     /// The request's branch, and the commit it started at.

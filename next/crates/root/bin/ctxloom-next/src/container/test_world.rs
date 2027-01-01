@@ -5,8 +5,11 @@
     reason = "the tests plant files and read directories as the box could, with the system's own calls"
 )]
 
+use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use file_system::{Fs, Perms};
@@ -129,4 +132,51 @@ impl World {
         OneOffTree::make(&self.trees, &self.fs, &self.git, &self.site(project))
             .expect("a tree for the request")
     }
+}
+
+/// What a mode of the second box says on its output in place of what it wrote.
+pub(super) type Overrides = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
+
+/// A second box that runs its command on this machine, in a repository that ctxloom made in the test (so that nothing of an agent
+/// runs here), and writes what the command wrote; a test can put other bytes in its place.
+pub(super) fn host_second_box(
+    fake: &container_ports::fakes::FakeRuntime,
+    scratch: PathBuf,
+    says: Overrides,
+) {
+    // What the box keeps in its scratch (a private place in a box) is kept in a place of the test's own.
+    std::fs::create_dir_all(&scratch).unwrap();
+    fake.state().on_stream = Some(Box::new(move |run, sink| {
+        let mode = run.command[4].clone();
+        let mut child = Command::new(&run.command[0])
+            .args(&run.command[1..])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TMPDIR", &scratch)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the box's command");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&run.input)
+            .expect("its input");
+        let out = child.wait_with_output().expect("its end");
+        let bytes = says
+            .lock()
+            .unwrap()
+            .get(&mode)
+            .cloned()
+            .unwrap_or(out.stdout);
+        sink.write_all(&bytes).expect("the sink");
+        Ok(container_ports::StreamOutcome {
+            exit: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            bytes: bytes.len() as u64,
+            cut: None,
+        })
+    }));
 }

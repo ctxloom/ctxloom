@@ -4,6 +4,7 @@
 //! made. The worktree is ended by the rule of a request that ended: it goes with its branch if nothing changed and nothing was
 //! committed, else it stays and is named. Nothing committed is lost.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,6 +15,8 @@ use git_cli::Runner;
 use os::Mode;
 use tree_ports::{IgnoredRule, WorkerTrees};
 
+use super::bring::{Bring, Limits};
+use super::repository::{boxes_dir, BoxRepository};
 use super::tree::{Ended, OneOffTree};
 
 const SUFFIX: &str = ".request";
@@ -79,6 +82,8 @@ pub(crate) struct Clearing<'a> {
     pub git: &'a Runner,
     pub rule: &'a IgnoredRule,
     pub trees_dir: &'a Path,
+    /// The command that clears: its id names the boxes that it makes, and is the label by which a later start finds one that it left.
+    pub owner: &'a str,
 }
 
 impl Clearing<'_> {
@@ -100,8 +105,11 @@ impl Clearing<'_> {
                 return said;
             }
         }
+        // What the boxes of requests that ended committed comes in before their trees are judged: a tree that was made for the work
+        // is counted by what is on its branch.
+        let mut stays = self.bring_in(&mut said);
         let Ok(entries) = self.fs.read_dir(self.trees_dir) else {
-            return said;
+            return self.rest(stays, said);
         };
         for entry in entries {
             if !entry.name.to_string_lossy().ends_with(SUFFIX) {
@@ -136,7 +144,8 @@ impl Clearing<'_> {
                 .and_then(|t| OneOffTree::from_marker(t, self.trees_dir))
                 .or_else(|| intended.and_then(|site| OneOffTree::from_site(self.fs, &site)))
             {
-                match tree.end(self.trees, self.fs, self.git, self.rule) {
+                let not_in = stays.remove(&tree.site().worker);
+                match tree.end(self.trees, self.fs, self.git, self.rule, not_in.as_deref()) {
                     Ended::Gone => {}
                     Ended::Kept { line, .. } => {
                         said.push(format!("left by a request that was ended: {line}"));
@@ -149,6 +158,56 @@ impl Clearing<'_> {
             let _ = self.fs.remove_file(&at);
             self.containers.way.files.drop_owned(owner);
             owners.forget(owner);
+        }
+        self.rest(stays, said)
+    }
+
+    /// Brings in what the repositories of requests that are gone hold: the box of each is shown gone (above), and the repository is
+    /// read by a second box of the image that the request had. A repository that cannot be brought in stays, and is named with why.
+    fn bring_in(&self, said: &mut Vec<String>) -> BTreeMap<String, String> {
+        let mut stays = BTreeMap::new();
+        let owners = &*self.containers.owners;
+        for record in BoxRepository::records(self.fs, self.trees_dir) {
+            if !owners.mine(&record.owner) || !owners.is_gone(&record.owner) {
+                continue;
+            }
+            let site = record.site();
+            let repository = BoxRepository::named(&site, record.common.clone());
+            let brought = Bring {
+                fs: self.fs,
+                git: self.git,
+                runtime: self.runtime,
+                image: &record.image,
+                owner: self.owner,
+                site: &site,
+                repository: &repository,
+                folder: &record.folder,
+                branch: &record.branch,
+                base: &record.base,
+                limits: Limits::default(),
+            }
+            .bring_and_settle();
+            for line in brought.lines {
+                said.push(format!("left by a request that was ended: {line}"));
+            }
+            if let Some(why) = brought.stays {
+                stays.insert(record.worker, why);
+            }
+        }
+        stays
+    }
+
+    /// What is left to say: the repositories that stay and no tree of a record that was found names them.
+    fn rest(&self, stays: BTreeMap<String, String>, mut said: Vec<String>) -> Vec<String> {
+        for (worker, why) in stays {
+            let at = boxes_dir(self.trees_dir).join(&worker).join("repository");
+            said.push(crate::tell::visible(
+                &format!(
+                    "left by a request that was ended: what it committed could not be brought in: {why}; its repository stays in {}",
+                    at.display()
+                ),
+                2000,
+            ));
         }
         said
     }

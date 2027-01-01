@@ -18,6 +18,7 @@ use file_system::Fs;
 use git_cli::{Invocation, Runner};
 use tree_ports::{IgnoredRule, WorkerSite, WorkerTrees};
 
+use super::bring::{Bring, Limits};
 use super::launcher::{BoxStart, Started};
 use super::left::{self, Clearing};
 use super::needs::{judge, missing_in, Needed};
@@ -195,6 +196,7 @@ impl OneOffBox {
             git: &self.git,
             rule: &self.rule,
             trees_dir: &self.site.trees_dir,
+            owner: &self.claim.id,
         };
         for line in clearing.clear() {
             crate::tell::line(&self.told(&line));
@@ -407,6 +409,10 @@ impl OneOffBox {
         )?;
         self.state().intended = Some(site.clone());
         let tree = OneOffTree::make(&*self.trees, &self.fs, &self.git, &site)?;
+        // What a later start needs to bring the repository in if this command is killed: who owns it and the image of its second box.
+        let recorded = tree
+            .repository()
+            .write_record(&self.fs, &tree.record(&self.claim.id, &self.image));
         let written = left::write(
             &self.fs,
             &self.site.trees_dir,
@@ -416,6 +422,7 @@ impl OneOffBox {
         );
         let lines = tree.lines();
         self.state().tree = Some(tree);
+        recorded?;
         written?;
         self.moments.reached(TREE_MADE);
         self.unbroken()?;
@@ -543,7 +550,30 @@ impl BoxStart for OneOffBox {
         let tree =
             tree.or_else(|| intended.and_then(|site| OneOffTree::from_site(&self.fs, &site)));
         if let Some(tree) = tree {
-            match tree.end(&*self.trees, &self.fs, &self.git, &self.rule) {
+            // What the box committed comes into the project before the tree is judged; what cannot be brought in keeps the repository
+            // and the tree, and is said. The command's own end is not changed by it.
+            let brought = Bring {
+                fs: &self.fs,
+                git: &self.git,
+                runtime: &*self.runtime,
+                image: &self.image,
+                owner: &self.claim.id,
+                site: tree.site(),
+                repository: tree.repository(),
+                folder: tree.folder(),
+                branch: tree.branch(),
+                base: tree.base(),
+                limits: Limits::default(),
+            }
+            .bring_and_settle();
+            lines.extend(brought.lines.iter().map(|l| self.told(l)));
+            match tree.end(
+                &*self.trees,
+                &self.fs,
+                &self.git,
+                &self.rule,
+                brought.stays.as_deref(),
+            ) {
                 Ended::Gone => {}
                 Ended::Kept { line, .. } => lines.push(self.told(&line)),
             }

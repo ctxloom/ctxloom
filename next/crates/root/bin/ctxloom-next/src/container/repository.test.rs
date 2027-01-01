@@ -323,3 +323,29 @@ fn a_ref_of_ours_names_the_commit_the_repository_started_from() {
     );
     assert!(tree.repository().dir().ends_with("data/boxes/swift-otter"));
 }
+
+/// While the box works, the commit it started from is held by a ref of ours: the person deletes the branch and tidies up at once, and
+/// what the box borrows is still there.
+#[test]
+fn the_commit_the_repository_started_from_survives_a_tidying_up_outside() {
+    let w = world();
+    let project = w.project(&[]);
+    // The commit is on no branch but the request's: the person moves the branch she works on back, and the request's is deleted.
+    let tree = w.make(&project);
+    let base = w.run(&project, &["rev-parse", "ctxloom/swift-otter"]);
+    w.run(&project, &["reset", "-q", "--hard", "HEAD~1"]);
+    w.run(&project, &["stash", "clear"]);
+    w.run(
+        &project,
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            tree.folder().to_str().unwrap(),
+        ],
+    );
+    w.run(&project, &["branch", "-D", "ctxloom/swift-otter"]);
+    w.run(&project, &["reflog", "expire", "--expire=now", "--all"]);
+    w.run(&project, &["gc", "-q", "--prune=now"]);
+    w.run(&project, &["cat-file", "-e", &base]);
+}

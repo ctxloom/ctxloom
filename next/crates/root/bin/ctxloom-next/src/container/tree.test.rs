@@ -304,7 +304,7 @@ fn a_project_with_no_version_control_or_no_commit_is_refused_with_the_commands_t
 }
 
 fn end(w: &World, tree: OneOffTree) -> Ended {
-    tree.end(&w.trees, &w.fs, &w.git, &IgnoredRule::default())
+    tree.end(&w.trees, &w.fs, &w.git, &IgnoredRule::default(), None)
 }
 
 #[test]

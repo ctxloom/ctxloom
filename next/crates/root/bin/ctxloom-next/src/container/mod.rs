@@ -1,10 +1,6 @@
 //! `container build`: the image that an agent's program runs in, and the image of the proxy. The person's own command: it needs no daemon. Arguments in and the report out; what is decided is `container-app`'s.
 
 mod before;
-#[allow(
-    dead_code,
-    reason = "the end of a request and the next start bring in with it, in the unit after this one"
-)]
 mod bring;
 mod launcher;
 mod left;

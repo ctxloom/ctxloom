@@ -27,6 +27,7 @@ use tree_ports::{IgnoredRule, WorkerSite};
 
 use super::super::launcher::BoxStart;
 use super::OneOffBox;
+use crate::container::test_world::host_second_box;
 
 struct Rig {
     root: TestDir,
@@ -94,6 +95,7 @@ fn rig() -> Rig {
     };
     let runtime = containers.runtimes.open(Runtime::Podman);
     let fake = runtimes.fake(Runtime::Podman);
+    host_second_box(&fake, root.path().join("scratch"), Arc::default());
     let start = OneOffBox::new(
         Arc::new(containers),
         runtime,
@@ -248,8 +250,22 @@ impl worker_ports::Moments for BreaksAt {
 
 /// The box over a project with a commit, whose start is broken off at the moment `at`, if one is named.
 fn broken_at(at: Option<&'static str>) -> (TestDir, Arc<OneOffBox>) {
+    let (root, start, _) = broken_at_with(at);
+    (root, start)
+}
+
+/// The same, and the runtime that its boxes are made on.
+fn broken_at_with(
+    at: Option<&'static str>,
+) -> (
+    TestDir,
+    Arc<OneOffBox>,
+    Arc<container_ports::fakes::FakeRuntime>,
+) {
     let Rig {
-        root, mut start, ..
+        root,
+        mut start,
+        fake,
     } = rig();
     let project = start.site.orchestrator_dir.clone();
     for args in [
@@ -274,7 +290,7 @@ fn broken_at(at: Option<&'static str>) -> (TestDir, Arc<OneOffBox>) {
     if let Some(breaker) = &breaker {
         let _ = breaker.the_box.set(Arc::clone(&start));
     }
-    (root, start)
+    (root, start, fake)
 }
 
 fn nothing_of_the_request_stays(root: &TestDir, start: &OneOffBox) {
@@ -287,6 +303,10 @@ fn nothing_of_the_request_stays(root: &TestDir, start: &OneOffBox) {
         })
         .unwrap_or_default();
     assert!(left.is_empty(), "left in the trees' directory: {left:?}");
+    let boxes = std::fs::read_dir(root.path().join("boxes"))
+        .map(|d| d.filter_map(Result::ok).count())
+        .unwrap_or(0);
+    assert_eq!(boxes, 0, "a repository of the request stays");
     assert!(!start.home.exists(), "the home");
     let branches = start
         .git
@@ -380,6 +400,117 @@ fn a_runtime_that_cannot_say_whether_the_box_runs_keeps_the_tree_and_the_record_
         .map(|d| d.count())
         .unwrap_or(0);
     assert!(trees > 0, "the tree and the record stay");
+    // A box that is not shown to be gone is not read: nothing is brought in, and its repository stays for the next start.
+    assert!(fake.state().streams.is_empty(), "no second box was made");
+    let boxes = std::fs::read_dir(root.path().join("boxes"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert_eq!(boxes, 1, "its repository stays");
+}
+
+/// A commit inside the box, into its own repository.
+fn commit_inside(start: &OneOffBox, name: &str) {
+    let state = start.state();
+    let tree = state.tree.as_ref().expect("a tree");
+    std::fs::write(tree.work_dir().join(name), name).unwrap();
+    let extra: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
+        ("GIT_DIR".into(), tree.repository().path().into_os_string()),
+        ("GIT_WORK_TREE".into(), tree.folder().as_os_str().to_owned()),
+    ];
+    for args in [
+        vec!["add", name],
+        vec!["-c", "commit.gpgsign=false", "commit", "-q", "-m", name],
+    ] {
+        start
+            .git
+            .run(&Invocation {
+                extra_env: &extra,
+                ..Invocation::new(Some(tree.work_dir()), &args)
+            })
+            .unwrap();
+    }
+}
+
+/// The end shows the box gone, then brings in what it committed, then judges the tree; the repository and the ref of ours go.
+#[test]
+fn the_end_brings_in_what_the_box_committed_before_it_judges_the_tree_and_the_repository_goes() {
+    let (root, start) = broken_at(None);
+    let _ = start.start(&command());
+    commit_inside(&start, "b.txt");
+    let lines = start.end();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("kept: branch ctxloom/") && l.contains("1 commit")),
+        "{lines:?}"
+    );
+    let branch = start
+        .git
+        .run(&Invocation::new(
+            Some(&start.site.orchestrator_dir),
+            &["branch", "--list", "ctxloom/*", "--format=%(refname:short)"],
+        ))
+        .unwrap();
+    let branch = String::from_utf8_lossy(&branch.stdout).trim().to_owned();
+    let shown = start
+        .git
+        .run(&Invocation::new(
+            Some(&start.site.orchestrator_dir),
+            &["show", &format!("{branch}:b.txt")],
+        ))
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&shown.stdout), "b.txt");
+    let boxes = std::fs::read_dir(root.path().join("boxes"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert_eq!(boxes, 0, "the repository goes");
+    let refs = start
+        .git
+        .run(&Invocation::new(
+            Some(&start.site.orchestrator_dir),
+            &["for-each-ref", "refs/ctxloom/"],
+        ))
+        .unwrap();
+    assert!(refs.stdout.is_empty());
+}
+
+/// A bring-in that fails at the end says so with the place of the repository and why, keeps the tree and the repository, and the
+/// command goes on to its end: the lines are all that it says.
+#[test]
+fn a_bring_in_that_fails_at_the_end_keeps_the_repository_and_the_tree_and_names_them() {
+    let (root, start, fake) = broken_at_with(None);
+    let _ = start.start(&command());
+    commit_inside(&start, "b.txt");
+    let repository = start
+        .state()
+        .tree
+        .as_ref()
+        .unwrap()
+        .repository()
+        .path()
+        .display()
+        .to_string();
+    fake.state().on_stream = Some(Box::new(|_, _| {
+        Err(container_ports::RuntimeError::Refused {
+            runtime: "podman".to_owned(),
+            asked: "make a box".to_owned(),
+            last: "Error: no such image".to_owned(),
+        })
+    }));
+    let lines = start.end();
+    assert!(
+        lines.iter().any(|l| l.contains(&repository)
+            && l.contains("no such image")
+            && l.contains("kept: branch ctxloom/")),
+        "{lines:?}"
+    );
+    assert!(std::path::Path::new(&repository).exists());
+    assert!(
+        std::fs::read_dir(root.path().join("trees"))
+            .unwrap()
+            .count()
+            > 0
+    );
 }
 
 #[test]

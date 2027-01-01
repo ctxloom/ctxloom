@@ -6,11 +6,9 @@
     reason = "the tests run the second box's own command on this machine and read the project's objects as files"
 )]
 
-use std::collections::BTreeMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
 use container_ports::fakes::FakeRuntime;
@@ -19,10 +17,9 @@ use file_system::Kind;
 use git_cli::Invocation;
 
 use super::{Bring, Brought, Limits};
+use crate::container::test_world::{host_second_box, Overrides};
 use crate::container::test_world::{world, World};
 use crate::container::tree::OneOffTree;
-
-type Overrides = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
 
 struct Rig {
     w: World,
@@ -41,43 +38,7 @@ fn rig(init: &[&str]) -> Rig {
     let tree = w.make(&project);
     let fake = Arc::new(FakeRuntime::new(Runtime::Podman));
     let says: Overrides = Arc::default();
-    let overrides = Arc::clone(&says);
-    // What the box keeps in its scratch (a private place in a box) is kept in a place of the test's own.
-    let scratch = w.root.path().join("scratch");
-    w.fs.create_dir_all(&scratch, os::Mode::DIR).unwrap();
-    fake.state().on_stream = Some(Box::new(move |run, sink| {
-        let mode = run.command[4].clone();
-        let mut child = Command::new(&run.command[0])
-            .args(&run.command[1..])
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("TMPDIR", &scratch)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the box's command");
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(&run.input)
-            .expect("its input");
-        let out = child.wait_with_output().expect("its end");
-        let bytes = overrides
-            .lock()
-            .unwrap()
-            .get(&mode)
-            .cloned()
-            .unwrap_or(out.stdout);
-        sink.write_all(&bytes).expect("the sink");
-        Ok(StreamOutcome {
-            exit: out.status.code(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            bytes: bytes.len() as u64,
-            cut: None,
-        })
-    }));
+    host_second_box(&fake, w.root.path().join("scratch"), Arc::clone(&says));
     Rig {
         w,
         project,
@@ -556,6 +517,62 @@ fn what_the_box_named_is_shown_with_nothing_that_turns_the_text() {
     let text = said(&brought);
     assert!(!text.contains('\u{202e}'), "{text:?}");
     assert!(text.contains("\\u{202e}"), "{text:?}");
+}
+
+/// A bring-in that is made again (a kill before the repository went) changes nothing and brings in nothing twice: the branches that came
+/// numbered are not made a second time.
+#[test]
+fn a_bring_in_made_again_brings_nothing_in_twice() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    rig.inside(&["branch", "try-two", "main"]);
+    rig.inside(&["switch", "-q", "try-two"]);
+    rig.commit("t2");
+    let first = rig.bring();
+    assert_eq!(first.stays, None, "{first:?}");
+    let branches = rig.project_git(&["branch", "--list", "ctxloom/*"]);
+    let again = rig.bring();
+    assert_eq!(again.stays, None, "{again:?}");
+    assert!(again.lines.is_empty(), "{again:?}");
+    assert_eq!(
+        rig.project_git(&["branch", "--list", "ctxloom/*"]),
+        branches
+    );
+}
+
+/// A kill after the branch was moved and before the index of the tree was made to agree with it is made good by the next bring-in,
+/// which finds the mark that it was not finished.
+#[test]
+fn a_kill_between_the_move_of_the_branch_and_the_index_is_made_good_by_the_next_bring_in() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    let tip = rig.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter"]);
+    rig.project_git(&[
+        "fetch",
+        "-q",
+        rig.tree.repository().path().to_str().unwrap(),
+        "+refs/heads/ctxloom/swift-otter:refs/ctxloom/in/swift-otter",
+    ]);
+    rig.project_git(&["update-ref", "refs/heads/ctxloom/swift-otter", &tip]);
+    rig.w.put(&rig.tree.repository().dir().join("moving"), "");
+    let stale = rig.w.run(
+        rig.tree.folder(),
+        &["status", "--porcelain", "--untracked-files=no"],
+    );
+    assert!(
+        !stale.is_empty(),
+        "the index is behind the branch: {stale:?}"
+    );
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        rig.w.run(
+            rig.tree.folder(),
+            &["status", "--porcelain", "--untracked-files=no"]
+        ),
+        ""
+    );
+    assert!(!rig.tree.repository().dir().join("moving").exists());
 }
 
 /// A project with SHA-256 names has its commits brought in from a bundle of the version that carries them.

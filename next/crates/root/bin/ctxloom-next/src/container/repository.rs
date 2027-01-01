@@ -35,6 +35,47 @@ pub(crate) struct Parts<'a> {
     pub exclude: &'a str,
 }
 
+/// What a later command needs to bring in what a repository holds, when the request that made it is gone: who made it, in which image,
+/// and the tree and the branch that it belongs to. Written beside the repository, read by the next start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Record {
+    pub owner: String,
+    pub image: String,
+    pub project: PathBuf,
+    pub worker: String,
+    pub branch: String,
+    pub base: String,
+    pub folder: PathBuf,
+    pub common: PathBuf,
+    pub trees_dir: PathBuf,
+}
+
+impl Record {
+    pub(crate) fn site(&self) -> WorkerSite {
+        WorkerSite {
+            worker: self.worker.clone(),
+            orchestrator_dir: self.project.clone(),
+            trees_dir: self.trees_dir.clone(),
+        }
+    }
+
+    fn of(text: &str, trees_dir: &Path) -> Option<Record> {
+        let v: serde_json::Value = serde_json::from_str(text).ok()?;
+        let s = |key: &str| v.get(key)?.as_str().map(str::to_owned);
+        Some(Record {
+            owner: s("owner")?,
+            image: s("image")?,
+            project: PathBuf::from(s("project")?),
+            worker: s("worker")?,
+            branch: s("branch")?,
+            base: s("base")?,
+            folder: PathBuf::from(s("folder")?),
+            common: PathBuf::from(s("common")?),
+            trees_dir: trees_dir.to_path_buf(),
+        })
+    }
+}
+
 /// The repository of one request: where it is, and what the box that has it is given besides.
 #[derive(Clone, Debug)]
 pub(crate) struct BoxRepository {
@@ -73,6 +114,47 @@ impl BoxRepository {
     /// The file that names the repository, which lies over the worktree's `.git` inside the box.
     pub(crate) fn gitfile(&self) -> PathBuf {
         self.dir.join("gitfile")
+    }
+
+    /// Writes what a later command needs to bring this repository in.
+    pub(crate) fn write_record(&self, fs: &Arc<dyn Fs>, record: &Record) -> Result<(), String> {
+        let text = serde_json::json!({
+            "owner": record.owner,
+            "image": record.image,
+            "project": record.project.display().to_string(),
+            "worker": record.worker,
+            "branch": record.branch,
+            "base": record.base,
+            "folder": record.folder.display().to_string(),
+            "common": record.common.display().to_string(),
+        })
+        .to_string();
+        write(fs, &self.dir.join("record.json"), text.as_bytes())
+    }
+
+    /// The records of the repositories that are in the directory of the boxes of `trees_dir`: those that have a readable one.
+    pub(crate) fn records(fs: &Arc<dyn Fs>, trees_dir: &Path) -> Vec<Record> {
+        let boxes = boxes_dir(trees_dir);
+        let Ok(entries) = fs.read_dir(&boxes) else {
+            return Vec::new();
+        };
+        let mut found: Vec<Record> = entries
+            .iter()
+            .filter(|e| e.kind == Kind::Dir)
+            .filter_map(|e| {
+                let text = fs
+                    .read_to_string(&boxes.join(&e.name).join("record.json"))
+                    .ok()?;
+                Record::of(&text, trees_dir)
+            })
+            .collect();
+        found.sort_by(|a, b| a.worker.cmp(&b.worker));
+        found
+    }
+
+    /// Whether the repository is there.
+    pub(crate) fn exists(&self, fs: &Arc<dyn Fs>) -> bool {
+        fs.symlink_metadata(&self.path()).is_ok()
     }
 
     /// The project's refs as they were when the repository was made: what the box has of them at its start.

@@ -994,6 +994,31 @@ async fn before_the_start(
     }
 }
 
+/// What the body does when she types a clear: what is asked waits for the run that goes on, the run before ends as cleared, and the loop
+/// that waits is told to make the run that goes on. A clear that was told before (the hook tried again with the same call) makes nothing.
+fn on_clear(
+    current: Arc<Current>,
+    handover: Arc<Handover>,
+    guides: Arc<Guides>,
+    runtime: tokio::runtime::Handle,
+    cleared: tokio::sync::mpsc::UnboundedSender<(
+        worker_ports::ConversationId,
+        worker_ports::Process,
+    )>,
+) -> worker_runner::ClearSink {
+    Arc::new(move |conversation, process| {
+        guides.hold();
+        if let Some(old) = current.hold() {
+            if handover.clear(&runtime, &old, &conversation.to_string()) == Cleared::Repeat {
+                let _ = runtime.block_on(current.release(old));
+                guides.unhold();
+                return;
+            }
+        }
+        let _ = cleared.send((conversation, process));
+    })
+}
+
 /// The agent's door and the hold of the agent: what the reactor `agent-driver` acts with, and the door that the agent calls back.
 async fn assemble(
     host: &Host<'_>,
@@ -1050,25 +1075,13 @@ async fn assemble(
     // waits is told only to make that run.
     let (cleared, clears) = tokio::sync::mpsc::unbounded_channel();
     if params.terminal {
-        let (current, handover, runtime) =
-            (Arc::clone(&current), Arc::clone(&handover), runtime.clone());
-        let guides = Arc::clone(&guides);
-        body.when_cleared(Arc::new(move |conversation, process| {
-            // What the first prompt of the new conversation asks waits for the run that goes on.
-            guides.hold();
-            if let Some(old) = current.hold() {
-                match handover.clear(&runtime, &old, &conversation.to_string()) {
-                    // The clear was told before (the hook tried again with the same call): nothing of it is made twice.
-                    Cleared::Repeat => {
-                        let _ = runtime.block_on(current.release(old));
-                        guides.unhold();
-                        return;
-                    }
-                    Cleared::Ended | Cleared::Failed => {}
-                }
-            }
-            let _ = cleared.send((conversation, process));
-        }));
+        body.when_cleared(on_clear(
+            Arc::clone(&current),
+            Arc::clone(&handover),
+            Arc::clone(&guides),
+            runtime.clone(),
+            cleared,
+        ));
     }
     let reader = Reader {
         at: crate::asked::Where::of(&fs, host.env, host.places.root()),

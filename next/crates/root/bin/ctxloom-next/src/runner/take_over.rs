@@ -386,6 +386,56 @@ async fn end_if_signalled(
         .map_err(|e| failed("the end of the run that goes on", e))
 }
 
+/// Whether the clear into `conversation` was told before: `from` is in that conversation already. Then what was kept since the second
+/// telling is `from`'s, and the guide is the one that is.
+async fn told_before(
+    shared: &Shared,
+    from: &Life,
+    conversation: &ConversationId,
+) -> Result<bool, Failure> {
+    if old_run_launch(from).await?.1 != conversation.to_string() {
+        return Ok(false);
+    }
+    let _ = shared.current.release(Arc::clone(&from.facts)).await;
+    shared.guides.unhold();
+    Ok(true)
+}
+
+/// The run that goes on begins, in the process and the conversation of the agent that is there.
+async fn begin_the_run(
+    from: &Life,
+    opened: &Opened,
+    launch: Launch,
+    (conversation, process): (&ConversationId, &Process),
+) -> Result<(), Failure> {
+    let run = launch.run.clone();
+    // What the old run was launched to go on with and what its agent said it was in: from the old run's own record.
+    let (_, old_conversation) = old_run_launch(from).await?;
+    let id = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_OID,
+        format!("{run}/begin").as_bytes(),
+    );
+    RunClient::new(Arc::clone(&opened.app))
+        .begin_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
+        .launch(launch)
+        .took_over(TookOver {
+            from_run: from.params.run.clone(),
+            pid: process.pid,
+            process_started: process.started.clone(),
+            conversation: conversation.to_string(),
+            // What the old run was launched to go on with; the program's id that it was started with is in the old run's own record,
+            // which the successor does not read yet.
+            old_conversation,
+        })
+        .send_with(
+            angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))
+                .within(std::time::Duration::from_secs(10)),
+        )
+        .await
+        .map(drop)
+        .map_err(|e| failed("the run that goes on", e))
+}
+
 /// The run `from` ends as cleared, and its successor begins in this process with the agent that is there.
 pub(super) async fn take_over(
     host: &Host<'_>,
@@ -395,9 +445,7 @@ pub(super) async fn take_over(
 ) -> Result<Option<Life>, Failure> {
     // The clear that the program's hook told twice: `from` is in this conversation already (the run that went on is `from`), so there is
     // nothing to make. What was kept since the second telling is `from`'s, and the guide is the one that is.
-    if old_run_launch(from).await?.1 == conversation.to_string() {
-        let _ = shared.current.release(Arc::clone(&from.facts)).await;
-        shared.guides.unhold();
+    if told_before(shared, from, &conversation).await? {
         return Ok(None);
     }
     let (session, run) = successor(&from.params.run).ok_or_else(|| {
@@ -462,30 +510,7 @@ pub(super) async fn take_over(
         run: run.clone(),
         driving: Arc::clone(&driving),
     };
-    // What the old run was launched to go on with and what its agent said it was in: from the old run's own record.
-    let (_, old_conversation) = old_run_launch(from).await?;
-    let id = uuid::Uuid::new_v5(
-        &uuid::Uuid::NAMESPACE_OID,
-        format!("{run}/begin").as_bytes(),
-    );
-    RunClient::new(Arc::clone(&opened.app))
-        .begin_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
-        .launch(launch)
-        .took_over(TookOver {
-            from_run: from.params.run.clone(),
-            pid: process.pid,
-            process_started: process.started.clone(),
-            conversation: conversation.to_string(),
-            // What the old run was launched to go on with; the program's id that it was started with is in the old run's own record,
-            // which the successor does not read yet.
-            old_conversation,
-        })
-        .send_with(
-            angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))
-                .within(std::time::Duration::from_secs(10)),
-        )
-        .await
-        .map_err(|e| failed("the run that goes on", e))?;
+    begin_the_run(from, &opened, launch, (&conversation, &process)).await?;
     // What the agent did while the run was being made is the new run's, and told to it first.
     shared
         .current

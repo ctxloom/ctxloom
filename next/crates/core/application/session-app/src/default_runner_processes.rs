@@ -101,7 +101,8 @@ impl RunnerProcesses for DefaultRunnerProcesses {
         ctx: &ReactorContext,
     ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
         let launch = &event.launch;
-        if launch.opening.kind != Kind::Child {
+        // Once more, with only the later end: no second runner (SESSION-START-001).
+        if event.again || launch.opening.kind != Kind::Child {
             return Ok(Outputs::new());
         }
         let start = RunnerStart {
@@ -141,6 +142,10 @@ impl RunnerProcesses for DefaultRunnerProcesses {
         event: &RunnerLost,
         ctx: &ReactorContext,
     ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
+        // Once more, with only the later end: the runner that settles is there (SESSION-START-001).
+        if event.again {
+            return Ok(Outputs::new());
+        }
         let start = RunnerStart {
             session: worker_rules::session_of(&event.run).to_owned(),
             run: event.run.clone(),

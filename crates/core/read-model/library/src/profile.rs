@@ -130,6 +130,15 @@ const HOOK_KEYS: [&str; 10] = [
     "order",
 ];
 
+/// The keys of one hook that nothing reads, added to `out` with where the hook stands.
+fn unread_keys_of(at: &str, hook: &Value, out: &mut Vec<(String, String)>) {
+    for (key, _) in hook.as_map().unwrap_or_default() {
+        if !HOOK_KEYS.contains(&key.as_str()) {
+            out.push((at.to_owned(), key.clone()));
+        }
+    }
+}
+
 impl HooksConfig {
     /// The keys of a hook that is read and that nothing reads (a misspelled `timeout`, say): where the hook stands and the key. A hook
     /// that is given is given without them, and the caller says so.
@@ -138,11 +147,7 @@ impl HooksConfig {
         let mut look = |at: &str, events: &BTreeMap<String, Vec<Value>>| {
             for (event, hooks) in events {
                 for (i, value) in hooks.iter().enumerate() {
-                    for (key, _) in value.as_map().unwrap_or_default() {
-                        if !HOOK_KEYS.contains(&key.as_str()) {
-                            out.push((format!("{at}.{event}[{i}]"), key.clone()));
-                        }
-                    }
+                    unread_keys_of(&format!("{at}.{event}[{i}]"), value, &mut out);
                 }
             }
         };

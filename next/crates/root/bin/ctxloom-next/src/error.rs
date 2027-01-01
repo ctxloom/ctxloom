@@ -33,6 +33,9 @@ pub enum NextError {
     StopFailed { why: String },
     /// The daemon ended in failure.
     DaemonFailed { why: String },
+    /// DAEMON-STORE-001: the record was written by a newer build of ctxloom (its ledger is at `applied`, this build's highest is `build`):
+    /// this build refuses it as a whole, and going back is not supported.
+    StoreNewerThanBuild { applied: u64, build: u64 },
     /// The supervisor could not be started.
     CannotStartSupervisor {
         program: String,
@@ -124,6 +127,7 @@ impl Diagnostic for NextError {
             Self::NoDaemonToEndAgents => code!("no-daemon-to-end-agents"),
             Self::StopFailed { .. } => code!("stop-failed"),
             Self::DaemonFailed { .. } => code!("daemon-failed"),
+            Self::StoreNewerThanBuild { .. } => code!("store-newer-than-build"),
             Self::CannotStartSupervisor { .. } => code!("cannot-start-supervisor"),
             Self::SupervisorEnded { .. } => code!("supervisor-ended"),
             Self::DaemonNotServing { .. } => code!("daemon-not-serving"),
@@ -240,6 +244,10 @@ impl Diagnostic for NextError {
                 ("folder", folder.as_str().into()),
                 ("held", held.to_string().into()),
             ],
+            Self::StoreNewerThanBuild { applied, build } => vec![
+                ("applied", applied.to_string().into()),
+                ("build", build.to_string().into()),
+            ],
             Self::TestHome { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
@@ -350,6 +358,10 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::DaemonFailed {
             why: some("the daemon"),
+        }),
+        Box::new(NextError::StoreNewerThanBuild {
+            applied: 40,
+            build: 31,
         }),
         Box::new(NextError::CannotStartSupervisor {
             program: some("/bin/ctxloom-next"),

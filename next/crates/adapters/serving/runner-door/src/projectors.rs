@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_router::cpb::{
-    projector_service_server::ProjectorService, ProjectRequest, ProjectResponse,
+    projector_service_grpc::Server, projector_service_server::ProjectorService, EventCall,
+    ProjectRequest, ProjectResponse,
 };
 use coded_diagnostic::Diagnostic as _;
 use tonic::{Code, Request, Response, Status, Streaming};
@@ -30,18 +31,13 @@ struct OfRun {
 impl angzarr_embedded::angzarr_router::cpb::ProjectorService for OfRun {
     fn project<'a>(
         &'a self,
-        request: &'a ProjectRequest,
+        request: &'a EventCall,
         deadline: angzarr_embedded::Deadline,
     ) -> angzarr_embedded::BoxFuture<
         'a,
         Result<ProjectResponse, angzarr_embedded::angzarr_router::error::CodedError>,
     > {
-        let about = request
-            .events
-            .as_ref()
-            .and_then(|book| book.cover.as_ref())
-            .and_then(|cover| cover.root.as_ref())
-            .map(|root| root.value.to_vec());
+        let about = request.cover.root.as_ref().map(|root| root.value.to_vec());
         if about.as_deref() != Some(self.root.as_slice()) {
             return Box::pin(std::future::ready(Err(
                 angzarr_embedded::angzarr_router::error::CodedError::new(
@@ -63,10 +59,13 @@ impl Routed {
 
 #[tonic::async_trait]
 impl ProjectorService for Routed {
+    /// The stream of answers that angzarr's own server makes: one for each event of the delivery, in order.
+    type ProjectStream = <Server<HandlerOf> as ProjectorService>::ProjectStream;
+
     async fn project(
         &self,
         request: Request<Streaming<ProjectRequest>>,
-    ) -> Result<Response<ProjectResponse>, Status> {
+    ) -> Result<Response<Self::ProjectStream>, Status> {
         let name = request
             .metadata()
             .get(runner_wire::PROJECTOR_HEADER)
@@ -84,9 +83,7 @@ impl ProjectorService for Routed {
                     inner: Arc::clone(handler),
                     root,
                 });
-                angzarr_embedded::angzarr_router::cpb::projector_service_grpc::Server(checked)
-                    .project(request)
-                    .await
+                Server(checked).project(request).await
             }
             (Some(_), None) => Err(Status::new(Code::Unauthenticated, "runner-door-no-key")),
             (None, _) => {

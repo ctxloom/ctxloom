@@ -410,7 +410,7 @@ async fn a_child_that_needs_a_worktree_has_it_made_and_is_set_up() {
         .commit(String::new())
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await
         .expect("opened");
     // The worktree is wanted, made by the reactor, recorded; the session follows; the list says the worker is set up.
@@ -493,7 +493,7 @@ async fn a_daemon_that_ends_between_making_a_worktree_and_recording_it_finds_it_
         .commit(String::new())
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await
         .expect("opened");
     // The reactor has made the tree and waits at the moment, before it says so.
@@ -609,7 +609,7 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
         .run(format!("{worker}.1.1"))
         .unreadable(damaged.display().to_string())
         .problem(String::new())
-        .send("damaged-1", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("damaged-1").within(LIMIT))
         .await
         .expect("recorded");
     core.views()
@@ -748,7 +748,7 @@ async fn a_set_aside_is_answered_when_the_worker_is_free_of_the_damage() {
         .run(format!("{worker}.1.1"))
         .unreadable(damaged.display().to_string())
         .problem(String::new())
-        .send("damaged-1", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("damaged-1").within(LIMIT))
         .await
         .expect("recorded");
     core.views()
@@ -787,7 +787,7 @@ async fn a_set_aside_is_answered_when_the_worker_is_free_of_the_damage() {
             &worker,
         ))))
         .may_miss(false)
-        .send(Uuid::from_bytes([77; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([77; 16])).within(LIMIT))
         .await
         .expect("the worker answers");
     assert!(

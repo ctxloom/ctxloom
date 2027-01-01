@@ -121,7 +121,7 @@ async fn orchestrator(core: &NewCore) {
         .commit(String::new())
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await
         .expect("opened");
 }
@@ -138,7 +138,7 @@ async fn child(core: &NewCore, name: &str, id: u8) {
         .same_directory(false)
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([id; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([id; 16])).within(LIMIT))
         .await
         .expect("a child is wanted");
 }
@@ -258,7 +258,7 @@ async fn a_close_of_the_parent_gives_each_child_less_time_than_the_parent_has() 
         })
         .with_children(true)
         .until(until)
-        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
         .await
         .expect("asked");
     core.views()
@@ -294,7 +294,12 @@ async fn a_message_that_a_child_refuses_names_that_child_and_each_child_is_told_
             .id(format!("s{n}"))
             .text("hello".to_owned())
             .urgency(Urgency::Wake)
-            .send(Uuid::from_bytes([20 + u8::try_from(n).unwrap(); 16]), LIMIT)
+            .send_with(
+                angzarr_embedded::SendOptions::new(Uuid::from_bytes(
+                    [20 + u8::try_from(n).unwrap(); 16],
+                ))
+                .within(LIMIT),
+            )
             .await
             .expect("sent");
     }
@@ -357,7 +362,7 @@ async fn a_close_that_a_child_refuses_is_told_to_its_orchestrator_naming_the_chi
         })
         .with_children(true)
         .until(until)
-        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
         .await
         .expect("asked");
     core.views()
@@ -405,7 +410,7 @@ async fn a_command_and_a_fact_that_come_again_after_the_daemon_was_ended_count_o
                 .what("did something".to_owned())
                 .todo(String::new())
                 .id("news-1".to_owned())
-                .send("fact-1", LIMIT)
+                .send_with(angzarr_embedded::SendOptions::new("fact-1").within(LIMIT))
                 .await
                 .expect("told");
         }

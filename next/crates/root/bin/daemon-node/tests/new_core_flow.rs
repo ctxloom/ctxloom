@@ -131,8 +131,13 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             .expect("a store"),
     ));
     let mut registry = Registry::new();
-    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
-    run_app::register_to_daemon(&mut registry, run_app::default_to_daemon::DefaultToDaemon)
+    registry
+        .with(run_v2::adapters::Run(DefaultRun::default()))
+        .expect("registered");
+    registry
+        .with(run_app::adapters::ToDaemon(
+            run_app::default_to_daemon::DefaultToDaemon,
+        ))
         .expect("to daemon");
     registry
         .remote(
@@ -145,7 +150,7 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             .described_projector(
                 ComponentDescriptor {
                     name: name.to_owned(),
-                    rules_version: "test-1".to_owned(),
+                    program_version: "test-1".to_owned(),
                     kind: Some(component_descriptor::Kind::Projector(ProjectorDescriptor {
                         input_aggregates: vec!["run".to_owned()],
                     })),
@@ -155,13 +160,20 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             .expect("the projector");
     }
     let app = Arc::new(
-        App::builder(Arc::clone(&store), registry, TokioTime::new())
-            .spawn_on(Arc::new(TokioSpawn::current()))
-            .retry_on(held())
-            .exposed(Exposure::new([("run", Reach::Loopback)]))
-            .start()
-            .await
-            .expect("the runner's app"),
+        // As the runner has it: the run's events are stamped by the clock that the home's deadlines are read from, not the machine's.
+        App::builder(
+            Arc::clone(&store),
+            registry,
+            run_app::Stamped::new(Arc::new(
+                worker_test_support::SharedClock::open(dir.path()).expect("the clock"),
+            )),
+        )
+        .spawn_on(Arc::new(TokioSpawn::current()))
+        .retry_on(held())
+        .exposed(Exposure::new([("run", Reach::Loopback)]))
+        .start()
+        .await
+        .expect("the runner's app"),
     );
     let spawn: Arc<dyn Spawn> = Arc::new(TokioSpawn::current());
     let time: Arc<dyn Time> = Arc::new(TokioTime::new());
@@ -323,7 +335,7 @@ impl Rig {
             .held(vec![])
             .answered(vec![])
             .differs(vec![])
-            .send("prepared", LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new("prepared").within(LIMIT))
             .await
             .expect("prepared");
         client()
@@ -332,7 +344,7 @@ impl Rig {
             .pid(1)
             .process_started(String::new())
             .container(String::new())
-            .send("started", LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new("started").within(LIMIT))
             .await
             .expect("started");
     }
@@ -440,7 +452,7 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
-        .send("turn-started", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
     RunClient::new(Arc::clone(&rig.runner))
@@ -448,7 +460,7 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
         .goes_on(false)
-        .send("turn-ended", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
     rig.quiet().await;
@@ -508,7 +520,7 @@ async fn a_daemon_stop_counts_the_runs_of_the_new_core_and_with_agents_ends_them
             .signal(0)
             .goes_on_as(String::new())
             .run(RUN.to_owned())
-            .send("ended-by-stop", LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new("ended-by-stop").within(LIMIT))
             .await
             .expect("ended");
     });
@@ -529,7 +541,7 @@ async fn what_the_run_records_reaches_its_session_and_a_one_off_session_ends_wit
         .signal(0)
         .goes_on_as(String::new())
         .run(RUN.to_owned())
-        .send("ended", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("ended").within(LIMIT))
         .await
         .expect("ended");
     // The key of the run that ended is taken back with its end: what the runner has still to tell is refused from then on, and is
@@ -555,12 +567,88 @@ async fn a_stop_that_the_session_asks_reaches_the_run_once() {
             worker_rules::session_root(SESSION),
         )))
         .until(angzarr_embedded::Timestamp::constant(60, 0))
-        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
         .await
         .expect("stopped");
     rig.quiet().await;
     let events = rig.runner_events().await;
     assert_eq!(count(&events, |e| matches!(e, RunEvent::StopAsked(_))), 1);
+    rig.end().await;
+}
+
+/// A stop that the session asks while the runner's attachment is cut waits, and reaches the run once the runner has attached again: nothing
+/// of ours wakes it, angzarr tries it again on its own pauses.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_the_session_asks_while_the_runner_is_cut_reaches_the_run_when_it_attaches_again(
+) {
+    let mut rig = rig("flow-stops-cut").await;
+    rig.quiet().await;
+    rig.attached.abort();
+    let _ = (&mut rig.attached).await;
+    SessionClient::new(rig.core.app())
+        .stop_session(SessionRoot::of(Uuid::from_bytes(
+            worker_rules::session_root(SESSION),
+        )))
+        .until(angzarr_embedded::Timestamp::constant(60, 0))
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
+        .await
+        .expect("stopped");
+    assert_eq!(
+        count(&rig.runner_events().await, |e| matches!(
+            e,
+            RunEvent::StopAsked(_)
+        )),
+        0,
+        "nothing reached a run that is not attached"
+    );
+    rig.attached = attach(&rig.asks, &rig.routes);
+    let began = std::time::Instant::now();
+    loop {
+        if count(&rig.runner_events().await, |e| {
+            matches!(e, RunEvent::StopAsked(_))
+        }) == 1
+        {
+            break;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the stop never came"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    rig.end().await;
+}
+
+/// The runner attaches anew while its first attachment stands, and a stop comes at once: the second replaces the first, and the stop reaches
+/// the run by it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_comes_as_the_runner_attaches_anew_reaches_the_run() {
+    let mut rig = rig("flow-stops-renewed").await;
+    rig.quiet().await;
+    let first = std::mem::replace(&mut rig.attached, attach(&rig.asks, &rig.routes));
+    SessionClient::new(rig.core.app())
+        .stop_session(SessionRoot::of(Uuid::from_bytes(
+            worker_rules::session_root(SESSION),
+        )))
+        .until(angzarr_embedded::Timestamp::constant(60, 0))
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
+        .await
+        .expect("stopped");
+    let began = std::time::Instant::now();
+    loop {
+        if count(&rig.runner_events().await, |e| {
+            matches!(e, RunEvent::StopAsked(_))
+        }) == 1
+        {
+            break;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the stop never came"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    first.abort();
     rig.end().await;
 }
 
@@ -575,7 +663,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
-        .send("turn-started", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
     rig.quiet().await;
@@ -588,7 +676,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
         .goes_on(false)
-        .send("turn-ended", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
     rig.quiet().await;
@@ -628,9 +716,11 @@ async fn ask(rig: &Rig, call: &str) {
         .options(vec!["allow once".to_owned(), "deny".to_owned()])
         .when(at(0))
         .until(at(300))
-        .send(
-            Uuid::from_bytes(worker_rules::call_command(call, "ask")),
-            LIMIT,
+        .send_with(
+            angzarr_embedded::SendOptions::new(Uuid::from_bytes(worker_rules::call_command(
+                call, "ask",
+            )))
+            .within(LIMIT),
         )
         .await
         .expect("asked");
@@ -729,7 +819,7 @@ async fn a_name_that_is_not_an_entry_of_the_new_core_is_no_such_entry_and_an_ask
     RunClient::new(Arc::clone(&rig.runner))
         .record_ask_overdue(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
         .call("ask-1".to_owned())
-        .send("overdue", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("overdue").within(LIMIT))
         .await
         .expect("overdue");
     let told = keeper
@@ -829,7 +919,7 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
-        .send("turn-started", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
     rig.quiet().await;
@@ -840,7 +930,7 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
         .goes_on(false)
-        .send("turn-ended", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
     tokio::time::timeout(LIMIT, rig.quiet())
@@ -924,7 +1014,7 @@ async fn a_daemon_that_ends_after_the_run_began_begins_nothing_twice_and_the_sto
             worker_rules::session_root(SESSION),
         )))
         .until(angzarr_embedded::Timestamp::constant(60, 0))
-        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
         .await
         .expect("stopped");
     rig.quiet().await;
@@ -1083,30 +1173,45 @@ async fn an_alarm_that_comes_after_the_run_has_begun_changes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_daemon_that_is_away_while_the_time_falls_due_gives_the_runner_a_short_time_and_then_does_it(
+async fn a_start_whose_time_fell_due_while_the_daemon_was_away_begins_its_time_anew_and_is_given_up_only_when_that_is_over(
 ) {
     let rig = rig_with("alarm-away", Fake::boxed(), false).await;
     rig.settle().await;
     // The daemon is away while the time passes, and no runner is alive.
     let rig = rig.restart_after(Duration::from_secs(130)).await;
     rig.settle().await;
+    let ended = |events: &[SessionEvent]| has(events, |e| matches!(e, SessionEvent::RunEnded(_)));
+    let again = |events: &[SessionEvent]| {
+        has(
+            events,
+            |e| matches!(e, SessionEvent::StartMade(m) if m.again),
+        )
+    };
     let events = rig.session_events().await;
+    assert_eq!(ended(&events), 0, "the runners have their short time first");
+    assert_eq!(again(&events), 0);
+    rig.pass(CONNECT_WAIT).await;
+    // The alarm comes late: it is no evidence, and the time of the start begins anew, with only the later end.
+    let events = rig.until_again(1).await;
+    assert_eq!(again(&events), 1, "the time begins anew");
+    assert_eq!(ended(&events), 0);
     assert_eq!(
-        has(&events, |e| matches!(e, SessionEvent::RunEnded(_))),
-        0,
-        "the runners have their short time first"
+        has(&events, |e| matches!(e, SessionEvent::RunnerEndWanted(_))),
+        0
     );
-    rig.pass(CONNECT_WAIT - Duration::from_secs(1)).await;
     assert_eq!(
-        has(&rig.session_events().await, |e| matches!(
-            e,
-            SessionEvent::RunEnded(_)
-        )),
+        has(&events, |e| matches!(e, SessionEvent::StartMade(_))),
+        2,
+        "the start, and once more"
+    );
+    rig.pass(Duration::from_secs(119)).await;
+    assert_eq!(
+        ended(&rig.session_events().await),
         0,
-        "not before it is over"
+        "not before the new end"
     );
     rig.pass(Duration::from_secs(1)).await;
-    // The alarm clock begins when the time is over: the list says when the session has ended.
+    // The new time is over, and on time: the list says when the session has ended.
     tokio::time::timeout(
         LIMIT,
         rig.core
@@ -1117,11 +1222,91 @@ async fn a_daemon_that_is_away_while_the_time_falls_due_gives_the_runner_a_short
     .expect("the session ends")
     .expect("the list");
     let events = rig.session_events().await;
-    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 1);
+    assert_eq!(ended(&events), 1);
     assert_eq!(
         has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
         1
     );
+    rig.end().await;
+}
+
+fn again_count(events: &[SessionEvent]) -> usize {
+    has(
+        events,
+        |e| matches!(e, SessionEvent::StartMade(m) if m.again),
+    )
+}
+
+impl Rig {
+    /// The session's events once the time of the start has begun anew `n` times: what the late alarm records is done when the clock's
+    /// sleeper has woken, and that is not when `pass` returns.
+    async fn until_again(&self, n: usize) -> Vec<SessionEvent> {
+        tokio::time::timeout(LIMIT, async {
+            loop {
+                let events = self.session_events().await;
+                if again_count(&events) >= n {
+                    return events;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the time of the start began anew")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_report_that_comes_after_the_start_was_made_once_more_ends_the_wait_and_the_new_end_finds_nothing(
+) {
+    let rig = rig("alarm-after-again").await;
+    rig.quiet().await;
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    rig.settle().await;
+    rig.pass(CONNECT_WAIT).await;
+    rig.until_again(1).await;
+    // The runner's report comes now, before the new end.
+    rig.script_turn().await;
+    rig.settle().await;
+    rig.pass(Duration::from_secs(200)).await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunStarted(_))),
+        1
+    );
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunnerEndWanted(_))),
+        0
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 0);
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_killed_again_before_the_new_end_and_back_after_it_begins_the_time_anew_once_more()
+{
+    let rig = rig("alarm-killed-again").await;
+    rig.quiet().await;
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    rig.settle().await;
+    rig.pass(CONNECT_WAIT).await;
+    rig.until_again(1).await;
+    // Killed again; back after the new end: the alarm is late once more, and no end is asked.
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    rig.settle().await;
+    rig.pass(CONNECT_WAIT).await;
+    let events = rig.until_again(2).await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunnerEndWanted(_))),
+        0
+    );
+    rig.script_turn().await;
+    rig.settle().await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunStarted(_))),
+        1
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 0);
     rig.end().await;
 }
 
@@ -1144,7 +1329,7 @@ async fn a_stop_that_falls_overdue_while_the_daemon_is_away_is_ended_by_force_on
             worker_rules::session_root(SESSION),
         )))
         .until(until)
-        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
         .await
         .expect("stopped");
     rig.quiet().await;
@@ -1210,7 +1395,7 @@ async fn a_command_to_a_run_that_ended_is_answered_as_over_also_after_the_daemon
         Duration::from_secs(5),
         RunClient::new(rig.core.app())
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
-            .send(Uuid::from_bytes([7; 16]), LIMIT),
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([7; 16])).within(LIMIT)),
     )
     .await
     .expect("answered at once, not held")

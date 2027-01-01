@@ -127,11 +127,11 @@ async fn rig() -> Rig {
             .expect("a store"),
     ));
     let mut registry = Registry::new();
-    session::register_session(
-        &mut registry,
-        session::default_session::DefaultSession::default,
-    )
-    .expect("the session");
+    registry
+        .with(session::adapters::Session(
+            session::default_session::DefaultSession::default(),
+        ))
+        .expect("the session");
     let app = Arc::new(
         App::builder(Arc::clone(&store), registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))

@@ -11,8 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use angzarr_embedded::angzarr_router::cpb::{
-    self, PolicyService, ProjectRequest, ProjectResponse, ProjectorService, ReactRequest,
-    ReactResponse,
+    self, EventCall, PolicyService, ProjectResponse, ProjectorService, ReactResponse,
 };
 use angzarr_embedded::angzarr_router::error::{CodedError, RetryableStatus};
 use angzarr_embedded::angzarr_router::page_event;
@@ -67,25 +66,24 @@ struct View {
 impl ProjectorService for View {
     fn project<'a>(
         &'a self,
-        request: &'a ProjectRequest,
+        request: &'a EventCall,
         _: Deadline,
     ) -> BoxFuture<'a, Result<ProjectResponse, CodedError>> {
         Box::pin(async move {
-            let book = request.events.clone().unwrap_or_default();
-            let root = book
+            let root = request
                 .cover
-                .and_then(|c| c.root)
+                .root
+                .as_ref()
                 .map(|r| r.value.to_vec())
                 .unwrap_or_default();
-            for page in &book.pages {
-                let at = page.plain_sequence();
-                let what = page_event(page)
-                    .map(|a| a.type_url.clone())
-                    .unwrap_or_default();
-                self.model.lock().unwrap().insert((root.clone(), at), what);
-                self.calls.lock().unwrap().push(at);
-            }
-            self.arrived.send_modify(|n| *n += book.pages.len());
+            let page = &request.event;
+            let at = page.plain_sequence();
+            let what = page_event(page)
+                .map(|a| a.type_url.clone())
+                .unwrap_or_default();
+            self.model.lock().unwrap().insert((root, at), what);
+            self.calls.lock().unwrap().push(at);
+            self.arrived.send_modify(|n| *n += 1);
             let block = self.block.lock().unwrap().clone();
             if let Some(block) = block {
                 block.reached.notify_one();
@@ -151,11 +149,10 @@ struct Counts(Arc<watch::Sender<usize>>);
 impl PolicyService for Counts {
     fn react<'a>(
         &'a self,
-        request: &'a ReactRequest,
+        _: &'a EventCall,
         _: Deadline,
     ) -> BoxFuture<'a, Result<ReactResponse, CodedError>> {
-        let pages = request.events.as_ref().map_or(0, |b| b.pages.len());
-        self.0.send_modify(|n| *n += pages);
+        self.0.send_modify(|n| *n += 1);
         Box::pin(std::future::ready(Ok(ReactResponse::default())))
     }
 
@@ -181,7 +178,7 @@ struct Rig {
 fn descriptor(name: &str, kind: component_descriptor::Kind) -> ComponentDescriptor {
     ComponentDescriptor {
         name: name.to_owned(),
-        rules_version: "test-1".to_owned(),
+        program_version: "test-1".to_owned(),
         kind: Some(kind),
     }
 }
@@ -209,7 +206,9 @@ async fn rig(name: &str) -> Rig {
             .expect("a store"),
     ));
     let mut registry = Registry::new();
-    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
+    registry
+        .with(run_v2::adapters::Run(DefaultRun::default()))
+        .expect("registered");
     let counts = Counts(Arc::new(watch::channel(0).0));
     registry
         .described_policy(
@@ -297,7 +296,7 @@ impl Rig {
                 from: "daemon".into(),
                 accepted: angzarr_embedded::Timestamp::constant(0, 0),
             }])
-            .send(Uuid::from_bytes([n; 16]), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([n; 16])).within(LIMIT))
             .await
             .expect("the run takes the command");
     }
@@ -461,7 +460,7 @@ async fn a_name_that_the_door_does_not_know_is_a_coded_refusal() {
         "nobody",
     );
     let refused = nobody
-        .project(&ProjectRequest::default(), Deadline::NONE)
+        .project(&EventCall::default(), Deadline::NONE)
         .await
         .expect_err("refused");
     assert!(

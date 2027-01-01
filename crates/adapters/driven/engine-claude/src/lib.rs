@@ -21,10 +21,14 @@ mod child;
 mod codec;
 mod commands;
 mod conversation;
+mod conversations;
 mod drive;
 mod held;
 mod hooks;
 mod messaging;
+mod model;
+mod plugins;
+mod program;
 mod projects;
 mod prompts;
 mod question;
@@ -51,11 +55,12 @@ pub use drive::{
     MCP_TOOL_TIMEOUT_MARGIN,
 };
 pub use held::{
-    conversation_holds, go_on_variables, system_prompt_of, transcript_file, Holds, Looked,
-    Variables, MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, system_prompt_of, transcript_file, MAX_ANSWER, MAX_LINE,
+    RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
-pub use prompts::{mode, prompts_off, Mode, ASKING_MODES, NO_PROMPT_MODES, UNSUPPORTED_MODES};
+pub use program::ClaudeCode;
+pub use prompts::{mode, prompts_off, ASKING_MODES, NO_PROMPT_MODES, UNSUPPORTED_MODES};
 pub use question::question_args;
 pub use relocate::{
     relocated_folder, relocated_state, transcripts_folder, Relocation, RELOCATED_FILES,

@@ -6,6 +6,7 @@ ctxloom-next-this-program = this program's own place cannot be found: { $ext_err
 ctxloom-next-supervisor-failed = the supervisor could not keep the home: { $why }
 ctxloom-next-stop-failed = the daemon could not be stopped: { $why }
 ctxloom-next-daemon-failed = the daemon could not serve: { $why }
+ctxloom-next-store-newer-than-build = a newer build of ctxloom wrote the record in this data directory (its version is { $applied }, this build knows up to { $build }), and going back is not supported: nothing was read or changed; use the newer build again
 ctxloom-next-cannot-start-supervisor = the supervisor could not be started from { $program }: { $ext_err_txt }; its log is { $log }
 ctxloom-next-supervisor-ended = the supervisor ended with { $status } before the daemon served; read its log, { $log }
 ctxloom-next-daemon-not-serving = the daemon did not serve within { $seconds } seconds; read the log of the supervisor, { $log }, and of the daemon beside it

@@ -120,7 +120,7 @@ async fn open_child(core: &NewCore, id: u8) {
         .commit(String::new())
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([id; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([id; 16])).within(LIMIT))
         .await
         .expect("opened");
 }

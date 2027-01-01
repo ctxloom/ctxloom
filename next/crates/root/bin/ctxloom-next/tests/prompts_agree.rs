@@ -5,10 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use engine_claude::Claude;
-use engine_ports::{Engine, LaunchSurfaces, PrepareRequest, SessionHome};
-use program_claude::claude_mode;
-use worker_ports::Mode;
+use engine_claude::{mode as claude_mode, Claude};
+use engine_ports::{Engine, LaunchSurfaces, Mode, PrepareRequest, SessionHome};
 
 /// The modes of claude that never ask the person: `bypassPermissions` runs all, `auto` lets a classifier approve, `dontAsk`
 /// denies what is not allowed.

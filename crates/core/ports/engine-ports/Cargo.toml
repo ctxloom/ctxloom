@@ -13,7 +13,9 @@ bearer-token.workspace = true
 coded-diagnostic.workspace = true
 declared-engines.workspace = true
 env-template.workspace = true
+file-system.workspace = true
 local-record.workspace = true
+process-env.workspace = true
 surface-ports.workspace = true
 
 [dev-dependencies]

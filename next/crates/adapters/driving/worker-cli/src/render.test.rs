@@ -67,10 +67,6 @@ fn the_words_of_an_end_are_the_proposals() {
         "exited (code 3)"
     );
     assert_eq!(
-        end_words(&end(K::EndCrashedExit, 2, 0, "", "")),
-        "crashed: exit code 2 in a turn"
-    );
-    assert_eq!(
         end_words(&end(K::EndStoppedBy, 0, 0, "amber-quiet-heron", "")),
         "stopped by amber-quiet-heron"
     );
@@ -107,10 +103,8 @@ fn every_state_has_its_words() {
     };
     assert_eq!(words(K::StateStarting), "starting");
     assert_eq!(words(K::StateWaitsForYou), "waits for you");
-    assert_eq!(words(K::StateStopping), "stopping");
     assert_eq!(words(K::StateStopped), "stopped");
     assert_eq!(words(K::StateGivenUp), "given up");
-    assert_eq!(words(K::StateNotReachable), "not reachable");
     assert_eq!(words(K::StateUsageLimit), "usage limit");
     assert_eq!(words(K::StateDamaged), "damaged");
     assert_eq!(words(K::StateClosing), "closing");

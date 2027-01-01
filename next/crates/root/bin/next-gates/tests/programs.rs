@@ -5,7 +5,7 @@ mod support;
 use std::collections::BTreeMap;
 
 use next_gates::handlers::Source;
-use next_gates::programs::{findings, THE_ONE_LIST};
+use next_gates::programs::{findings, THE_DESCRIPTION, THE_ONE_LIST};
 use next_gates::tree;
 
 fn run(files: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -43,12 +43,8 @@ fn a_comment_is_not_code() {
 fn what_is_not_code_of_the_program_is_let_alone() {
     let violating = "const A: &str = \"claude\";\n";
     let found = run(&[
-        (
-            "next/crates/adapters/driven/program-claude/src/lib.rs",
-            violating,
-        ),
         (THE_ONE_LIST[0], violating),
-        (THE_ONE_LIST[1], "program-claude.workspace = true\n"),
+        (THE_ONE_LIST[1], "engine-claude.workspace = true\n"),
         ("next/crates/core/domain/x/src/a.test.rs", violating),
         ("next/crates/core/domain/x/tests/a.rs", violating),
         (
@@ -65,6 +61,16 @@ fn what_is_not_code_of_the_program_is_let_alone() {
         ),
     ]);
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// An adapter of the driven side is no adapter of a program: what names a program there is a finding, as anywhere else.
+#[test]
+fn a_driven_adapter_that_names_a_program_is_a_finding() {
+    let found = run(&[(
+        "next/crates/adapters/driven/worker-host/src/lib.rs",
+        "const A: &str = \"claude\";\n",
+    )]);
+    assert_eq!(found.len(), 1, "{found:#?}");
 }
 
 #[test]
@@ -118,5 +124,22 @@ fn the_one_list_is_there() {
             fs.read_to_string(&tree::root().join(file)).is_ok(),
             "{file} is the root's one list of adapters, or its manifest, and is not there"
         );
+    }
+}
+
+/// The description of an agent program stands in a crate of today's workspace, and it is read as the rest is: a program named in its code
+/// is a finding, and the tree's own files of it are among those the check reads.
+#[test]
+fn the_description_of_a_program_is_read_too() {
+    let found = run(&[(THE_DESCRIPTION[0], "pub const A: &str = \"claude\";\n")]);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let fs = tree::fs().expect("fs");
+    let read: Vec<String> = tree::program_files(fs.as_ref())
+        .expect("files")
+        .into_iter()
+        .map(|file| file.path)
+        .collect();
+    for file in THE_DESCRIPTION {
+        assert!(read.iter().any(|path| path == file), "{file} is not read");
     }
 }

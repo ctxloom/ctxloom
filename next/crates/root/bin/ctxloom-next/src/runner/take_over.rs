@@ -366,6 +366,9 @@ pub(super) async fn take_over(
     let hold = Cell::default();
     let act = Cell::default();
     let acting = Arc::clone(&act);
+    // The run that goes on has a log of its own, beside its own store; what the runner says from here on goes there.
+    let log = super::record::RunLog::of_run(&host.fs, host.places, &params.worker(), &run);
+    log.current();
     let opened = Arc::new(
         open_store(
             host,
@@ -376,6 +379,7 @@ pub(super) async fn take_over(
                     driving.end(words_v2::domain::Ending::Stopped);
                 }
             }),
+            &log,
         )
         .await?,
     );
@@ -404,9 +408,9 @@ pub(super) async fn take_over(
             process_started: process.started.clone(),
             conversation: conversation.to_string(),
         })
-        .send(
-            Uuid::from_bytes(*id.as_bytes()),
-            std::time::Duration::from_secs(10),
+        .send_with(
+            angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))
+                .within(std::time::Duration::from_secs(10)),
         )
         .await
         .map_err(|e| failed("the run that goes on", e))?;

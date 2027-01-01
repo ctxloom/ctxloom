@@ -23,8 +23,8 @@ use super::repository::{boxes_dir, BoxRepository, Parts, Record};
 /// What ctxloom keeps at the root of a project, besides the files of the assistants' own settings (the programs say those): an agent in
 /// a container may not change them. Each is mounted read-only onto itself, and a missing one has an empty stand-in in its place (a file,
 /// or a directory for the ones that are one).
-fn protected() -> Vec<program_ports::ProtectedFile> {
-    let mut all = vec![program_ports::ProtectedFile {
+fn protected() -> Vec<engine_ports::ProtectedFile> {
+    let mut all = vec![engine_ports::ProtectedFile {
         name: ".ctxloom",
         directory: true,
         needs_ignore_file: false,
@@ -185,7 +185,7 @@ impl OneOffTree {
                 ));
             }
         }
-        let places: Vec<(program_ports::ProtectedFile, PathBuf)> = bases
+        let places: Vec<(engine_ports::ProtectedFile, PathBuf)> = bases
             .iter()
             .flat_map(|base| protected().into_iter().map(move |f| (f, base.clone())))
             .collect();

@@ -68,7 +68,7 @@ pub(super) fn signal_heard(
 
 /// The program's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
 /// none, and the agent finds the program that runs it wherever its PATH goes.
-pub(super) fn adapter_here(host: &Host<'_>) -> program_ports::Adapter {
+pub(super) fn adapter_here(host: &Host<'_>) -> engine_ports::Adapter {
     programs::chosen().adapter(
         std::env::current_exe().ok().as_deref(),
         host.env,

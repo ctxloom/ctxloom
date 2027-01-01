@@ -73,6 +73,7 @@ fn test_path_helpers() {
     assert!(!is_meta_path("fragments/..meta.yaml"));
 }
 
+/// A skills declared name and description are those of its front matter.
 #[test]
 fn a_skills_declared_name_and_description_are_those_of_its_front_matter() {
     let text = "---\nname: review\ndescription: \"reviews: all of it\"\n---\nBODY\n";

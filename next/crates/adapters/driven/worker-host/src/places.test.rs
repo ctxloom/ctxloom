@@ -165,7 +165,13 @@ fn a_run_has_a_store_of_its_own_in_the_workers_folder() {
         places.run_reported(&worker, "amber-quiet-heron.2").unwrap(),
         Path::new("/data/workers/amber-quiet-heron/runs/amber-quiet-heron.2.reported")
     );
+    assert_eq!(
+        places.run_log(&worker, "amber-quiet-heron.2").unwrap(),
+        Path::new("/data/workers/amber-quiet-heron/runs/amber-quiet-heron.2.log"),
+        "the log lies beside the run's store, named like it"
+    );
     for bad in ["", "..", "a/b", "a..b", ".a", "a."] {
+        assert!(places.run_log(&worker, bad).is_err(), "{bad:?}");
         assert!(places.run_store(&worker, bad).is_err(), "{bad:?}");
     }
 }

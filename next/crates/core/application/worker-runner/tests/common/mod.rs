@@ -14,13 +14,12 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use engine_claude::{Claude, TerminalWake};
-use engine_ports::RunnerLauncher;
+use engine_ports::{Conversations, LaunchVariables, RunnerLauncher};
 use futures::future::BoxFuture;
 use test_dir::TestDir;
 use worker_ports::{
-    CannotEnd, CannotIdentify, Conversations, DoorAddress, Ended, Ending, LaunchVariables, Moments,
-    NoMoments, Place, Process, RecordError, Role, RunId, RunRecord, Seen, StartError, StartOrder,
-    WorkerAt, WorkerName,
+    CannotEnd, CannotIdentify, DoorAddress, Ended, Ending, Moments, NoMoments, Place, Process,
+    RecordError, Role, RunId, RunRecord, Seen, StartError, StartOrder, WorkerAt, WorkerName,
 };
 use worker_runner::{ChildEnv, Equipment, RunnerBody, Surrounded, Surroundings};
 use worker_test_support::TEST_HOME_VARIABLE;
@@ -37,18 +36,7 @@ impl Conversations for Claudes {
     }
 
     fn launch_variables(&self, go_on: bool) -> LaunchVariables {
-        let v = engine_claude::go_on_variables(go_on);
-        let own = |pairs: Vec<(&str, &str)>| {
-            pairs
-                .into_iter()
-                .map(|(a, b)| (a.to_owned(), b.to_owned()))
-                .collect()
-        };
-        LaunchVariables {
-            set: own(v.set),
-            unset: v.unset.into_iter().map(str::to_owned).collect(),
-            defaults: own(v.defaults),
-        }
+        engine_claude::go_on_variables(go_on)
     }
 }
 

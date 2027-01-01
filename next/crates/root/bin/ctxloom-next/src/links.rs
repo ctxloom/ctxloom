@@ -10,8 +10,6 @@
 use std::path::Path;
 
 use file_system::{Fs, Kind};
-#[cfg(test)]
-use program_ports::AgentProgram;
 
 use crate::error::NextError;
 
@@ -43,28 +41,28 @@ pub fn clear_or_say(fs: &dyn Fs, base: &Path, path: &Path) -> bool {
     match clear(fs, base, path) {
         Ok(()) => true,
         Err(refused) => {
-            eprintln!(
+            // Into the log of the run that this process serves (RUN-TERMINAL-005); on the standard error where none is.
+            crate::runner::record::said(&format!(
                 "runner: {}",
                 worker_cli::plain::line(&crate::messages::say(&refused))
-            );
+            ));
             false
         }
     }
 }
 
-/// The guidance that a conversation of `program` was begun with, as its own file holds it: the file is the agent's, so a link in it or
+/// The guidance that a conversation of the program was begun with, as its own file holds it: the file is the agent's, so a link in it or
 /// on the way to it from `home` is not followed (the read is refused, and says which link).
 #[cfg(test)]
 pub fn system_prompt_of(
-    program: &dyn AgentProgram,
     fs: &dyn Fs,
     home: &Path,
     folder: &str,
     conversation: &str,
 ) -> Option<String> {
-    let file = program.conversation_file(home, folder, conversation)?;
+    let file = engine_claude::transcript_file(home, folder, conversation)?;
     clear_or_say(fs, home, &file)
-        .then(|| program.system_prompt_of(fs, home, folder, conversation))
+        .then(|| engine_claude::system_prompt_of(fs, home, folder, conversation))
         .flatten()
 }
 

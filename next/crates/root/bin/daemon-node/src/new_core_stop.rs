@@ -61,7 +61,7 @@ pub(crate) async fn stop_all(
                 worker_rules::session_root(session),
             )))
             .until(until)
-            .send(Uuid::from_bytes(id), WAIT)
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes(id)).within(WAIT))
             .await;
     }
     let ended_all = |rows: &[Listed]| {

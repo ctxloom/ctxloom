@@ -11,7 +11,7 @@ pub use inbox::InboxRow;
 
 use std::sync::Arc;
 
-use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse, ProjectorService};
+use angzarr_embedded::angzarr_router::cpb::{EventCall, ProjectResponse, ProjectorService};
 use angzarr_embedded::angzarr_router::error::{CodedError, RetryableStatus};
 use angzarr_embedded::angzarr_router::page_event;
 use angzarr_embedded::{BoxFuture, Deadline, Payload as _};
@@ -540,36 +540,35 @@ fn failed(why: &sqlx::Error) -> CodedError {
 async fn project(
     views: &Views,
     which: Which,
-    request: &ProjectRequest,
+    request: &EventCall,
 ) -> Result<ProjectResponse, CodedError> {
-    let book = request.events.clone().unwrap_or_default();
-    let root = book
+    let root = request
         .cover
-        .and_then(|c| c.root)
+        .root
+        .as_ref()
         .map(|r| r.value.to_vec())
         .unwrap_or_default();
-    for page in &book.pages {
-        let Some(any) = page_event(page) else {
-            continue;
-        };
-        let Ok(event) = RunEvent::from_any(any) else {
-            continue;
-        };
-        let seq = i64::try_from(page.plain_sequence()).unwrap_or(i64::MAX);
-        match which {
-            Which::List => views.listed(&root, seq, &event).await,
-            Which::Transcript => views.transcribed(&root, seq, &event).await,
-            Which::Inbox => {
-                let at = page
-                    .meta
-                    .as_ref()
-                    .and_then(|m| m.recorded_at.as_ref())
-                    .map_or(0, |t| t.seconds);
-                views.inboxed(&root, seq, at, &event).await
-            }
+    let page = &request.event;
+    let Some(any) = page_event(page) else {
+        return Ok(ProjectResponse::default());
+    };
+    let Ok(event) = RunEvent::from_any(any) else {
+        return Ok(ProjectResponse::default());
+    };
+    let seq = i64::try_from(page.plain_sequence()).unwrap_or(i64::MAX);
+    match which {
+        Which::List => views.listed(&root, seq, &event).await,
+        Which::Transcript => views.transcribed(&root, seq, &event).await,
+        Which::Inbox => {
+            let at = page
+                .meta
+                .as_ref()
+                .and_then(|m| m.recorded_at.as_ref())
+                .map_or(0, |t| t.seconds);
+            views.inboxed(&root, seq, at, &event).await
         }
-        .map_err(|e| failed(&e))?;
     }
+    .map_err(|e| failed(&e))?;
     Ok(ProjectResponse::default())
 }
 
@@ -578,7 +577,7 @@ macro_rules! handler {
         impl ProjectorService for $name {
             fn project<'a>(
                 &'a self,
-                request: &'a ProjectRequest,
+                request: &'a EventCall,
                 _: Deadline,
             ) -> BoxFuture<'a, Result<ProjectResponse, CodedError>> {
                 Box::pin(project(&self.0, $which, request))

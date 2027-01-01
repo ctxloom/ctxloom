@@ -245,7 +245,7 @@ async fn child_of_an_orchestrator(core: &NewCore, name: &str) {
         .commit(String::new())
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await
         .expect("opened");
     WorkerClient::new(core.app())
@@ -258,7 +258,7 @@ async fn child_of_an_orchestrator(core: &NewCore, name: &str) {
         .same_directory(true)
         .may_miss(false)
         .role_exists(true)
-        .send(Uuid::from_bytes([2; 16]), LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([2; 16])).within(LIMIT))
         .await
         .expect("a child is wanted");
 }
@@ -358,13 +358,13 @@ async fn a_run_that_is_lost_has_a_runner_started_that_settles_it() {
         .record_run_started(session.clone())
         .run("brisk-copper-moth.1.1")
         .conversation("c")
-        .send("started", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("started").within(LIMIT))
         .await
         .expect("the run started");
     SessionClient::new(core.app())
         .record_runner_gone(session)
         .run("brisk-copper-moth.1.1")
-        .send("gone", LIMIT)
+        .send_with(angzarr_embedded::SendOptions::new("gone").within(LIMIT))
         .await
         .expect("the runner is gone");
     let calls = asked(&host, 2).await;

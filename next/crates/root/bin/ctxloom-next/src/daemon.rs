@@ -158,11 +158,16 @@ async fn start_new_core(
     .await
     // [inferred] A new core that cannot start ends the daemon with it: nobody is told that half of it serves. Said so.
     .map_err(|e| {
-        boxed(NextError::DaemonFailed {
-            why: format!(
-                "the new core (sessions) could not be started, and the daemon ends with it: {e}"
-            ),
-        })
+        // DAEMON-STORE-001: a record that a newer build wrote is told in the program's own words, not in the store's code.
+        match e.downcast::<angzarr_embedded::angzarr_ports::StoreError>() {
+            Ok(store) => match *store {
+                angzarr_embedded::angzarr_ports::StoreError::NewerThanBuild { applied, build } => {
+                    boxed(NextError::StoreNewerThanBuild { applied, build })
+                }
+                other => not_started(&other),
+            },
+            Err(e) => not_started(&e),
+        }
     })?
     .naming(Arc::clone(&outside.names))
     // The setting `stop.wait`, read when a stop is asked; a settings file that cannot be read is told by the commands that need it, and
@@ -192,6 +197,15 @@ fn containers_placing(
         Ok(containers) => Arc::new(crate::container::ContainerPlacing(containers)),
         Err(e) => Arc::new(crate::container::NoContainers(crate::messages::say(&*e))),
     }
+}
+
+/// The new core could not be started, and the daemon ends with it.
+fn not_started(why: &dyn std::fmt::Display) -> Failure {
+    boxed(NextError::DaemonFailed {
+        why: format!(
+            "the new core (sessions) could not be started, and the daemon ends with it: {why}"
+        ),
+    })
 }
 
 /// Serves until told to end by a signal, and ends cleanly.

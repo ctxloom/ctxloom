@@ -12,6 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use angzarr_embedded::angzarr_bus::{Outcome, Report as Told};
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded_host::report::Report;
+use angzarr_embedded_host::NotCaughtUp;
 use coded_diagnostic::{code, Arg, Diagnostic};
 
 /// What a report says that is to be heard.
@@ -31,6 +32,14 @@ pub enum Alert {
     },
     /// A handler is handed nothing of any stream until it is resumed (`Report::Suspended`).
     Suspended { handler: String },
+    /// A stream that a catch-up at the start left behind: its handler failed on it again, or is suspended (`outcome` is angzarr's name).
+    Behind {
+        handler: String,
+        stream: String,
+        outcome: String,
+    },
+    /// A handler that a catch-up at the start could not catch up at all, or not to the end.
+    CatchUpFailed { handler: String, code: String },
 }
 
 impl Alert {
@@ -52,7 +61,7 @@ impl Alert {
                         stream,
                         code,
                     }),
-                    Outcome::DeadLettered => Some(Alert::SetAside {
+                    Outcome::DeadLettered { .. } => Some(Alert::SetAside {
                         handler,
                         stream,
                         code,
@@ -63,6 +72,9 @@ impl Alert {
             Told::Suspended { subscription } => Some(Alert::Suspended {
                 handler: (*subscription).to_owned(),
             }),
+            // A connection that is down is made again by itself: no line of ours. Nor does anybody see angzarr's own line of it:
+            // ctxloom-next installs no tracing subscriber.
+            Told::Disconnected { .. } => None,
         }
     }
 
@@ -88,6 +100,15 @@ impl Alert {
             Alert::Suspended {
                 handler: "feeder".to_owned(),
             },
+            Alert::Behind {
+                handler: "policy-to-run".to_owned(),
+                stream: "run/5a8b1a36-8e0a-4b0e-9d1e-0a1b2c3d4e5f".to_owned(),
+                outcome: "CATCH_UP_OUTCOME_FAILED".to_owned(),
+            },
+            Alert::CatchUpFailed {
+                handler: "feeder".to_owned(),
+                code: "ANGZARR_REASON_COMPONENT_NOT_FOUND".to_owned(),
+            },
         ]
     }
 }
@@ -111,6 +132,8 @@ impl Diagnostic for Alert {
             Self::Held { .. } => code!("held"),
             Self::SetAside { .. } => code!("set-aside"),
             Self::Suspended { .. } => code!("suspended"),
+            Self::Behind { .. } => code!("behind"),
+            Self::CatchUpFailed { .. } => code!("catch-up-failed"),
         }
     }
 
@@ -131,6 +154,19 @@ impl Diagnostic for Alert {
                 ("code", code.as_str().into()),
             ],
             Self::Suspended { handler } => vec![("handler", handler.as_str().into())],
+            Self::Behind {
+                handler,
+                stream,
+                outcome,
+            } => vec![
+                ("handler", handler.as_str().into()),
+                ("stream", stream.as_str().into()),
+                ("outcome", outcome.as_str().into()),
+            ],
+            Self::CatchUpFailed { handler, code } => vec![
+                ("handler", handler.as_str().into()),
+                ("code", code.as_str().into()),
+            ],
         }
     }
 }
@@ -153,6 +189,28 @@ impl fmt::Display for Words<'_> {
 /// The line for `report`, in en-US; none when it is no alert.
 pub fn line(report: &Report<'_>) -> Option<String> {
     Alert::of(report).map(|alert| Words(&alert).to_string())
+}
+
+/// The lines for what a catch-up at the start left behind ([`NotCaughtUp`]): one for each stream of each handler that failed again or
+/// is suspended, and one for each handler that could not be caught up. What came through is no line, and a cause's args are never read.
+pub fn not_caught_up(left: &NotCaughtUp) -> Vec<String> {
+    use angzarr_embedded::coded_diagnostic::Diagnostic as _;
+    let behind = left.behind.iter().map(|(handler, stream)| Alert::Behind {
+        handler: handler.clone(),
+        stream: stream.cover.as_ref().map(stream_text).unwrap_or_default(),
+        outcome: stream.outcome().as_str_name().to_owned(),
+    });
+    let failed = left
+        .failed
+        .iter()
+        .map(|(handler, why)| Alert::CatchUpFailed {
+            handler: handler.clone(),
+            code: why.code().to_owned(),
+        });
+    behind
+        .chain(failed)
+        .map(|a| Words(&a).to_string())
+        .collect()
 }
 
 /// How many events the listener remembers having told. [inferred]
@@ -193,11 +251,14 @@ fn key_of(report: &Report<'_>) -> String {
             failed.outcome
         ),
         Told::Suspended { subscription } => format!("suspended|{subscription}"),
+        Told::Disconnected { subscription, .. } => format!("disconnected|{subscription}"),
     }
 }
 
 /// What an App's `on_serve_report` is given: each alert, as its line, to `sink`. It is called on the handler's task and does not
 /// block: `sink` is a line of a log and nothing else (no store, no hand-off to another handler).
+///
+/// `Disconnected` is no line, and angzarr's own line of it is seen by nobody, as ctxloom-next installs no tracing subscriber.
 ///
 /// angzarr raises the alert at each try of a held event once the quick ones are spent, and does not say when the event is handled at
 /// last: so an event of a handler's stream is told once, at its first alert, and no more; a log that grows with the time a target is

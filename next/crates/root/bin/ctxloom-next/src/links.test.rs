@@ -75,14 +75,13 @@ fn test_the_guidance_of_a_conversation_is_read_from_a_plain_file_and_not_through
     let dir = TestDir::new("program-guidance-link");
     let fs: Arc<dyn Fs> =
         Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap());
-    let program = crate::programs::chosen();
     let (home, folder, session) = (dir.path().join("home"), "/work/tree", "abc-123");
-    let file = program.conversation_file(&home, folder, session).unwrap();
+    let file = engine_claude::transcript_file(&home, folder, session).unwrap();
     let snapshot = r#"{"type":"attachment","attachment":{"type":"prompt_snapshot","systemPrompt":["guidance"]}}"#;
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, snapshot).unwrap();
     assert_eq!(
-        system_prompt_of(program, &*fs, &home, folder, session),
+        system_prompt_of(&*fs, &home, folder, session),
         Some("guidance".to_owned())
     );
 
@@ -90,8 +89,5 @@ fn test_the_guidance_of_a_conversation_is_read_from_a_plain_file_and_not_through
     std::fs::write(&other, snapshot).unwrap();
     std::fs::remove_file(&file).unwrap();
     symlink(&other, &file).unwrap();
-    assert_eq!(
-        system_prompt_of(program, &*fs, &home, folder, session),
-        None
-    );
+    assert_eq!(system_prompt_of(&*fs, &home, folder, session), None);
 }

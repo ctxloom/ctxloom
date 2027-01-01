@@ -57,7 +57,9 @@ async fn facts(name: &str) -> (TestDir, Arc<Facts>, Arc<TestClock>) {
             .expect("a store"),
     ));
     let mut registry = Registry::new();
-    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
+    registry
+        .with(run_v2::adapters::Run(DefaultRun::default()))
+        .expect("registered");
     let app = Arc::new(
         App::builder(store, registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))

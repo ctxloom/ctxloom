@@ -1,6 +1,6 @@
 use super::*;
 
-use program_claude::claude_mode;
+use engine_claude::mode as claude_mode;
 
 #[test]
 fn a_command_of_a_program_that_is_not_built_says_so_and_starts_nothing() {
@@ -103,7 +103,7 @@ fn a_role_with_its_prompts_off_says_the_mode_in_the_form_that_takes_effect() {
         .contains("        permissions: {\"defaultMode\":\"bypassPermissions\"}\n"));
     assert_eq!(
         claude_mode(Some(&role.settings().to_string())),
-        worker_ports::Mode::NoPrompts
+        engine_ports::Mode::NoPrompts
     );
     driver.roles.push(role);
     driver.write_files();

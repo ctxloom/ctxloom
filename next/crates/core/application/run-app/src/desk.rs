@@ -152,7 +152,9 @@ impl Desk {
             .options(options)
             .when(timestamp(now))
             .until(timestamp(until))
-            .send(self.command_id("ask", call), WITHIN)
+            .send_with(
+                angzarr_embedded::SendOptions::new(self.command_id("ask", call)).within(WITHIN),
+            )
             .await
             .map_err(|e| Unasked::NotRecorded(e.to_string()))?;
         self.facts.notify();

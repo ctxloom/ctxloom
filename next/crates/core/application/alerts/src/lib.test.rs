@@ -55,9 +55,20 @@ fn a_held_event_whose_alert_is_raised_is_a_line_with_handler_stream_and_code() {
     );
 }
 
+/// The alert is raised once the quick tries are spent: the event waited and is tried again. The line claims no state that lasts.
+#[test]
+fn the_line_of_a_held_event_claims_no_lasting_state() {
+    let line = said(Outcome::Held { alert: true }).expect("an alert");
+    assert!(!line.contains("holds"), "{line}");
+    assert!(
+        line.contains("had to wait") && line.contains("tried again"),
+        "{line}"
+    );
+}
+
 #[test]
 fn a_dead_letter_is_a_line_that_says_it_was_set_aside() {
-    let line = said(Outcome::DeadLettered).expect("an alert");
+    let line = said(Outcome::DeadLettered { behind: false }).expect("an alert");
     assert!(line.contains("set aside"), "{line}");
     assert!(line.contains("policy-to-run"), "{line}");
 }
@@ -85,7 +96,10 @@ fn a_try_and_a_hold_before_its_alert_are_no_line() {
 
 #[test]
 fn what_a_cause_carries_never_reaches_a_line() {
-    for outcome in [Outcome::Held { alert: true }, Outcome::DeadLettered] {
+    for outcome in [
+        Outcome::Held { alert: true },
+        Outcome::DeadLettered { behind: false },
+    ] {
         let line = said(outcome).expect("an alert");
         assert!(!line.contains("test-secret-text"), "{line}");
     }
@@ -130,7 +144,7 @@ mod told_once {
             ("policy-to-run", 4, held),
             ("policy-to-run", 3, held),
             ("reactor-stop-to-run", 3, held),
-            ("policy-to-run", 3, Outcome::DeadLettered),
+            ("policy-to-run", 3, Outcome::DeadLettered { behind: false }),
         ]);
         assert_eq!(told.len(), 4, "{told:?}");
     }
@@ -146,5 +160,77 @@ mod told_once {
         all.push(("policy-to-run", 0, held));
         let told = told_by(&all);
         assert_eq!(told.len(), REMEMBERED + 2, "the first is told again");
+    }
+}
+
+mod catch_up {
+    use angzarr_embedded::angzarr_proto_transport_distributed::v1::{
+        CatchUpOutcome, StreamCatchUp,
+    };
+    use angzarr_embedded::CatchUpError;
+    use angzarr_embedded_host::NotCaughtUp;
+
+    use super::*;
+
+    fn behind(handler: &str, outcome: CatchUpOutcome) -> (String, StreamCatchUp) {
+        (
+            handler.to_owned(),
+            StreamCatchUp {
+                cover: Some(Cover {
+                    aggregate: "run".into(),
+                    root: Some(Uuid {
+                        value: vec![9; 16].into(),
+                    }),
+                    ..Cover::default()
+                }),
+                outcome: outcome.into(),
+                ..StreamCatchUp::default()
+            },
+        )
+    }
+
+    #[test]
+    fn each_handler_and_stream_left_behind_is_a_line_that_names_both() {
+        let left = NotCaughtUp {
+            caught_up: vec![behind("projector-list", CatchUpOutcome::CaughtUp)],
+            behind: vec![
+                behind("policy-to-run", CatchUpOutcome::Failed),
+                behind("policy-to-run", CatchUpOutcome::Suspended),
+                behind("reactor-stop", CatchUpOutcome::Failed),
+            ],
+            failed: vec![(
+                "feeder".to_owned(),
+                CatchUpError::ComponentNotFound {
+                    component: "feeder-secret-text".into(),
+                },
+            )],
+        };
+        let lines = not_caught_up(&left);
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(
+            lines[0].contains("policy-to-run")
+                && lines[0].contains("run/09090909-0909-0909-0909-090909090909")
+                && lines[0].contains("OUTCOME_FAILED"),
+            "{lines:?}"
+        );
+        assert!(lines[1].contains("OUTCOME_SUSPENDED"), "{lines:?}");
+        assert!(lines[2].contains("reactor-stop"), "{lines:?}");
+        assert!(lines[3].contains("feeder"), "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .all(|l| !l.contains("projector-list") && !l.contains("feeder-secret-text")),
+            "what came through, and a cause's args, are no line: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_catch_up_that_left_nothing_behind_is_no_line() {
+        let left = NotCaughtUp {
+            caught_up: vec![behind("projector-list", CatchUpOutcome::CaughtUp)],
+            behind: Vec::new(),
+            failed: Vec::new(),
+        };
+        assert_eq!(not_caught_up(&left), Vec::<String>::new());
     }
 }

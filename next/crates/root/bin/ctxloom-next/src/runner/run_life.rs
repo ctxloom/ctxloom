@@ -47,6 +47,7 @@ use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
 use super::brought::{Brought, Check};
 use super::host::{leftovers, make_body, signal_heard, Host};
+use super::record::RunLog;
 use super::run_door::RunDoor;
 use super::take_over::{take_over, Current, Handover, Life, Shared, Target};
 use crate::error::{boxed, Failure, NextError};
@@ -544,11 +545,11 @@ impl Reading for Reader {
         let Some(home) = &self.home else {
             return true;
         };
-        let at = worker_ports::ConversationAt {
-            worker: self.worker.clone(),
+        let at = engine_ports::ConversationAt {
+            worker: self.worker.to_string(),
             home: home.clone(),
             directory: PathBuf::from(&launch.opening.directory),
-            conversation: launch.conversation.as_str().into(),
+            conversation: launch.conversation.clone(),
         };
         crate::programs::chosen().conversation_is_there(
             Arc::clone(&self.fs),
@@ -576,11 +577,11 @@ impl Reading for Reader {
         if launch.conversation.is_empty() || given_before.is_empty() {
             return Held::default();
         }
-        let at = worker_ports::ConversationAt {
-            worker: self.worker.clone(),
+        let at = engine_ports::ConversationAt {
+            worker: self.worker.to_string(),
             home: home.clone(),
             directory: PathBuf::from(&launch.opening.directory),
-            conversation: launch.conversation.as_str().into(),
+            conversation: launch.conversation.clone(),
         };
         let conversations =
             crate::programs::chosen().conversations(Arc::clone(&self.fs), crate::programs::lent());
@@ -602,6 +603,8 @@ pub(super) struct Opened {
     pub(super) app: Arc<Shop>,
     store: Arc<SqliteStore>,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
+    /// What the runner has to say of its own work while the agent runs (RUN-TERMINAL-005).
+    log: Arc<RunLog>,
 }
 
 #[expect(
@@ -613,6 +616,7 @@ pub(super) async fn open_store(
     params: &Params,
     hold: &Cell,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
+    log: &Arc<RunLog>,
 ) -> Result<Opened, Failure> {
     let worker = params.worker();
     let file = host.places.run_store(&worker, &params.run).map_err(boxed)?;
@@ -625,16 +629,19 @@ pub(super) async fn open_store(
             .map_err(|e| failed("the run's store", e))?,
     ));
     let mut registry = Registry::new();
-    run_v2::register_run(&mut registry, DefaultRun::default).map_err(|e| failed("the run", e))?;
-    run_app::register_to_daemon(&mut registry, run_app::default_to_daemon::DefaultToDaemon)
+    registry
+        .with(run_v2::adapters::Run(DefaultRun::default()))
+        .map_err(|e| failed("the run", e))?;
+    registry
+        .with(run_app::adapters::ToDaemon(
+            run_app::default_to_daemon::DefaultToDaemon,
+        ))
         .map_err(|e| failed("the report to the daemon", e))?;
-    run_app::register_agent_driver(
-        &mut registry,
-        DefaultAgentDriver {
+    registry
+        .with(run_app::adapters::AgentDriver(DefaultAgentDriver {
             driving: Arc::clone(hold),
-        },
-    )
-    .map_err(|e| failed("the agent-driver", e))?;
+        }))
+        .map_err(|e| failed("the agent-driver", e))?;
     // What the policy tells the session goes to the daemon over the runner's own connection, as the run's key says.
     registry
         .remote(
@@ -653,7 +660,7 @@ pub(super) async fn open_store(
             .described_projector(
                 ComponentDescriptor {
                     name: name.to_owned(),
-                    rules_version: "1".to_owned(),
+                    program_version: "1".to_owned(),
                     kind: Some(component_descriptor::Kind::Projector(ProjectorDescriptor {
                         input_aggregates: vec!["run".to_owned()],
                     })),
@@ -667,21 +674,27 @@ pub(super) async fn open_store(
             )
             .map_err(|e| failed("a projector", e))?;
     }
-    let alert = super::record::stderr_alert();
-    let app = App::builder(Arc::clone(&sqlite), registry, TokioTime::new())
-        .spawn_on(Arc::new(TokioSpawn::current()))
-        .exposed(Exposure::new([("run", Reach::Loopback)]))
-        .retry_on(super::record::held_retry())
-        .on_serve_report(alerts::listener(move |line| alert(line)))
-        .start()
-        .await
-        .map_err(|e| failed("the run's application", e))?;
+    let alert = log.alert();
+    let app = App::builder(
+        Arc::clone(&sqlite),
+        registry,
+        // The one clock that ctxloom reads stamps the run's events, as it does the daemon's: the deadlines that the run is given are its.
+        run_app::Stamped::new(Arc::clone(&host.seams.clock)),
+    )
+    .spawn_on(Arc::new(TokioSpawn::current()))
+    .exposed(Exposure::new([("run", Reach::Loopback)]))
+    .retry_on(super::record::held_retry())
+    .on_serve_report(alerts::listener(move |line| alert(line)))
+    .start()
+    .await
+    .map_err(|e| failed("the run's application", e))?;
     Ok(Opened {
         #[cfg(test)]
         fails_reading_when_agent_is_up: params.fails_reading_when_agent_is_up,
         app: Arc::new(app),
         store: sqlite,
         act_on_stop,
+        log: Arc::clone(log),
     })
 }
 
@@ -815,24 +828,28 @@ fn session_root(params: &Params) -> SessionRoot {
 }
 
 /// The old agent cannot be ended: the session is told so, and nothing starts before the person has resumed and it has gone.
-async fn tell_not_settled(host: &Host<'_>, params: &Params, place: String) {
+async fn tell_not_settled(host: &Host<'_>, params: &Params, log: &RunLog, place: String) {
     let told = session_client(host, params)
         .record_not_settled(session_root(params))
         .run(params.run.clone())
         .r#where(place.clone())
-        .send(&format!("{}/not-settled", params.run), SESSION_WITHIN)
+        .send_with(
+            angzarr_embedded::SendOptions::new(format!("{}/not-settled", params.run).as_str())
+                .within(SESSION_WITHIN),
+        )
         .await;
     if let Err(e) = told {
-        crate::tell::tell!(
-            "the runner could not tell that {} cannot be settled ({place}): {e}",
+        // Into the run's log: no person is there for a runner that settles (RUN-TERMINAL-005).
+        log.say(&format!(
+            "runner: it could not be told to the daemon that {} cannot be settled ({place}): {e}",
             params.run
-        );
+        ));
     }
 }
 
 /// The run's store cannot be opened: the end of the run is told all the same, with the damage: the file that cannot be read, and the
 /// words of the error.
-async fn tell_damaged(host: &Host<'_>, params: &Params, file: &str, problem: &str) {
+async fn tell_damaged(host: &Host<'_>, params: &Params, log: &RunLog, file: &str, problem: &str) {
     let told = session_client(host, params)
         .record_run_ended(session_root(params))
         .run(params.run.clone())
@@ -850,13 +867,16 @@ async fn tell_damaged(host: &Host<'_>, params: &Params, file: &str, problem: &st
         .turn_completed(false)
         .turn_cut(false)
         .when(run_app::timestamp(host.seams.clock.now()))
-        .send(&format!("{}/damaged", params.run), SESSION_WITHIN)
+        .send_with(
+            angzarr_embedded::SendOptions::new(format!("{}/damaged", params.run).as_str())
+                .within(SESSION_WITHIN),
+        )
         .await;
     if let Err(e) = told {
-        crate::tell::tell!(
-            "the runner could not tell that the store of {} is damaged: {e}",
+        log.say(&format!(
+            "runner: it could not be told to the daemon that the store of {} is damaged: {e}",
             params.run
-        );
+        ));
     }
 }
 
@@ -899,6 +919,7 @@ async fn before_the_start(
     facts: &Facts,
     earlier: &[RunEvent],
     lost: bool,
+    log: &RunLog,
 ) -> Result<bool, Failure> {
     let left = if lost {
         settle_lost(host, params, facts, earlier).await?
@@ -910,7 +931,7 @@ async fn before_the_start(
     match left {
         Left::Ended => Ok(false),
         Left::Runs(place) => {
-            tell_not_settled(host, params, place).await;
+            tell_not_settled(host, params, log, place).await;
             Ok(true)
         }
     }
@@ -1113,7 +1134,10 @@ fn stop_on_signals(
         );
         let recorded = client
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
-            .send(Uuid::from_bytes(*id.as_bytes()), SIGNAL_STOP_WITHIN)
+            .send_with(
+                angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))
+                    .within(SIGNAL_STOP_WITHIN),
+            )
             .await;
         if recorded.is_err() {
             driving.end(Ending::Stopped);
@@ -1199,17 +1223,7 @@ async fn take_the_lock(
                 }
                 let (waiting, waited) = (locks.clone(), worker.clone());
                 let free = tokio::task::spawn_blocking(move || waiting.wait_until_free(&waited));
-                let over = async {
-                    match params.until {
-                        0 => std::future::pending().await,
-                        until => {
-                            let at = worker_ports::At::from_unix(Duration::from_secs(
-                                u64::try_from(until).unwrap_or_default(),
-                            ));
-                            host.seams.clock.sleep_until(at).await;
-                        }
-                    }
-                };
+                let over = time_is_over(&*host.seams.clock, params.until);
                 tokio::select! {
                     freed = free => {
                         freed
@@ -1221,6 +1235,40 @@ async fn take_the_lock(
             }
             Err(other) => return Err(boxed(other)),
         }
+    }
+}
+
+/// How much later than its time a runner may wake and still find the time really over; later, nobody could hear while it passed (the
+/// daemon was away, or the computer slept), and the whole time begins anew (SESSION-START-001). `[inferred]`, as the session's.
+const LATE_BY: Duration = Duration::from_secs(10);
+/// The time that begins anew when the length of the first is not known (it had passed when the runner began to wait). `[inferred]`:
+/// the start's own, as the page gives it.
+const TIME_ANEW: Duration = Duration::from_secs(120);
+
+/// Returns when the start's time is over, at `until` (seconds of ctxloom's clock; none: never). A time that is found passed by more than
+/// [`LATE_BY`] is not over: it begins anew, with the length it had, and is waited for again.
+async fn time_is_over(clock: &dyn worker_ports::Clock, until: i64) {
+    if until == 0 {
+        return std::future::pending().await;
+    }
+    let seconds = |at: i64| {
+        worker_ports::At::from_unix(Duration::from_secs(u64::try_from(at).unwrap_or_default()))
+    };
+    let mut end = seconds(until);
+    let began = clock.now();
+    let length = end
+        .since_epoch()
+        .checked_sub(began.since_epoch())
+        .filter(|l| !l.is_zero())
+        .unwrap_or(TIME_ANEW);
+    loop {
+        clock.sleep_until(end).await;
+        let now = clock.now();
+        let late = now.since_epoch().saturating_sub(end.since_epoch());
+        if late <= LATE_BY {
+            return;
+        }
+        end = now.checked_add(length).unwrap_or(end);
     }
 }
 
@@ -1246,6 +1294,10 @@ pub async fn serve(
         params.session.clone(),
     ));
     let hold = Arc::new(OnceLock::new());
+    // What the runner has to say of its own work goes into the run's log, and never to her terminal.
+    let log = RunLog::of_run(&fs, host.places, &worker, &params.run);
+    log.current();
+    let _ends = super::record::CurrentLog;
     // A stop that cannot be recorded acts all the same: what it acts with is filled in once the agent's hold is made.
     let act = Cell::default();
     let acting = Arc::clone(&act);
@@ -1258,6 +1310,7 @@ pub async fn serve(
                 driving.end(Ending::Stopped);
             }
         }),
+        &log,
     )
     .await
     {
@@ -1270,7 +1323,7 @@ pub async fn serve(
                 .run_store(&worker, &params.run)
                 .map(|file| file.display().to_string())
                 .unwrap_or_default();
-            tell_damaged(&host, &params, &file, &e.to_string()).await;
+            tell_damaged(&host, &params, &log, &file, &e.to_string()).await;
             return Ok(nothing_to_do());
         }
         Err(e) => return Err(e),
@@ -1328,7 +1381,7 @@ async fn between(
     // A runner that is told to settle settles a run that never began too.
     let lost =
         !finished && (params.settles || earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_))));
-    if before_the_start(host, params, &facts, &earlier, lost).await? {
+    if before_the_start(host, params, &facts, &earlier, lost, &opened.log).await? {
         return Ok(nothing_to_do());
     }
 

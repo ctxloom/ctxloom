@@ -25,6 +25,8 @@ angzarr-build.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+futures.workspace = true
+test-dir.workspace = true
 
 [lints]
 workspace = true

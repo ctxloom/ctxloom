@@ -6,13 +6,3 @@
 from = "worker-runner"
 to = "agent-feed-port"
 reason = "rule 6: the runner feeds the agent and takes the token behind a gate, as the root admits the runner's engine feed (ctxloom-compose) and the engines"
-
-[[edge]]
-from = "program-claude"
-to = "engine-claude"
-reason = "program-claude is the adapter of ctxloom-next for Claude Code over the shared engine-claude, which today's ctxloom uses as well: what both use belongs in it, and the adapter is the one crate here that may name it"
-
-[[edge]]
-from = "program-ports"
-to = "agent-feed-port"
-reason = "ChildEngine, which the port's Program is, answers the deliveries it takes in agent-feed-port's words (MessageDelivery); the fake program must answer them"

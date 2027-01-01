@@ -22,7 +22,7 @@ use angzarr_embedded::markup::pack_message;
 use angzarr_embedded::v1::{CommandBook, Cover, EventBook, ReferenceBook};
 use angzarr_embedded::{BoxFuture, CodedError, CommandHandlerCoordinatorService, Deadline};
 use angzarr_embedded_host::{RemoteCoordinator, TokioTime};
-use angzarr_proto_status::call::{unavailable, TRANSPORT};
+use angzarr_proto_status::call::{unavailable, Logic, TRANSPORT};
 use runner_wire::MAX_MESSAGE;
 use tonic::transport::Channel;
 
@@ -72,7 +72,7 @@ impl ToRuns {
         if (self.over)(&root) {
             return Ok(Way::Over);
         }
-        Err(unavailable(RUN, TRANSPORT))
+        Err(unavailable(Logic::Aggregate(RUN), TRANSPORT))
     }
 }
 
@@ -120,7 +120,7 @@ impl CommandHandlerCoordinatorService for ToRuns {
             match self.way(cover)? {
                 Way::Through(port) => port.handle_sync(request, deadline).await,
                 // Nobody waits for a run that is over: the daemon sends no command in sync to a run.
-                Way::Over => Err(unavailable(RUN, TRANSPORT)),
+                Way::Over => Err(unavailable(Logic::Aggregate(RUN), TRANSPORT)),
             }
         })
     }
@@ -150,7 +150,7 @@ impl CommandHandlerCoordinatorService for ToRuns {
             let cover = request.fact.as_ref().and_then(|c| c.cover.as_ref());
             match self.way(cover)? {
                 Way::Through(port) => port.record_sync(request, deadline).await,
-                Way::Over => Err(unavailable(RUN, TRANSPORT)),
+                Way::Over => Err(unavailable(Logic::Aggregate(RUN), TRANSPORT)),
             }
         })
     }

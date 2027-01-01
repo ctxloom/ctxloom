@@ -3,6 +3,7 @@ use words_v2::domain::{Kind, Opening, Setup, StartWhy};
 
 fn wanted(setup: Setup) -> StartWanted {
     StartWanted {
+        again: false,
         run: "call-1.1".into(),
         why: StartWhy::First,
         opening: Opening {

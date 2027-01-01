@@ -28,6 +28,7 @@ fn library() -> crate::Library {
     .library()
 }
 
+/// A role's profiles come resolved and a parent that is not there is named.
 #[test]
 fn a_role_s_profiles_come_resolved_and_a_parent_that_is_not_there_is_named() {
     let got = library()
@@ -40,6 +41,7 @@ fn a_role_s_profiles_come_resolved_and_a_parent_that_is_not_there_is_named() {
     assert!(got.catalog.lookup("ctxloom+local:house").is_ok());
 }
 
+/// Fragments are put into words with the variables of the profiles in the order asked.
 #[test]
 fn fragments_are_put_into_words_with_the_variables_of_the_profiles_in_the_order_asked() {
     let got = library()
@@ -54,6 +56,7 @@ fn fragments_are_put_into_words_with_the_variables_of_the_profiles_in_the_order_
     assert_eq!(texts, ["ERRORS-BODY", "NAMING-BODY Alice"]);
 }
 
+/// The materials of named profiles are those of a role that names exactly them.
 #[test]
 fn the_materials_of_named_profiles_are_those_of_a_role_that_names_exactly_them() {
     let by_profiles = library()

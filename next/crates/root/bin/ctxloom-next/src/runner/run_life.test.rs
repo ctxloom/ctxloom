@@ -502,7 +502,10 @@ async fn a_stop_during_a_turn_ends_the_agent_and_the_run_as_stopped() {
                 worker_rules::session_root(SESSION),
             )))
             .until(angzarr_embedded::Timestamp::constant(4_000_000_000, 0))
-            .send(Uuid::from_bytes([9; 16]), Duration::from_secs(10))
+            .send_with(
+                angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16]))
+                    .within(Duration::from_secs(10)),
+            )
             .await
             .expect("stopped");
     });
@@ -574,7 +577,10 @@ impl angzarr_coordinator::Commands for Refusing {
     type Failure = angzarr_embedded::CodedError;
 
     fn unknown_aggregate(&self, _: &str) -> angzarr_embedded::CodedError {
-        angzarr_proto_status::call::unavailable("run", "disk-full")
+        angzarr_proto_status::call::unavailable(
+            angzarr_proto_status::call::Logic::Aggregate("run"),
+            "disk-full",
+        )
     }
 
     fn handle<'a>(
@@ -585,7 +591,10 @@ impl angzarr_coordinator::Commands for Refusing {
         Result<angzarr_coordinator::angzarr_coordinator_base::Answer, angzarr_embedded::CodedError>,
     > {
         Box::pin(std::future::ready(Err(
-            angzarr_proto_status::call::unavailable("run", "disk-full"),
+            angzarr_proto_status::call::unavailable(
+                angzarr_proto_status::call::Logic::Aggregate("run"),
+                "disk-full",
+            ),
         )))
     }
 }
@@ -672,6 +681,7 @@ fn judged(
     let config = crate::real::FileConfig::new(Arc::clone(&fs), data).with_libraries(libraries);
     let directory = work.display().to_string();
     let wanted = session::domain::StartWanted {
+        again: false,
         run: "call-1.1".into(),
         why: words_v2::domain::StartWhy::First,
         opening: words_v2::domain::Opening {
@@ -959,6 +969,7 @@ mod reading {
         .asking(at);
         let directory = project.display().to_string();
         let wanted = session::domain::StartWanted {
+            again: false,
             run: "call-1.1".into(),
             why: StartWhy::First,
             opening: Opening {
@@ -1104,4 +1115,51 @@ mod daemon_gate {
         };
         assert!(!gate.owns(&(), &cover("session", "wren.2.1")));
     }
+}
+
+/// A runner that waits for the lock of the run before, and finds when it wakes that its time passed long ago (the daemon was away or the
+/// computer slept: nobody could hear), waits its time once more and does not leave at once (SESSION-START-001).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_waits_for_the_lock_and_wakes_long_after_its_time_waits_its_time_once_more() {
+    use worker_ports::RunnerLock as _;
+    let rig = Rig::new("lock-anew").await;
+    let now = rig.clock.advance(Duration::ZERO).expect("the time");
+    let until = i64::try_from(now.since_epoch().as_secs()).expect("seconds") + 60;
+    let params = rig.params().of_a_child().until(until);
+    // Another runner holds the lock of the worker, and does not let go.
+    let locks = worker_host::FileLocks::new(rig.places.clone(), fs());
+    let _held = locks.take(&params.worker()).expect("the lock");
+    let host = rig.host();
+    let clock = rig.clock.clone();
+    let (taken, ()) = tokio::join!(
+        async {
+            tokio::time::timeout(BACKSTOP, super::take_the_lock(&host, &params))
+                .await
+                .expect("the runner left, or waits for ever")
+                .expect("no fault")
+        },
+        async {
+            let asleep = |clock: SharedClock| {
+                tokio::task::spawn_blocking(move || clock.wait_for_sleepers(1))
+            };
+            asleep(clock.clone()).await.expect("joined").expect("waits");
+            // Asleep past its time by ten minutes: it is not over, it begins anew, and waits again.
+            clock.advance(Duration::from_secs(600)).expect("moved");
+            // The sleeper that the move woke is still counted until its thread has gone: what is waited for is a moment still ahead, which
+            // only the runner's new time is.
+            let ahead = |clock: SharedClock| {
+                tokio::task::spawn_blocking(move || {
+                    let began = std::time::Instant::now();
+                    while clock.dues().is_empty() {
+                        assert!(began.elapsed() < BACKSTOP, "it does not wait again");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                })
+            };
+            ahead(clock.clone()).await.expect("joined");
+            // Its new time, on time: now it leaves.
+            clock.advance(Duration::from_secs(60)).expect("moved");
+        }
+    );
+    assert!(taken.is_none(), "it leaves when its new time is over");
 }

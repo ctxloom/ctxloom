@@ -11,6 +11,3 @@ worker-ports-lock-unreadable = the lock of the worker { $worker } could not be e
 worker-ports-cannot-end = the agent process { $pid } could not be ended: { $ext_err_txt }
 worker-ports-cannot-identify = the process { $pid } could not be identified by its start: { $ext_err_txt }
 worker-ports-record-unreadable = the kept record of a run could not be read: { $why }
-worker-ports-model-usage-limit = the model's usage limit is reached
-worker-ports-model-no-login = the model's program has no login: none was handed on by name
-worker-ports-model-failed = the model could not be asked: { $why }

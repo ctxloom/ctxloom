@@ -109,7 +109,7 @@ pub(crate) async fn answer(
         .call(row.call.clone())
         .option(option)
         .who(Who::User)
-        .send(&fact, RUNNER_WITHIN);
+        .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(RUNNER_WITHIN));
     let recorded = tokio::time::timeout(RUNNER_WITHIN, sent)
         .await
         .map_err(|_| unavailable("its runner does not answer: the answer is not kept"))?

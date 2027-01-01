@@ -10,14 +10,14 @@ use client_args::{Flags, RunRequest};
 use config_files::{find_app_dir, ConfigFilesFs, Surroundings};
 use content_fs::ContentFs;
 use ctxloom_ports::ConfigFiles;
-use engine_ports::{Declared, GuardVerdict, ProjectSwitch};
+use engine_ports::{Declared, GuardVerdict, Mode, ProjectSwitch};
 use file_system::Fs;
 use library::config::engines::DEFAULT_ENV;
 use library::config::evaluated::LAYER_DEFAULT;
 use library_application::{AgentRow, DryRun, Library, Materials};
 use worker_config::{TrustedProject, GUARDS_ALLOW_LOST_FOR};
 use worker_ports::outside::Admitted;
-use worker_ports::{Mode, Place, Refusal, Role, GUARD_LOST};
+use worker_ports::{Place, Refusal, Role, GUARD_LOST};
 
 use crate::companions::{Asked, By, Registered};
 

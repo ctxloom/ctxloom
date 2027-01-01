@@ -3,7 +3,7 @@
 //! id is the same command, and gets the same answer.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
@@ -62,6 +62,8 @@ pub(crate) struct Keeper {
     pub(crate) matter: crate::new_core::Matter,
     /// What a stop or a close gives the run before the daemon ends it: the setting `stop.wait`, as it is when the call is made.
     pub(crate) stop_wait: crate::new_core::StopWait,
+    /// The one clock that ctxloom reads: the times that the door puts into what it sends are its, as the alarms that wait on them are.
+    pub(crate) clock: Arc<dyn worker_ports::Clock>,
 }
 
 /// Reached when a start of her own command has passed the checks and is about to send its resume: a test holds two calls here.
@@ -76,15 +78,6 @@ fn root(name: &str) -> WorkerRoot {
 
 fn command(call: &CallId, what: &str) -> Uuid {
     Uuid::from_bytes(worker_rules::call_command(call.as_str(), what))
-}
-
-fn now() -> Timestamp {
-    let since = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default();
-    Timestamp::UNIX_EPOCH
-        .checked_add(since)
-        .unwrap_or(Timestamp::UNIX_EPOCH)
 }
 
 fn unavailable(why: impl std::fmt::Display) -> WorkerFailure {
@@ -331,13 +324,47 @@ fn refused_start(worker: &str, refused: &session::domain::StartRefused) -> Worke
     }))
 }
 
+/// Whether the event is a start that was wanted: `StartWanted` once more, with only a later end (SESSION-START-001), is the same start.
+fn is_start(e: &SessionEvent) -> bool {
+    matches!(e, SessionEvent::StartWanted(w) if !w.again)
+}
+
+/// Whether the session has recorded the end of a run whose record cannot be read, and the worker does not yet hold it against a resume:
+/// the damage travels from the session to the worker by a policy, a moment after the end is recorded, and a resume that is sent in that
+/// moment is accepted by a worker that does not know. Only the last end counts, and not if a start was wanted after it. A worker that
+/// holds a damaged record already (it will refuse), or has had it set aside, does not wait.
+fn damage_not_yet_on_the_worker(session: &[SessionEvent], worker: &[WorkerEvent]) -> bool {
+    let Some(at) = session
+        .iter()
+        .rposition(|e| matches!(e, SessionEvent::RunEnded(_)))
+    else {
+        return false;
+    };
+    let SessionEvent::RunEnded(ended) = &session[at] else {
+        return false;
+    };
+    if !ended.store_damaged || session[at + 1..].iter().any(is_start) {
+        return false;
+    }
+    // Held now (it refuses by itself), or heard of before and set aside since: nothing to wait for.
+    let held = worker.iter().fold(false, |held, e| match e {
+        WorkerEvent::StoreDamaged(_) => true,
+        WorkerEvent::StoreSetAside(_) => false,
+        _ => held,
+    });
+    let heard = worker
+        .iter()
+        .any(|e| matches!(e, WorkerEvent::StoreDamaged(d) if d.run == ended.run));
+    !(held || heard)
+}
+
 /// Since when a session is as it is: from the start that it last wanted, or, for a session that a typed clear began (it wanted none: its
 /// run goes on in the process that is there), from its opening.
 fn since_of(events: &[(SessionEvent, i64)]) -> i64 {
     events
         .iter()
         .rev()
-        .find(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
+        .find(|(e, _)| is_start(e))
         .or_else(|| {
             events
                 .iter()
@@ -359,7 +386,7 @@ fn latest_run_of(events: &[(SessionEvent, i64)]) -> String {
         .iter()
         .rev()
         .find_map(|(e, _)| match e {
-            SessionEvent::StartWanted(w) => Some(w.run.clone()),
+            SessionEvent::StartWanted(w) if !w.again => Some(w.run.clone()),
             SessionEvent::SessionOpened(o) => Some(o.run_goes_on.clone()),
             _ => None,
         })
@@ -379,7 +406,7 @@ fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
     let last = events
         .iter()
         .filter_map(|e| match e {
-            SessionEvent::StartWanted(w) => Some(w.run.as_str()),
+            SessionEvent::StartWanted(w) if !w.again => Some(w.run.as_str()),
             SessionEvent::SessionOpened(o) => Some(o.run_goes_on.as_str()),
             _ => None,
         })
@@ -443,6 +470,10 @@ fn urgency(way: &str) -> Urgency {
 }
 
 impl Keeper {
+    fn now(&self) -> Timestamp {
+        crate::new_core::timestamp(self.clock.now())
+    }
+
     fn client(&self) -> WorkerClient {
         WorkerClient::new(Arc::clone(&self.app))
     }
@@ -571,7 +602,7 @@ impl Keeper {
                     SessionEvent::SessionOpened(o) if folder.is_empty() => {
                         folder.clone_from(&o.opening.directory);
                     }
-                    SessionEvent::StartWanted(w) => {
+                    SessionEvent::StartWanted(w) if !w.again => {
                         number += 1;
                         runs.push(worker_ports::RunSummary {
                             number: u32::try_from(runs.len() + 1).unwrap_or(u32::MAX),
@@ -782,7 +813,10 @@ impl Keeper {
                 .commit(String::new())
                 .may_miss(may_miss)
                 .role_exists(true)
-                .send(command(call, &format!("open/{attempt}")), LIMIT)
+                .send_with(
+                    angzarr_embedded::SendOptions::new(command(call, &format!("open/{attempt}")))
+                        .within(LIMIT),
+                )
                 .await
                 .map_err(unavailable)?;
             match answer {
@@ -812,7 +846,7 @@ impl Keeper {
             text,
             urgency: urgency(way),
             from: worker_v2::default_worker::PERSON.to_owned(),
-            accepted: now(),
+            accepted: self.now(),
             may_wake: true,
         };
         match self
@@ -820,7 +854,7 @@ impl Keeper {
             .send_to_worker(root(&worker))
             .message(message)
             .name(worker.clone())
-            .send(command(call, "send"), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(command(call, "send")).within(LIMIT))
             .await
             .map_err(unavailable)?
         {
@@ -901,16 +935,21 @@ impl Keeper {
         .await
     }
 
-    /// The number of the worker's present session: nought when it has none.
-    async fn present_session(&self, worker: &str) -> Result<u32, WorkerFailure> {
-        let events: Vec<WorkerEvent> = self
+    /// What the worker has recorded, in order.
+    async fn worker_events(&self, worker: &str) -> Result<Vec<WorkerEvent>, WorkerFailure> {
+        Ok(self
             .stream(worker, "worker", worker_rules::worker_root(worker), |any| {
                 WorkerEvent::from_any(any).ok()
             })
             .await?
             .into_iter()
             .map(|(e, _)| e)
-            .collect();
+            .collect())
+    }
+
+    /// The number of the worker's present session: nought when it has none.
+    async fn present_session(&self, worker: &str) -> Result<u32, WorkerFailure> {
+        let events = self.worker_events(worker).await?;
         Ok(worker_v2::default_worker::DefaultWorker::folded(events).session())
     }
 
@@ -977,7 +1016,7 @@ impl Keeper {
                 let since = events
                     .iter()
                     .rev()
-                    .find(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
+                    .find(|(e, _)| is_start(e))
                     .map_or(0, |(_, at)| *at);
                 return Err(WorkerFailure::Refused(Box::new(WorkerRefusal {
                     code: "worker-in-use".to_owned(),
@@ -1000,10 +1039,16 @@ impl Keeper {
             if state.run_is_ending() && !told {
                 note_cleanup(say, &mut notes);
             }
-            before = events
-                .iter()
-                .filter(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
-                .count();
+            // The run before ended with a record that cannot be read, and the worker has not yet been told: it would accept this resume,
+            // and the session would start beside a run that was never settled. The worker is waited for, and then refuses it.
+            let plain: Vec<SessionEvent> = events.iter().map(|(e, _)| e.clone()).collect();
+            if tokio::time::Instant::now() < patient
+                && damage_not_yet_on_the_worker(&plain, &self.worker_events(worker).await?)
+            {
+                let _ = tokio::time::timeout(Duration::from_millis(200), changed.changed()).await;
+                continue;
+            }
+            before = events.iter().filter(|(e, _)| is_start(e)).count();
             break;
         }
         Ok((before, notes))
@@ -1081,10 +1126,7 @@ impl Keeper {
             matches!(e, SessionEvent::StartAwaited(_)) && by_id(belongs)
         })?;
         let after = &events[at + 1..];
-        if after
-            .iter()
-            .any(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
-        {
+        if after.iter().any(|(e, _, _)| is_start(e)) {
             return None;
         }
         // The run that was awaited ended with a record that cannot be read: no start comes for it, and the worker is held until the
@@ -1148,7 +1190,7 @@ impl Keeper {
     /// anew.
     fn is_over(ours: &session::domain::StartWanted, after: &[Caused]) -> bool {
         let made = after.iter().any(|(e, _, _)| match e {
-            SessionEvent::StartMade(m) => m.launch.run == ours.run,
+            SessionEvent::StartMade(m) => !m.again && m.launch.run == ours.run,
             _ => false,
         });
         let gone = after.iter().any(|(e, _, _)| match e {
@@ -1207,7 +1249,7 @@ impl Keeper {
             return Some(Err(closed));
         }
         let made = after.iter().find_map(|(e, _, _)| match e {
-            SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
+            SessionEvent::StartMade(m) if !m.again && m.launch.run == ours.run => Some(m.clone()),
             _ => None,
         });
         if let Some(made) = made {
@@ -1302,7 +1344,7 @@ impl Keeper {
         let since = events
             .iter()
             .rev()
-            .find(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
+            .find(|(e, _, _)| is_start(e))
             .map_or(0, |(_, at, _)| *at);
         Some(WorkerFailure::Refused(Box::new(WorkerRefusal {
             code: "worker-in-use".to_owned(),
@@ -1418,10 +1460,7 @@ impl Keeper {
                 resent += 1;
             }
             if mine.is_none() && !sent_for.contains(&n) && !over && read_for_a_resume(n, &plain) {
-                let wanted = plain
-                    .iter()
-                    .filter(|e| matches!(e, SessionEvent::StartWanted(_)))
-                    .count();
+                let wanted = plain.iter().filter(|e| is_start(e)).count();
                 // The resume is sent once for each session that is the worker's present one: a clear that crosses with it ends the
                 // session that the resume was for, and the worker's next session is asked again.
                 if n == first || wanted == 0 {
@@ -1438,7 +1477,7 @@ impl Keeper {
                         .client()
                         .resume_worker(root(worker))
                         .may_miss(may_miss)
-                        .send(id, LIMIT)
+                        .send_with(angzarr_embedded::SendOptions::new(id).within(LIMIT))
                         .await
                         .map_err(unavailable)?
                     {
@@ -1516,7 +1555,10 @@ impl Keeper {
         let worker = worker.to_owned();
         let call = call.clone();
         let stop_within = (self.stop_wait)();
-        let until = now().checked_add(stop_within).unwrap_or(Timestamp::MAX);
+        let until = self
+            .now()
+            .checked_add(stop_within)
+            .unwrap_or(Timestamp::MAX);
         let had_run = self
             .present_state(&worker)
             .await?
@@ -1526,7 +1568,7 @@ impl Keeper {
             .stop_worker(root(&worker))
             .caller(person)
             .until(until)
-            .send(command(&call, "stop"), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(command(&call, "stop")).within(LIMIT))
             .await
             .map_err(unavailable)?
         {
@@ -1559,7 +1601,7 @@ impl Keeper {
             .client()
             .clear_worker(root(&worker))
             .caller(person)
-            .send(command(&call, "clear"), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(command(&call, "clear")).within(LIMIT))
             .await
             .map_err(unavailable)?
         {
@@ -1588,7 +1630,10 @@ impl Keeper {
         let worker = worker.to_owned();
         let call = call.clone();
         let stop_within = (self.stop_wait)();
-        let until = now().checked_add(stop_within).unwrap_or(Timestamp::MAX);
+        let until = self
+            .now()
+            .checked_add(stop_within)
+            .unwrap_or(Timestamp::MAX);
         match self
             .client()
             .close_worker(root(&worker))
@@ -1596,7 +1641,7 @@ impl Keeper {
             .caller(person)
             .with_children(with_children)
             .until(until)
-            .send(command(&call, "close"), LIMIT)
+            .send_with(angzarr_embedded::SendOptions::new(command(&call, "close")).within(LIMIT))
             .await
             .map_err(unavailable)?
         {
@@ -1675,7 +1720,9 @@ impl Keeper {
                     .client()
                     .resume_worker(root(&worker))
                     .may_miss(may_miss)
-                    .send(command(&call, "resume"), LIMIT)
+                    .send_with(
+                        angzarr_embedded::SendOptions::new(command(&call, "resume")).within(LIMIT),
+                    )
                     .await
                     .map_err(unavailable)?
                 {
@@ -1694,7 +1741,9 @@ impl Keeper {
                 match self
                     .client()
                     .set_store_aside(root(&worker))
-                    .send(command(&call, "aside"), LIMIT)
+                    .send_with(
+                        angzarr_embedded::SendOptions::new(command(&call, "aside")).within(LIMIT),
+                    )
                     .await
                     .map_err(unavailable)?
                 {
@@ -1814,6 +1863,7 @@ mod tests {
         assert_eq!(since_of(std::slice::from_ref(&opened)), 77);
         let wanted = (
             SessionEvent::StartWanted(StartWanted {
+                again: false,
                 run: "w.1.2".into(),
                 why: StartWhy::Resume,
                 opening,
@@ -1835,6 +1885,54 @@ mod tests {
     }
 
     #[test]
+    fn a_start_that_is_wanted_once_more_is_no_new_start_for_the_age_or_the_run_lines() {
+        use session::domain::StartWanted;
+        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+        let opening = Opening {
+            name: "w.1".into(),
+            worker: "w".into(),
+            kind: Kind::Own,
+            role: "r".into(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: "/p".into(),
+            directory: "/p".into(),
+            own_directory: false,
+            branch: String::new(),
+        };
+        let wanted = |again: bool, run: &str| {
+            SessionEvent::StartWanted(StartWanted {
+                again,
+                run: run.into(),
+                why: StartWhy::Resume,
+                opening: opening.clone(),
+                setup: Setup {
+                    program: String::new(),
+                    model: String::new(),
+                    effort: String::new(),
+                },
+                yes: false,
+                may_miss: false,
+                conversation: String::new(),
+                resumes_cut_turn: false,
+                until: Default::default(),
+            })
+        };
+        let first = wanted(false, "w.1.1");
+        let once_more = wanted(true, "w.1.1");
+        assert_eq!(
+            since_of(&[(first.clone(), 90), (once_more.clone(), 500)]),
+            90,
+            "the renewal is no new age"
+        );
+        assert_eq!(
+            [first, once_more].iter().filter(|e| is_start(e)).count(),
+            1,
+            "the renewal is no second start"
+        );
+    }
+
+    #[test]
     fn a_second_awaited_start_is_looked_at_from_its_own_await_and_not_from_the_first() {
         use session::domain::{StartAwaited, StartWanted, StopAsked};
         use words_v2::domain::{Kind, Opening, Setup, StartWhy};
@@ -1847,6 +1945,7 @@ mod tests {
             })
         };
         let wanted = SessionEvent::StartWanted(StartWanted {
+            again: false,
             run: "w.1.1".into(),
             why: StartWhy::Resume,
             opening: Opening {
@@ -1973,6 +2072,87 @@ mod tests {
     }
 
     #[test]
+    fn a_resume_waits_while_the_damage_that_the_session_has_is_not_yet_on_the_worker() {
+        use session::domain::{Cause, RunEnded, StartWanted};
+        use words_v2::domain::Ending;
+        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+        use worker_v2::domain::{StoreDamaged, StoreSetAside};
+        let wanted = SessionEvent::StartWanted(StartWanted {
+            again: false,
+            run: "w.1.2".into(),
+            why: StartWhy::Resume,
+            opening: Opening {
+                name: "w.1".into(),
+                worker: "w".into(),
+                kind: Kind::Own,
+                role: "r".into(),
+                orchestrator: String::new(),
+                orchestrator_in_container: false,
+                project: "/p".into(),
+                directory: "/p".into(),
+                own_directory: false,
+                branch: String::new(),
+            },
+            setup: Setup {
+                program: String::new(),
+                model: String::new(),
+                effort: String::new(),
+            },
+            yes: false,
+            may_miss: false,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until: Default::default(),
+        });
+        let ended = |run: &str, damaged: bool| {
+            SessionEvent::RunEnded(RunEnded {
+                run: run.into(),
+                how: Ending::RunnerLost,
+                code: 0,
+                signal: 0,
+                cause: Cause::Crash,
+                when: Timestamp::UNIX_EPOCH,
+                turn_cut: false,
+                plans: false,
+                next_try: Timestamp::UNIX_EPOCH,
+                settled: Vec::new(),
+                owed_again: Vec::new(),
+                store_damaged: damaged,
+                unreadable: String::new(),
+                turn_completed: false,
+                problem: String::new(),
+            })
+        };
+        let damaged = |run: &str| {
+            WorkerEvent::StoreDamaged(StoreDamaged {
+                run: run.into(),
+                ..Default::default()
+            })
+        };
+        let aside = WorkerEvent::StoreSetAside(StoreSetAside::default());
+        assert!(
+            damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[]),
+            "the end is recorded, the worker has not heard: wait"
+        );
+        assert!(
+            !damage_not_yet_on_the_worker(&[ended("w.1.1", false)], &[]),
+            "a plain end has nothing to wait for"
+        );
+        assert!(
+            !damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[damaged("w.1.1")]),
+            "the worker holds it: it refuses by itself"
+        );
+        assert!(
+            !damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[damaged("w.1.1"), aside]),
+            "set aside: the worker heard, and the resume goes on"
+        );
+        assert!(
+            !damage_not_yet_on_the_worker(&[ended("w.1.1", true), wanted], &[]),
+            "a start after the end: the run is another"
+        );
+    }
+
+    #[test]
     fn a_resume_is_not_sent_into_a_session_whose_opening_is_not_read_yet() {
         use session::domain::StartWanted;
         use words_v2::domain::{Kind, Opening, Setup, StartWhy};
@@ -1985,6 +2165,7 @@ mod tests {
             "no session is no opening to wait for"
         );
         let wanted = SessionEvent::StartWanted(StartWanted {
+            again: false,
             run: "w.2.1".into(),
             why: StartWhy::Resume,
             opening: Opening {

@@ -4,13 +4,10 @@
 //! and the moments of the tests are in the crate `worker-test-support`.
 
 mod body;
-mod conversation;
 mod door;
 mod ending;
 mod ids;
 mod lock;
-mod mode;
-mod model;
 pub mod outside;
 mod person;
 mod record;
@@ -24,13 +21,10 @@ pub use body::{
     AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, StartError, StartOrder,
     WorkerAt, PROTOCOL,
 };
-pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
 pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, RunDoor, Tool, ToolAnswer, WorkerInfo};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, WorkerName, IN_CONTAINER};
 pub use lock::{Held, RunnerLock, Taken};
-pub use mode::{Mode, ModeReader};
-pub use model::{Model, ModelFailure};
 pub use person::{
     DaemonStopped, Entry, EntryDetail, EntryDone, EntryKind, LibraryChange, LibraryChangeRecorded,
     LibraryFile, LibraryObserved, PersonFailure, PersonKeeper, Refusal, Reply, Retitled, Setting,
@@ -79,11 +73,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CannotEnd {
             pid: 4242,
             ext_err_txt: "operation not permitted".into(),
-        }),
-        Box::new(ModelFailure::UsageLimit { lifts_at: None }),
-        Box::new(ModelFailure::NoLogin),
-        Box::new(ModelFailure::Failed {
-            why: "the program timed out".into(),
         }),
     ]
 }

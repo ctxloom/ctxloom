@@ -567,13 +567,7 @@ impl BoxStart for OneOffBox {
             }
             .bring_and_settle();
             lines.extend(brought.lines.iter().map(|l| self.told(l)));
-            match tree.end(
-                &*self.trees,
-                &self.fs,
-                &self.git,
-                &self.rule,
-                brought.stays.as_deref(),
-            ) {
+            match tree.end(&*self.trees, &self.fs, &self.git, &self.rule, &brought) {
                 Ended::Gone => {}
                 Ended::Kept { line, .. } => lines.push(self.told(&line)),
             }

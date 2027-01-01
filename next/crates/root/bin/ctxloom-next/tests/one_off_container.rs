@@ -824,77 +824,115 @@ fn a_repository_that_the_agent_made_in_its_tree_with_a_filter_is_not_entered_by_
     );
 }
 
-/// Links in the places of the project's own version control that the box can write: the clean-up takes them away and names them, and
-/// what they pointed at (a file of the person's) is as it was.
+/// What the agent plants in version control. The project's own is read-only as a whole: a link in its `logs` or its `refs` cannot be
+/// made. In its own repository it can make links, and the bring-in follows none: what they pointed at (a file of the person's) is as it
+/// was, and what it committed comes onto its branch all the same.
 #[test]
 #[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
-fn a_link_that_the_agent_put_in_logs_or_refs_is_taken_away_and_what_it_pointed_at_is_untouched() {
+fn a_link_that_the_agent_put_in_logs_or_refs_is_not_made_in_the_project_and_not_followed_in_its_own_repository(
+) {
     let Some(images) = images() else { return };
     let _alone = alone(&images);
     let mut world = world(&images);
     let (victim_logs, victim_refs) = (
-        world.d.home.join("victim-logs.txt"),
+        world.d.home.join("victim-logs"),
         world.d.home.join("victim-refs.txt"),
     );
-    for v in [&victim_logs, &victim_refs] {
-        std::fs::write(v, "precious\n").expect("a file of the person's");
-    }
+    std::fs::create_dir_all(&victim_logs).expect("a directory of the person's");
+    std::fs::write(victim_logs.join("ctxloom-name"), "precious\n").expect("a file of the person's");
+    std::fs::write(&victim_refs, "precious\n").expect("a file of the person's");
     let common = world.d.project.join(".git");
     let scripts = [
+        "echo notes > notes.md && git add notes.md && git -c user.name=a -c user.email=a@b.c commit -qm notes".to_owned(),
         format!(
-            "mkdir -p {c}/logs/refs/heads && rm -f {c}/logs/refs/heads/main && ln -s {v} {c}/logs/refs/heads/main",
-            c = common.display(),
+            "d=$(git rev-parse --git-dir) && mkdir -p $d/logs/refs/heads && rm -rf $d/logs/refs/heads/ctxloom && ln -s {v} $d/logs/refs/heads/ctxloom",
             v = victim_logs.display()
         ),
         format!(
-            "ln -s {v} {c}/refs/heads/planted",
-            c = common.display(),
+            "d=$(git rev-parse --git-dir) && ln -s {v} $d/refs/heads/linked",
             v = victim_refs.display()
         ),
+        // The project's own version control is read-only inside: neither of these can be made.
+        format!(
+            "ln -s /nowhere {c}/logs/refs/heads/planted",
+            c = common.display()
+        ),
+        format!("ln -s /nowhere {c}/refs/heads/planted", c = common.display()),
     ];
     let (events, said) = planted(&mut world, &scripts);
-    assert_eq!(shelled_ok(&events), vec![true, true], "{events:?}");
-    for v in [&victim_logs, &victim_refs] {
-        assert_eq!(
-            std::fs::read_to_string(v).expect("still there"),
-            "precious\n",
-            "{v:?}: {said}"
-        );
-    }
+    assert_eq!(
+        shelled_ok(&events),
+        vec![true, true, true, false, false],
+        "{events:?}"
+    );
     for link in [
-        common.join("logs/refs/heads/main"),
+        common.join("logs/refs/heads/planted"),
         common.join("refs/heads/planted"),
     ] {
-        let is_link = std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink());
-        assert!(!is_link, "{link:?} is still a link: {said}");
+        assert!(
+            std::fs::symlink_metadata(&link).is_err(),
+            "{link:?}: {said}"
+        );
     }
+    assert_eq!(
+        std::fs::read_to_string(victim_logs.join("ctxloom-name")).expect("still there"),
+        "precious\n",
+        "{said}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&victim_refs).expect("still there"),
+        "precious\n",
+        "{said}"
+    );
+    // What it committed is on its branch, and the box's repository has gone, links and all.
+    let branch = git(&world.d.project, &["branch", "--list", "ctxloom/*"]);
+    let name = branch.trim_start_matches(['*', '+', ' ']).to_owned();
+    assert_eq!(
+        git(&world.d.project, &["show", &format!("{name}:notes.md")]),
+        "notes",
+        "{said}"
+    );
     assert!(
-        said.contains("planted") || said.contains("link"),
-        "named: {said}"
+        !world.d.data.join("boxes").exists()
+            || std::fs::read_dir(world.d.data.join("boxes")).map_or(0, Iterator::count) == 0,
+        "{said}"
     );
 }
 
-/// A rebase that the agent left (its list has an `exec` line): nobody goes on in the tree unwarned and nothing runs outside; the tree
-/// stays and the exec line is named.
+/// A rebase that the agent left half done (its list has an `exec` line): nothing is run outside, its list is never read, and the tree
+/// stays with what it committed; the end says that a rebase was half done.
 #[test]
 #[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
-fn a_half_done_rebase_with_an_exec_line_keeps_the_tree_runs_nothing_and_names_the_line() {
+fn a_half_done_rebase_with_an_exec_line_keeps_the_tree_runs_nothing_and_says_so() {
     let Some(images) = images() else { return };
     let _alone = alone(&images);
     let mut world = world(&images);
     let marker = world.d.data.join("exec-ran");
-    let script = format!(
-        "d=$(git rev-parse --git-dir) && mkdir -p $d/rebase-merge && printf 'exec touch {m}\\n' > $d/rebase-merge/git-rebase-todo && git rev-parse HEAD > $d/rebase-merge/onto && echo refs/heads/x > $d/rebase-merge/head-name",
-        m = marker.display()
-    );
-    let (events, said) = planted(&mut world, &[script]);
-    assert_eq!(shelled_ok(&events), vec![true], "{events:?}");
+    let scripts = [
+        "echo notes > notes.md && git add notes.md && git -c user.name=a -c user.email=a@b.c commit -qm notes".to_owned(),
+        format!(
+            "d=$(git rev-parse --git-dir) && mkdir -p $d/rebase-merge && printf 'exec touch {m}\\n' > $d/rebase-merge/git-rebase-todo && git rev-parse HEAD > $d/rebase-merge/onto && echo refs/heads/x > $d/rebase-merge/head-name",
+            m = marker.display()
+        ),
+    ];
+    let (events, said) = planted(&mut world, &scripts);
+    assert_eq!(shelled_ok(&events), vec![true, true], "{events:?}");
     assert!(!marker.exists(), "the exec line ran outside the box");
-    assert!(said.contains("exec touch"), "the line is named: {said}");
+    assert!(said.contains("a rebase was half done"), "{said}");
+    assert!(
+        !said.contains("exec touch"),
+        "its list is never read: {said}"
+    );
     assert_eq!(
         git(&world.d.project, &["worktree", "list"]).lines().count(),
         2,
         "the tree stays: {said}"
+    );
+    let branch = git(&world.d.project, &["branch", "--list", "ctxloom/*"]);
+    let name = branch.trim_start_matches(['*', '+', ' ']).to_owned();
+    assert_eq!(
+        git(&world.d.project, &["show", &format!("{name}:notes.md")]),
+        "notes"
     );
 }
 

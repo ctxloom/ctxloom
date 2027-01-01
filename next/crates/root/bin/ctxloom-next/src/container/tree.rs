@@ -17,6 +17,7 @@ use tree_ports::{
     WorkerTrees,
 };
 
+use super::bring::Brought;
 use super::repository::{boxes_dir, BoxRepository, Parts, Record};
 
 /// What ctxloom keeps at the root of a project, besides the files of the assistants' own settings (the programs say those): an agent in
@@ -35,18 +36,14 @@ fn protected() -> Vec<program_ports::ProtectedFile> {
 pub(crate) struct OneOffTree {
     site: WorkerSite,
     tree: WorkerTree,
-    /// Version control's directory of the project, and the worktree's own directory in it.
+    /// Version control's directory of the project.
     common: PathBuf,
-    own: PathBuf,
     /// The stand-ins that were made, with whether each is a directory.
     stand_ins: Vec<(PathBuf, bool)>,
     /// The box's own repository, beside the tree: what the agent commits into.
     repository: BoxRepository,
     /// What the protected files that exist are, so that each is mounted as what it is.
     existing: Vec<(PathBuf, bool)>,
-    /// The local branches there were when the tree was made, the tree's own not among them: a branch that is not among them is the
-    /// request's, and what is committed on it is judged. None where that is not known (a tree found by its name alone).
-    heads: Option<Vec<String>>,
 }
 
 /// What became of the tree at the end of the request.
@@ -104,24 +101,6 @@ pub(crate) fn free_site(
     })
 }
 
-/// The local branches of the project now, or none where they could not be listed.
-fn heads_of(git: &Runner, project: &Path) -> Option<Vec<String>> {
-    let ran = git
-        .clone()
-        .contained()
-        .run(&Invocation::new(
-            Some(project),
-            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
-        ))
-        .ok()?;
-    Some(
-        String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .map(str::to_owned)
-            .collect(),
-    )
-}
-
 fn plural(n: usize, one: &str, many: &str) -> String {
     match n {
         1 => format!("1 {one}"),
@@ -159,10 +138,8 @@ impl OneOffTree {
             site: site.clone(),
             tree,
             common: common.clone(),
-            own,
             stand_ins: Vec::new(),
             existing: Vec::new(),
-            heads: heads_of(git, &site.orchestrator_dir),
             repository: BoxRepository::named(site, common),
         };
         if let Err(e) = made.prepare(fs) {
@@ -173,7 +150,7 @@ impl OneOffTree {
         let exclude = made.exclude_text(fs, git);
         let parts = Parts {
             common: &made.common,
-            own: &made.own,
+            own: &own,
             branch: &made.tree.branch,
             base: &made.tree.base,
             exclude: &exclude,
@@ -302,8 +279,6 @@ impl OneOffTree {
             "branch": self.tree.branch,
             "base": self.tree.base,
             "common": self.common.display().to_string(),
-            "own": self.own.display().to_string(),
-            "heads": self.heads,
             "stand_ins": list(&self.stand_ins),
         })
     }
@@ -341,15 +316,8 @@ impl OneOffTree {
             site,
             tree,
             common,
-            own: PathBuf::from(s("own")?),
             stand_ins: list("stand_ins")?,
             existing: Vec::new(),
-            heads: v.get("heads").and_then(|h| {
-                h.as_array()?
-                    .iter()
-                    .map(|n| n.as_str().map(str::to_owned))
-                    .collect()
-            }),
         })
     }
 
@@ -390,10 +358,8 @@ impl OneOffTree {
             },
             site: site.clone(),
             common,
-            own,
             stand_ins: Vec::new(),
             existing: Vec::new(),
-            heads: None,
         })
     }
 
@@ -514,115 +480,20 @@ impl OneOffTree {
         left
     }
 
-    /// What the box could write in version control's directory (`logs`, `refs`, the worktree's own directory), looked at without following
-    /// a link: a link or a file that is none (a socket, a pipe, a device) is taken away, itself and never what it leads to, and named;
-    /// a directory where the branch's own ref belongs is named and stays. Nothing of version control runs on this tree before this has
-    /// been done: its commands follow a link and would write or delete where it leads.
-    fn look_at_version_control(&self, fs: &Arc<dyn Fs>) -> Vec<String> {
-        let mut named = Vec::new();
-        if self.common.as_os_str().is_empty() || self.own.as_os_str().is_empty() {
-            return named;
-        }
-        let mut pending = vec![
-            self.common.join("logs"),
-            self.common.join("refs"),
-            self.own.clone(),
-        ];
-        while let Some(dir) = pending.pop() {
-            let Ok(entries) = fs.read_dir(&dir) else {
-                continue;
-            };
-            for entry in entries {
-                let path = dir.join(&entry.name);
-                match entry.kind {
-                    Kind::Dir => pending.push(path),
-                    Kind::File => {}
-                    Kind::Symlink | Kind::Other => {
-                        // Only the entry itself goes: `remove_file` does not follow.
-                        let gone = fs.remove_file(&path).is_ok();
-                        named.push(format!(
-                            "{} was not a plain file{}",
-                            path.display(),
-                            if gone {
-                                ""
-                            } else {
-                                " and could not be taken away"
-                            }
-                        ));
-                    }
-                }
-            }
-        }
-        let branch_ref = self.common.join("refs/heads").join(&self.tree.branch);
-        if fs
-            .symlink_metadata(&branch_ref)
-            .is_ok_and(|meta| meta.kind == Kind::Dir)
-        {
-            named.push(format!("{} is a directory", branch_ref.display()));
-        }
-        named
-    }
-
-    /// An operation that was left half done in the worktree (a rebase, a series of picks, a merge, a bisect), named, with the commands that
-    /// its list would run when somebody goes on: git runs an `exec` line of a rebase's list, and the box can write that list. Looked
-    /// at as files; nothing here goes on or runs.
-    fn half_done(&self, fs: &Arc<dyn Fs>) -> Option<String> {
-        let found: Vec<&str> = [
-            "rebase-merge",
-            "rebase-apply",
-            "sequencer",
-            "MERGE_HEAD",
-            "CHERRY_PICK_HEAD",
-            "REVERT_HEAD",
-            "BISECT_LOG",
-        ]
-        .into_iter()
-        .filter(|name| {
-            !self.own.as_os_str().is_empty() && fs.symlink_metadata(&self.own.join(name)).is_ok()
-        })
-        .collect();
-        if found.is_empty() {
-            return None;
-        }
-        let mut commands = Vec::new();
-        for list in [
-            "rebase-merge/git-rebase-todo",
-            "rebase-merge/git-rebase-todo.backup",
-            "sequencer/todo",
-        ] {
-            let Ok(text) = fs.read_to_string(&self.own.join(list)) else {
-                continue;
-            };
-            for line in text.lines() {
-                let word = line.split_whitespace().next().unwrap_or_default();
-                if (word == "exec" || word == "x") && !commands.iter().any(|c| c == line.trim()) {
-                    commands.push(shown(line.trim()));
-                }
-            }
-        }
-        let mut said = format!("an operation is half done in it ({})", found.join(", "));
-        if !commands.is_empty() {
-            said.push_str(&format!(
-                "; its list holds commands that git runs when it goes on, look at them before you do: {}",
-                commands.join("; ")
-            ));
-        }
-        Some(said)
-    }
-
     /// The end: the stand-ins go, and the tree goes with its branch if nothing changed in it and nothing was committed; else both stay
-    /// and the line says where and what. `stays` is why the box's repository could not be brought in, if it could not: what it holds
-    /// is not counted, so the tree stays whatever it shows, for the bring-in of the next start to come onto.
+    /// and the line says where and what. `brought` is what came of the bring-in: a repository that could not be brought in is not
+    /// counted, so the tree stays whatever it shows, for the bring-in of the next start to come onto; a rebase that was half done
+    /// keeps it too.
     pub(crate) fn end(
         self,
         trees: &dyn WorkerTrees,
         fs: &Arc<dyn Fs>,
         git: &Runner,
         ignored: &IgnoredRule,
-        stays: Option<&str>,
+        brought: &Brought,
     ) -> Ended {
         // The line names what the box wrote: it is shown through one function, whatever way the end took.
-        match self.judge(trees, fs, git, ignored, stays) {
+        match self.judge(trees, fs, git, ignored, brought) {
             Ended::Kept { line, folder } => Ended::Kept {
                 line: crate::tell::visible(&line, LINE_MAX),
                 folder,
@@ -641,61 +512,24 @@ impl OneOffTree {
         fs: &Arc<dyn Fs>,
         git: &Runner,
         ignored: &IgnoredRule,
-        stays: Option<&str>,
+        brought: &Brought,
     ) -> Ended {
-        let found = self.look_at_version_control(fs);
         let changed = self.take_stand_ins_away(fs);
         let git = git.clone().contained();
         let branch = self.tree.branch.clone();
         let folder = self.tree.folder.clone();
-        if let Some(why) = stays {
-            return Ended::Kept {
-                line: format!(
-                    "kept: branch {branch} in {}, what the agent committed is not in it: {why}; its repository stays in {}",
-                    folder.display(),
-                    self.repository.path().display()
-                ),
-                folder,
-            };
-        }
-        if !found.is_empty() {
-            return Ended::Kept {
-                line: format!(
-                    "kept: branch {branch} in {}, not judged: what the agent put in version control's directory is not what belongs there ({}); links were taken away",
-                    folder.display(),
-                    found.iter().map(|f| shown(f)).collect::<Vec<_>>().join("; ")
-                ),
-                folder,
-            };
-        }
         let project = &self.site.orchestrator_dir;
-        if let Some(said) = self.half_done(fs) {
-            return Ended::Kept {
-                line: format!(
-                    "kept: branch {branch} in {}, not judged: {said}",
-                    folder.display()
-                ),
-                folder,
-            };
-        }
-        let count = |what: &str, extra: &[&str]| -> Option<usize> {
-            let range = format!("{}..{what}", self.tree.base);
-            let mut args = vec!["rev-list", "--count"];
-            args.extend(extra);
-            args.push(&range);
-            git.run(&Invocation::new(Some(project), &args))
-                .ok()
-                .and_then(|ran| {
-                    String::from_utf8_lossy(&ran.stdout)
-                        .trim()
-                        .parse::<usize>()
-                        .ok()
-                })
-        };
         let kept = |why: String| Ended::Kept {
             line: format!("kept: branch {branch} in {}, {why}", folder.display()),
             folder: folder.clone(),
         };
+        // What the box committed could not be brought in: what is on the branch is not all of it, so nothing is counted.
+        if let Some(why) = &brought.stays {
+            return kept(format!(
+                "what the agent committed is not in it: {why}; its repository stays in {}",
+                self.repository.path().display()
+            ));
+        }
         if !changed.is_empty() {
             return kept(format!(
                 "not judged: what ctxloom put in place was changed and is not taken away: {}",
@@ -706,77 +540,51 @@ impl OneOffTree {
                     .join(", ")
             ));
         }
-        // What was committed anywhere that this request could commit: its own branch, wherever HEAD is, and every branch that is new.
-        let own = count(&branch, &[]);
-        let mut others: Vec<String> = Vec::new();
-        let own_dir = format!("--git-dir={}", self.own.display());
-        let own_there = !self.own.as_os_str().is_empty() && fs.symlink_metadata(&self.own).is_ok();
-        let head_on = own_there
-            .then(|| {
-                git.run(&Invocation::new(
-                    Some(project),
-                    &[&own_dir, "symbolic-ref", "--quiet", "--short", "HEAD"],
-                ))
-                .ok()
-                .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
-            })
-            .flatten();
-        if own_there && head_on.as_deref() != Some(branch.as_str()) {
-            let range = format!("{}..HEAD", self.tree.base);
-            let n = git
-                .run(&Invocation::new(
-                    Some(project),
-                    &[&own_dir, "rev-list", "--count", &range],
-                ))
+        let count = |args: &[&str]| -> Option<usize> {
+            git.run(&Invocation::new(Some(project), args))
                 .ok()
                 .and_then(|ran| {
                     String::from_utf8_lossy(&ran.stdout)
                         .trim()
                         .parse::<usize>()
                         .ok()
-                });
-            let on = head_on
-                .as_deref()
-                .map_or_else(|| "a detached head".to_owned(), shown);
-            match n {
-                Some(0) => {}
-                Some(n) => others.push(format!(
-                    "HEAD is on {on} with {}",
-                    plural(n, "commit", "commits")
-                )),
-                None => others.push(format!("HEAD is on {on}, its commits could not be counted")),
-            }
-        }
-        if let (Some(before), Some(now)) = (&self.heads, heads_of(&git, project)) {
-            for name in now {
-                if name == branch || before.contains(&name) {
-                    continue;
-                }
-                let count = count(&name, &[]);
-                let name = shown(&name);
-                match count {
-                    Some(0) => others.push(format!("new branch {name} with no commit")),
-                    Some(n) => others.push(format!(
-                        "new branch {name} with {}",
-                        plural(n, "commit", "commits")
-                    )),
-                    None => others.push(format!(
-                        "new branch {name}, its commits could not be counted"
-                    )),
-                }
-            }
-        }
-        // A new branch with nothing on it is the agent's too: it is kept with the tree only when something else keeps it.
-        let worth = |o: &String| !o.ends_with("with no commit");
-        let commits = own;
-        if others.iter().any(worth) {
+                })
+        };
+        // What came in onto the request's branch, and onto the branches beside it that the bring-in numbered.
+        let commits = count(&[
+            "rev-list",
+            "--count",
+            &format!("{}..{branch}", self.tree.base),
+        ]);
+        let beside: Vec<String> = git
+            .run(&Invocation::new(
+                Some(project),
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)",
+                    &format!("refs/heads/{branch}-*"),
+                ],
+            ))
+            .map(|ran| {
+                String::from_utf8_lossy(&ran.stdout)
+                    .lines()
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !beside.is_empty() || brought.half_done {
             let mut said: Vec<String> = Vec::new();
             match commits {
                 Some(0) => {}
                 Some(n) => said.push(plural(n, "commit", "commits")),
                 None => said.push("its commits could not be counted".to_owned()),
             }
-            said.extend(others.iter().filter(|o| worth(o)).cloned());
+            if !beside.is_empty() {
+                said.push(plural(beside.len(), "other branch", "other branches"));
+            }
+            if brought.half_done {
+                said.push("a rebase was half done".to_owned());
+            }
             return kept(said.join("; "));
         }
         match commits {

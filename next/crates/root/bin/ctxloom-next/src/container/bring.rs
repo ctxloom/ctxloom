@@ -45,6 +45,8 @@ impl Default for Limits {
 pub(crate) struct Brought {
     pub lines: Vec<String>,
     pub stays: Option<String>,
+    /// An operation of the box was left half done (a rebase): its tree is kept, whatever else it shows.
+    pub half_done: bool,
 }
 
 /// What a second box does, as the shell of the image runs it (`sh -c SCRIPT sh MODE REPOSITORY BRANCH LAST`): it names where the
@@ -145,8 +147,8 @@ impl Bring<'_> {
             Ok(lock) => lock,
             Err(why) => {
                 return Brought {
-                    lines: Vec::new(),
                     stays: Some(why),
+                    ..Brought::default()
                 }
             }
         };
@@ -222,6 +224,7 @@ impl Bring<'_> {
         // The agent's own branch, first and alone.
         let (report, bundle) = self.second_box("own", &last, b"", &scratch)?;
         if report.half_done {
+            brought.half_done = true;
             brought.lines.push(
                 "a rebase was half done in its repository; its files and commits are there"
                     .to_owned(),

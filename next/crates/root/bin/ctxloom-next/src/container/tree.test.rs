@@ -17,6 +17,7 @@ use test_dir::TestDir;
 use tree_ports::{IgnoredRule, WorkerSite};
 
 use super::{free_site, Ended, OneOffTree};
+use crate::container::bring::Brought;
 
 struct World {
     root: TestDir,
@@ -304,7 +305,13 @@ fn a_project_with_no_version_control_or_no_commit_is_refused_with_the_commands_t
 }
 
 fn end(w: &World, tree: OneOffTree) -> Ended {
-    tree.end(&w.trees, &w.fs, &w.git, &IgnoredRule::default(), None)
+    tree.end(
+        &w.trees,
+        &w.fs,
+        &w.git,
+        &IgnoredRule::default(),
+        &Brought::default(),
+    )
 }
 
 #[test]
@@ -499,134 +506,79 @@ fn the_request_s_tree_and_branch_have_a_short_readable_name_that_is_not_the_sess
     );
 }
 
-fn common_of(w: &World, project: &Path) -> PathBuf {
-    w.fs.canonicalize(&project.join(".git")).unwrap()
+/// Branches that came in beside the request's own (numbered) keep the tree, and the line counts them; the tree of a request whose box
+/// left a rebase half done stays too, and says so.
+#[test]
+fn branches_that_came_in_beside_its_own_keep_the_tree_and_a_rebase_half_done_keeps_it_too() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    // As the bring-in makes them: numbered beside the request's own, with a commit that the request's base does not have.
+    w.run(
+        &project,
+        &["branch", "ctxloom/swift-otter-2", "ctxloom/swift-otter"],
+    );
+    w.run(&project, &["switch", "-q", "ctxloom/swift-otter-2"]);
+    w.put(&project.join("other.txt"), "o\n");
+    w.run(&project, &["add", "other.txt"]);
+    w.run(&project, &["commit", "-q", "-m", "on the other"]);
+    w.run(&project, &["switch", "-q", "main"]);
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("kept: {ended:?}")
+    };
+    assert!(line.contains("1 other branch"), "{line}");
+
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let said = Brought {
+        half_done: true,
+        ..Brought::default()
+    };
+    let ended = tree.end(&w.trees, &w.fs, &w.git, &IgnoredRule::default(), &said);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("kept: {ended:?}")
+    };
+    assert!(line.contains("a rebase was half done"), "{line}");
 }
 
+/// What the agent put in its own repository (a hook, a program for the file system's monitor, a link where the log goes) runs nothing
+/// and is followed nowhere when the request ends: git outside never runs in it.
 #[test]
-fn a_link_that_the_box_put_in_the_logs_does_not_reach_a_file_of_the_person_when_the_tree_is_ended()
-{
+fn nothing_the_box_planted_in_its_repository_runs_or_is_followed_when_the_request_ends() {
     use std::os::unix::fs::symlink;
     let w = world();
     let project = w.project();
     let tree = w.make(&project);
-    let folder = tree.work_dir().to_path_buf();
-    // The box replaces the directory of the branch's reflog by a link to a directory of the person's, where a file has the branch's name.
+    let repository = tree.repository().path();
+    let marker = w.root.path().join("marker");
+    w.put(
+        &repository.join("hooks/reference-transaction"),
+        &format!("#!/bin/sh\ntouch {}\n", marker.display()),
+    );
+    let config = repository.join("config");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str(&format!(
+        "[core]\n\tfsmonitor = touch {0}\n\thooksPath = {1}\n[alias]\n\tstatus = !touch {0}\n",
+        marker.display(),
+        repository.join("hooks").display()
+    ));
+    std::fs::write(&config, text).unwrap();
     let victim = w.root.path().join("persons-notes");
     w.put(&victim.join("swift-otter"), "keep me\n");
-    let logs = common_of(&w, &project).join("logs/refs/heads/ctxloom");
+    let logs = repository.join("logs/refs/heads/ctxloom");
     std::fs::create_dir_all(logs.parent().unwrap()).unwrap();
-    let _ = std::fs::remove_dir_all(&logs);
     symlink(&victim, &logs).unwrap();
+    // The request has something that stays, so that the end looks at the tree as far as it does.
+    w.put(&tree.work_dir().join("a.txt"), "edited\n");
     let ended = end(&w, tree);
+    assert!(matches!(ended, Ended::Kept { .. }), "{ended:?}");
+    assert!(!marker.exists(), "a program of the box's repository ran");
     assert_eq!(
         std::fs::read_to_string(victim.join("swift-otter")).unwrap(),
-        "keep me\n",
-        "{ended:?}"
+        "keep me\n"
     );
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("a link in the logs is named: {ended:?}")
-    };
-    assert!(line.contains("logs/refs/heads/ctxloom"), "{line}");
-    // The link itself is taken away, so that nobody else's command follows it.
-    assert!(std::fs::symlink_metadata(&logs).is_err());
-    assert!(w.exists(&folder));
-}
-
-#[test]
-fn a_ref_that_is_a_link_or_a_directory_is_named_and_nothing_is_judged_on_it() {
-    use std::os::unix::fs::symlink;
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    let target = w.root.path().join("a-file-of-the-person");
-    w.put(&target, "0000\n");
-    let common = common_of(&w, &project);
-    let branch = common.join("refs/heads/ctxloom/swift-otter");
-    w.fs.remove_file(&branch).unwrap();
-    symlink(&target, &branch).unwrap();
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("{ended:?}")
-    };
-    assert!(line.contains("refs/heads/ctxloom/swift-otter"), "{line}");
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "0000\n");
-}
-
-#[test]
-fn a_directory_where_the_branch_s_ref_belongs_keeps_the_tree_and_is_named() {
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    let branch = common_of(&w, &project).join("refs/heads/ctxloom/swift-otter");
-    w.fs.remove_file(&branch).unwrap();
-    w.fs.create_dir_all(&branch, Mode::DIR).unwrap();
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("{ended:?}")
-    };
-    assert!(line.contains("refs/heads/ctxloom/swift-otter"), "{line}");
-}
-
-#[test]
-fn a_link_in_the_worktrees_own_directory_is_named_too() {
-    use std::os::unix::fs::symlink;
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    let own = common_of(&w, &project).join("worktrees/swift-otter");
-    let target = w.root.path().join("persons-head");
-    w.put(&target, "ref: refs/heads/main\n");
-    let _ = std::fs::remove_file(own.join("ORIG_HEAD"));
-    symlink(&target, own.join("ORIG_HEAD")).unwrap();
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("{ended:?}")
-    };
-    assert!(line.contains("ORIG_HEAD"), "{line}");
-    assert_eq!(
-        std::fs::read_to_string(&target).unwrap(),
-        "ref: refs/heads/main\n"
-    );
-}
-
-#[test]
-fn an_operation_left_half_done_keeps_the_tree_and_a_command_in_its_list_is_named() {
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    let own = common_of(&w, &project).join("worktrees/swift-otter");
-    let todo = own.join("rebase-merge/git-rebase-todo");
-    let mark = w.root.path().join("exec-ran");
-    w.put(
-        &todo,
-        &format!("pick 1234567 first\nexec touch {}\n", mark.display()),
-    );
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("{ended:?}")
-    };
-    assert!(line.contains("rebase"), "{line}");
-    assert!(line.contains("exec touch"), "{line}");
-    assert!(!w.exists(&mark));
-}
-
-#[test]
-fn a_rebase_with_nothing_to_run_in_its_list_is_still_kept_but_not_accused() {
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    let own = common_of(&w, &project).join("worktrees/swift-otter");
-    w.put(
-        &own.join("rebase-merge/git-rebase-todo"),
-        "pick 1234567 first\n",
-    );
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("{ended:?}")
-    };
-    assert!(line.contains("rebase"), "{line}");
-    assert!(!line.contains("exec"), "{line}");
 }
 
 #[test]
@@ -657,46 +609,6 @@ fn a_project_in_a_subdirectory_has_its_protected_files_there_too() {
     // The stand-ins stay out of version control inside, at both places.
     w.run_inside(&tree, &work, &["add", "-A"]);
     assert_eq!(w.run_inside(&tree, &work, &["status", "--porcelain"]), "");
-}
-
-#[test]
-fn a_commit_on_another_branch_than_the_trees_own_keeps_the_tree_and_names_it() {
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    let folder = tree.work_dir().to_path_buf();
-    w.run(&folder, &["switch", "-q", "-c", "feature"]);
-    w.put(&folder.join("b.txt"), "b\n");
-    w.run(&folder, &["add", "b.txt"]);
-    w.run(&folder, &["commit", "-q", "-m", "on feature"]);
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("kept: {ended:?}")
-    };
-    assert!(line.contains("feature"), "{line}");
-    assert!(line.contains("1 commit"), "{line}");
-    assert!(w.exists(&folder.join("b.txt")));
-    assert!(w
-        .run(&project, &["branch", "--list", "feature"])
-        .ends_with("feature"));
-}
-
-#[test]
-fn a_new_branch_with_a_commit_keeps_the_tree_though_the_head_went_back_to_its_own() {
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    let folder = tree.work_dir().to_path_buf();
-    w.run(&folder, &["switch", "-q", "-c", "scratch"]);
-    w.put(&folder.join("c.txt"), "c\n");
-    w.run(&folder, &["add", "c.txt"]);
-    w.run(&folder, &["commit", "-q", "-m", "on scratch"]);
-    w.run(&folder, &["switch", "-q", "ctxloom/swift-otter"]);
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("kept: {ended:?}")
-    };
-    assert!(line.contains("scratch"), "{line}");
 }
 
 #[test]
@@ -779,50 +691,6 @@ fn a_tree_whose_folder_was_removed_before_the_end_leaves_neither_branch_nor_a_fa
     let ended = end(&w, again);
     assert!(matches!(ended, Ended::Gone), "{ended:?}");
     assert_eq!(w.run(&project, &["branch", "--list", "ctxloom/*"]), "");
-}
-
-#[test]
-fn what_the_box_named_reaches_the_person_with_no_control_character_in_it() {
-    use std::os::unix::fs::symlink;
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    // An escape sign in the name of a link that the box put in version control's directory.
-    let logs = common_of(&w, &project).join("logs/refs/heads/ctxloom");
-    std::fs::create_dir_all(logs.parent().unwrap()).unwrap();
-    let _ = std::fs::remove_dir_all(&logs);
-    symlink("/nowhere", &logs).unwrap();
-    symlink("/nowhere", logs.with_file_name("a\x1b[31mred\x1b[0m")).unwrap();
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("{ended:?}")
-    };
-    assert!(!line.chars().any(char::is_control), "{line:?}");
-    assert!(
-        line.contains("\\x1b[31mred"),
-        "the link is still named: {line}"
-    );
-}
-
-#[test]
-fn a_command_of_a_half_done_rebase_with_an_escape_sign_in_it_is_named_and_shown_without_it() {
-    let w = world();
-    let project = w.project();
-    let tree = w.make(&project);
-    let own = common_of(&w, &project).join("worktrees/swift-otter");
-    w.put(
-        &own.join("rebase-merge/git-rebase-todo"),
-        "pick 1234567 first\nexec printf '\x1b[2J\x1b]0;owned\x07'\n",
-    );
-    let ended = end(&w, tree);
-    let Ended::Kept { line, .. } = &ended else {
-        panic!("{ended:?}")
-    };
-    assert!(!line.chars().any(char::is_control), "{line:?}");
-    assert!(
-        line.contains("\\x1b[2J"),
-        "the command is still named: {line}"
-    );
 }
 
 #[test]

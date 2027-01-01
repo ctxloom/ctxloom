@@ -102,7 +102,7 @@ impl Time for Stamped {
     }
 }
 
-fn timestamp(at: worker_rules::At) -> Timestamp {
+pub(crate) fn timestamp(at: worker_rules::At) -> Timestamp {
     Timestamp::UNIX_EPOCH
         .checked_add(at.since_epoch())
         .unwrap_or(Timestamp::UNIX_EPOCH)
@@ -434,6 +434,7 @@ impl NewCore {
             claims: self.claims.clone(),
             matter: Arc::clone(&self.matter),
             stop_wait: Arc::clone(&self.stop_wait),
+            clock: Arc::clone(&self.clock),
         })
     }
 

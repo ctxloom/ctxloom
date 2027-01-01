@@ -8,7 +8,7 @@ use angzarr_embedded::angzarr_bus::Backoff;
 use angzarr_embedded::SignedDuration;
 use angzarr_store_sqlite::connect;
 use angzarr_store_sqlite::sqlx::{self, Connection as _};
-use file_system::{Fs, Open};
+use file_system::{Fs, Kind, Open};
 use os::Mode;
 use std::sync::Arc;
 use worker_host::Places;
@@ -112,7 +112,15 @@ pub struct RunLog {
     file: Option<std::path::PathBuf>,
     places: Places,
     state: Mutex<Opened>,
+    /// When each report of angzarr was last written: angzarr tells a held event again with every try, about every 3 seconds while the
+    /// daemon is away, and that is one line for a minute. It is the log's own, and goes with it.
+    noted: Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    quiet: std::time::Duration,
 }
+
+/// How long a report of angzarr that was written is not written again. `[inferred]`: angzarr's report of the end of a hold cannot be
+/// told (the alerts leave it out), so the repeat is judged by the time.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(60);
 
 enum Opened {
     /// Not yet written: the file is made with the first line, so a run that says nothing leaves none.
@@ -123,12 +131,34 @@ enum Opened {
 }
 
 impl RunLog {
+    /// As [`RunLog::of_run`], with the time in which a report is not written again.
+    #[cfg(test)]
+    pub fn quiet_for(self: Arc<Self>, quiet: std::time::Duration) -> Arc<Self> {
+        let mut log = Arc::try_unwrap(self).ok().expect("the only holder");
+        log.quiet = quiet;
+        Arc::new(log)
+    }
+
     pub fn of_run(fs: &Arc<dyn Fs>, places: &Places, worker: &WorkerName, run: &str) -> Arc<Self> {
         Arc::new(RunLog {
             fs: Arc::clone(fs),
             file: places.run_log(worker, run).ok(),
             state: Mutex::new(Opened::Not),
             places: places.clone(),
+            noted: Mutex::new(std::collections::HashMap::new()),
+            quiet: QUIET,
+        })
+    }
+
+    /// What the person is told after the end if the log could not be written: one plain sentence, and nothing else is said of it.
+    pub fn unwritten(&self) -> Option<String> {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        matches!(*state, Opened::Dropped).then(|| {
+            let file = self
+                .file
+                .as_ref()
+                .map_or_else(|| "its place".to_owned(), |f| f.display().to_string());
+            format!("note: what ctxloom had to say of this run's connection could not be written to its log, {file}")
         })
     }
 
@@ -150,13 +180,35 @@ impl RunLog {
         if let Some(dir) = file.parent() {
             self.places.make_dir(&*self.fs, dir).ok()?;
         }
-        self.fs.open(file, Open::Append(Mode::PRIVATE_FILE)).ok()
+        // The agent works in folders near this one: a link or a pipe put where the log goes would make ctxloom write into what the link names
+        // or wait for a reader. Only a regular file, or none yet, is opened; a link is not followed. The look and the open are two calls
+        // (`Fs` has no open that refuses a link), so a link put between them is followed once `[inferred]`, as `links.rs` says of its own.
+        match self.fs.symlink_metadata(file) {
+            Ok(meta) if meta.kind != Kind::File => return None,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+        let opened = self.fs.open(file, Open::Append(Mode::PRIVATE_FILE)).ok()?;
+        // What was opened is a regular file all the same.
+        opened.metadata().ok()?.is_file().then_some(opened)
     }
 
     /// The sink for angzarr's reports of the run's application: each line, as "runner: ...".
     pub fn alert(self: &Arc<Self>) -> Arc<dyn Fn(&str) + Send + Sync> {
         let log = Arc::clone(self);
-        Arc::new(move |line| log.say(&format!("runner: {line}")))
+        Arc::new(move |line| {
+            let now = std::time::Instant::now();
+            let mut noted = log.noted.lock().unwrap_or_else(PoisonError::into_inner);
+            let heard = noted
+                .get(line)
+                .is_some_and(|at| now.duration_since(*at) < log.quiet);
+            if !heard {
+                noted.insert(line.to_owned(), now);
+                drop(noted);
+                log.say(&format!("runner: {line}"));
+            }
+        })
     }
 
     /// Makes this the log that [`said`] writes to: one runner process serves one run at a time. [`CurrentLog`] ends it.
@@ -172,7 +224,14 @@ pub struct CurrentLog;
 
 impl Drop for CurrentLog {
     fn drop(&mut self) {
-        *CURRENT.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let log = CURRENT
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        // After the end of the run, one line: a log that cannot be written is not silent for ever.
+        if let Some(sentence) = log.and_then(|log| log.unwritten()) {
+            eprintln!("{sentence}");
+        }
     }
 }
 

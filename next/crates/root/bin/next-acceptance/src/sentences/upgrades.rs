@@ -168,6 +168,15 @@ pub fn kill_agent_and_runner(w: &mut World, worker: &str) -> Check {
         ))
     })?;
     let agent = u32::try_from(run.pid).unwrap_or(0);
+    // The supervisor goes first: it starts a killed daemon again after five seconds of the machine's time, and that daemon would settle
+    // the run before the scenario has spoilt its record.
+    let supervisors: Vec<u32> = w.d.runs("supervise").iter().map(|p| p.pid).collect();
+    World::signal(&supervisors, libc::SIGKILL);
+    for pid in &supervisors {
+        expect(w.d.wait_gone(*pid, crate::agent_handle::deadline()), || {
+            format!("the supervisor {pid} was not killed")
+        })?;
+    }
     let mut all: Vec<u32> = w.d.daemons().iter().map(|p| p.pid).collect();
     all.extend(w.runner_of(worker));
     all.push(agent);

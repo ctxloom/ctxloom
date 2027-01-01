@@ -20,6 +20,31 @@ const SESSION: &str = "call-9";
 
 struct Fake(Result<Admission, Refused>);
 
+/// A reading that waits, on its own thread, until a second reading is under way, and says whether one came: it is reached by two streams
+/// at once or by none that the other waits for.
+struct Meets {
+    inner: Result<Admission, Refused>,
+    here: std::sync::Mutex<usize>,
+    more: std::sync::Condvar,
+    met: std::sync::atomic::AtomicUsize,
+}
+
+impl Making for Meets {
+    fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
+        let mut here = self.here.lock().expect("lock");
+        *here += 1;
+        self.more.notify_all();
+        let (here, _) = self
+            .more
+            .wait_timeout_while(here, Duration::from_secs(10), |here| *here < 2)
+            .expect("wait");
+        if *here >= 2 {
+            self.met.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.inner.clone()
+    }
+}
+
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         self.0.clone()
@@ -69,11 +94,15 @@ fn at(s: i64) -> Timestamp {
     Timestamp::constant(s, 0)
 }
 
+async fn app(dir: &TestDir, making: Result<Admission, Refused>) -> Arc<App<Arc<SqliteStore>>> {
+    app_with(dir, Arc::new(Fake(making))).await
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "a test's App on a store of its own, in its own directory"
 )]
-async fn app(dir: &TestDir, making: Result<Admission, Refused>) -> Arc<App<Arc<SqliteStore>>> {
+async fn app_with(dir: &TestDir, making: Arc<dyn Making>) -> Arc<App<Arc<SqliteStore>>> {
     let store = Arc::new(SqliteStore::over(
         connect::to_write(&dir.path().join("daemon.db"), &connect::Settings::default())
             .await
@@ -85,7 +114,7 @@ async fn app(dir: &TestDir, making: Result<Admission, Refused>) -> Arc<App<Arc<S
         .expect("session");
     registry
         .with(session_app::adapters::StartMaker(DefaultStartMaker {
-            making: StartMaking::new(Arc::new(Fake(making))),
+            making: StartMaking::new(making),
         }))
         .expect("start maker");
     Arc::new(
@@ -98,11 +127,15 @@ async fn app(dir: &TestDir, making: Result<Admission, Refused>) -> Arc<App<Arc<S
 }
 
 async fn open(app: &Arc<App<Arc<SqliteStore>>>, id: u8) {
-    let root = SessionRoot::of(Uuid::from_bytes(worker_rules::session_root(SESSION)));
+    open_as(app, SESSION, id).await;
+}
+
+async fn open_as(app: &Arc<App<Arc<SqliteStore>>>, session: &str, id: u8) {
+    let root = SessionRoot::of(Uuid::from_bytes(worker_rules::session_root(session)));
     SessionClient::new(Arc::clone(app))
         .open_session(root)
         .opening(Opening {
-            name: SESSION.into(),
+            name: session.into(),
             worker: String::new(),
             kind: Kind::OneOff,
             role: "default".into(),
@@ -134,9 +167,13 @@ async fn open(app: &Arc<App<Arc<SqliteStore>>>, id: u8) {
 }
 
 async fn events(app: &Arc<App<Arc<SqliteStore>>>) -> Vec<SessionEvent> {
+    events_of(app, SESSION).await
+}
+
+async fn events_of(app: &Arc<App<Arc<SqliteStore>>>, session: &str) -> Vec<SessionEvent> {
     let cover = Cover {
         aggregate: "session".to_owned(),
-        root: Some(Uuid::from_bytes(worker_rules::session_root(SESSION))),
+        root: Some(Uuid::from_bytes(worker_rules::session_root(session))),
         edition: None,
     };
     app.events(&cover)
@@ -196,5 +233,40 @@ async fn a_start_that_is_refused_ends_a_one_off_session_and_says_why() {
     assert!(!events
         .iter()
         .any(|e| matches!(e, SessionEvent::StartMade(_))));
+    let _ = app.shutdown(Duration::ZERO).await;
+}
+
+/// Angzarr hands a handler the events of up to eight streams at once (since `bcaad276`). The start-maker reads a start for each session
+/// on a thread of its own and holds nothing between the streams: two sessions that want a start at the same time are read together, and
+/// each gets its own start made. A reading that waits for the other one would wait its ten seconds out if they came one after the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_starts_of_two_sessions_are_read_at_once_and_each_is_made_for_its_own() {
+    let dir = TestDir::new("start-maker-two-at-once");
+    let making = Arc::new(Meets {
+        inner: Ok(admission()),
+        here: std::sync::Mutex::new(0),
+        more: std::sync::Condvar::new(),
+        met: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let app = app_with(&dir, Arc::clone(&making) as Arc<dyn Making>).await;
+    open_as(&app, "call-a", 3).await;
+    open_as(&app, "call-b", 4).await;
+    app.quiet().await;
+    assert_eq!(
+        making.met.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "both readings were under way together"
+    );
+    for session in ["call-a", "call-b"] {
+        let made: Vec<_> = events_of(&app, session)
+            .await
+            .into_iter()
+            .filter_map(|e| match e {
+                SessionEvent::StartMade(m) => Some(m.launch.run),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(made, vec![format!("{session}.1")], "{session}");
+    }
     let _ = app.shutdown(Duration::ZERO).await;
 }

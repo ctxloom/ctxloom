@@ -738,14 +738,19 @@ pub(super) async fn open_store(
             .map_err(|e| failed("a projector", e))?;
     }
     let alert = log.alert();
-    let app = App::builder(Arc::clone(&sqlite), registry, TokioTime::new())
-        .spawn_on(Arc::new(TokioSpawn::current()))
-        .exposed(Exposure::new([("run", Reach::Loopback)]))
-        .retry_on(super::record::held_retry())
-        .on_serve_report(alerts::listener(move |line| alert(line)))
-        .start()
-        .await
-        .map_err(|e| failed("the run's application", e))?;
+    let app = App::builder(
+        Arc::clone(&sqlite),
+        registry,
+        // The one clock that ctxloom reads stamps the run's events, as it does the daemon's: the deadlines that the run is given are its.
+        run_app::Stamped::new(Arc::clone(&host.seams.clock)),
+    )
+    .spawn_on(Arc::new(TokioSpawn::current()))
+    .exposed(Exposure::new([("run", Reach::Loopback)]))
+    .retry_on(super::record::held_retry())
+    .on_serve_report(alerts::listener(move |line| alert(line)))
+    .start()
+    .await
+    .map_err(|e| failed("the run's application", e))?;
     Ok(Opened {
         #[cfg(test)]
         fails_reading_when_agent_is_up: params.fails_reading_when_agent_is_up,
@@ -1264,17 +1269,7 @@ async fn take_the_lock(
                 }
                 let (waiting, waited) = (locks.clone(), worker.clone());
                 let free = tokio::task::spawn_blocking(move || waiting.wait_until_free(&waited));
-                let over = async {
-                    match params.until {
-                        0 => std::future::pending().await,
-                        until => {
-                            let at = worker_ports::At::from_unix(Duration::from_secs(
-                                u64::try_from(until).unwrap_or_default(),
-                            ));
-                            host.seams.clock.sleep_until(at).await;
-                        }
-                    }
-                };
+                let over = time_is_over(&*host.seams.clock, params.until);
                 tokio::select! {
                     freed = free => {
                         freed
@@ -1286,6 +1281,40 @@ async fn take_the_lock(
             }
             Err(other) => return Err(boxed(other)),
         }
+    }
+}
+
+/// How much later than its time a runner may wake and still find the time really over; later, nobody could hear while it passed (the
+/// daemon was away, or the computer slept), and the whole time begins anew (SESSION-START-001). `[inferred]`, as the session's.
+const LATE_BY: Duration = Duration::from_secs(10);
+/// The time that begins anew when the length of the first is not known (it had passed when the runner began to wait). `[inferred]`:
+/// the start's own, as the page gives it.
+const TIME_ANEW: Duration = Duration::from_secs(120);
+
+/// Returns when the start's time is over, at `until` (seconds of ctxloom's clock; none: never). A time that is found passed by more than
+/// [`LATE_BY`] is not over: it begins anew, with the length it had, and is waited for again.
+async fn time_is_over(clock: &dyn worker_ports::Clock, until: i64) {
+    if until == 0 {
+        return std::future::pending().await;
+    }
+    let seconds = |at: i64| {
+        worker_ports::At::from_unix(Duration::from_secs(u64::try_from(at).unwrap_or_default()))
+    };
+    let mut end = seconds(until);
+    let began = clock.now();
+    let length = end
+        .since_epoch()
+        .checked_sub(began.since_epoch())
+        .filter(|l| !l.is_zero())
+        .unwrap_or(TIME_ANEW);
+    loop {
+        clock.sleep_until(end).await;
+        let now = clock.now();
+        let late = now.since_epoch().saturating_sub(end.since_epoch());
+        if late <= LATE_BY {
+            return;
+        }
+        end = now.checked_add(length).unwrap_or(end);
     }
 }
 

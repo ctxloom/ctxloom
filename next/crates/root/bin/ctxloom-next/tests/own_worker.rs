@@ -114,7 +114,7 @@ fn a_terminal_closed_in_a_turn_is_a_stop_and_the_resume_brings_the_conversation_
 fn a_clear_from_another_window_waits_for_the_turn_then_ends_the_program_and_the_resume_starts_empty(
 ) {
     let mut world = world();
-    let terminal = world
+    let mut terminal = world
         .d
         .terminal(&["run".into(), "developer".into()])
         .expect("a terminal");
@@ -146,7 +146,7 @@ fn a_clear_from_another_window_waits_for_the_turn_then_ends_the_program_and_the_
             .wait_gone(first, next_acceptance::agent_handle::deadline()),
         "the program is not ended after its turn"
     );
-    world.wait_last_started_ended(next_acceptance::agent_handle::deadline());
+    her_command_is_over(&world, &mut terminal);
     // Her terminal is at the shell: the command ended with the program, and nothing starts by itself.
     assert!(
         terminal.peek().is_some()
@@ -190,7 +190,7 @@ fn a_clear_from_another_window_waits_for_the_turn_then_ends_the_program_and_the_
 fn a_message_that_waits_behind_a_turn_when_a_clear_is_asked_is_given_once_and_only_to_the_new_conversation(
 ) {
     let mut world = world();
-    let (_terminal, _agent) = running(&mut world);
+    let (mut terminal, _agent) = running(&mut world);
     world
         .cmd(&format!(
             "ctxloom worker send {WORKER} wake \"check the tests\""
@@ -215,7 +215,7 @@ fn a_message_that_waits_behind_a_turn_when_a_clear_is_asked_is_given_once_and_on
             .wait_gone(first, next_acceptance::agent_handle::deadline()),
         "the program is not ended after its turn"
     );
-    world.wait_last_started_ended(next_acceptance::agent_handle::deadline());
+    her_command_is_over(&world, &mut terminal);
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
@@ -510,6 +510,7 @@ fn a_resume_after_a_typed_clear_goes_on_in_the_conversation_that_the_clear_began
     assert!(world
         .d
         .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    her_command_is_over(&world, &mut terminal);
     // The agent is gone, but the daemon has not heard of the end until its runner has settled: a resume before that is refused, since the
     // worker is in use (WORKER-RESUME-001), which is what it is. The resume comes when the list says that the worker is stopped.
     waits_for_the_list_to_say_stopped(&mut world);
@@ -858,7 +859,7 @@ fn a_session_after_a_clear_from_outside_is_given_the_whole_guidance_once() {
     let mut world = world();
     world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
     world.d.write_files();
-    let (_terminal, agent) = running(&mut world);
+    let (terminal, agent) = running(&mut world);
     idle(&mut world);
     world
         .cmd(&format!("ctxloom worker clear {WORKER}"))
@@ -866,6 +867,15 @@ fn a_session_after_a_clear_from_outside_is_given_the_whole_guidance_once() {
     assert!(world
         .d
         .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    // The agent is gone before her command has told the daemon the run's end; a resume that comes sooner finds the worker in use, as the
+    // test below forces. So it waits for her command to end.
+    assert!(
+        world.d.wait_gone(
+            terminal.child.id(),
+            next_acceptance::agent_handle::deadline()
+        ),
+        "her command of the cleared run did not end"
+    );
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
@@ -882,6 +892,40 @@ fn a_session_after_a_clear_from_outside_is_given_the_whole_guidance_once() {
             "{text:?}"
         );
     }
+}
+
+/// The cause of the wait above, forced: her command is stopped, the agent is killed, and so the agent is gone while the daemon has not
+/// heard that the run ended. A resume then is refused as in use, and goes on when her command has told the end.
+#[test]
+fn a_resume_while_her_command_has_not_told_the_end_of_a_run_whose_agent_is_gone_is_refused_as_in_use(
+) {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    idle(&mut world);
+    let command = terminal.child.id();
+    World::signal(&[command], libc::SIGSTOP);
+    World::signal(&[agent], libc::SIGKILL);
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    let refused = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    let began = std::time::Instant::now();
+    while !refused.screen().contains("worker-in-use") {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "no refusal as in use: {}",
+            refused.screen()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    World::signal(&[command], libc::SIGCONT);
+    assert!(world
+        .d
+        .wait_gone(command, next_acceptance::agent_handle::deadline()));
+    let _second = resume_for(&mut world, 2);
 }
 
 /// The conversation files that the program wrote under the worker's home.
@@ -1173,7 +1217,20 @@ fn rest(world: &mut World, mut terminal: next_acceptance::driver::Terminal, agen
             .wait_gone(agent, next_acceptance::agent_handle::deadline()),
         "the agent of a closed terminal is left running"
     );
-    // Her command ends with its terminal: reaped, so that nothing of it is left to be seen.
+    her_command_is_over(world, &mut terminal);
+}
+
+/// Waits until her command of `terminal` has ended, and reaps it. The agent is gone before the run's end is on record: her command ends
+/// after it has told the daemon, and a resume that comes sooner finds the worker in use and is refused (WORKER-RESUME-001). Every resume
+/// that is to start an agent comes after this, whatever ended the agent.
+fn her_command_is_over(world: &World, terminal: &mut next_acceptance::driver::Terminal) {
+    assert!(
+        world.d.wait_gone(
+            terminal.child.id(),
+            next_acceptance::agent_handle::deadline()
+        ),
+        "her command did not end"
+    );
     let _ = terminal.child.try_wait();
 }
 
@@ -1751,6 +1808,19 @@ fn everything_killed_in_a_turn(world: &mut World) -> u32 {
         ))
         .expect("sent");
     world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    // Nothing that starts a daemon again is left: the supervisor starts a killed daemon after five seconds of the machine's time, and a
+    // daemon that lives settles the lost run at once, whatever the test has done to its record by then. It is the first to go, so that
+    // it cannot start one while the others are being killed.
+    let supervisors: Vec<u32> = world.d.runs("supervise").iter().map(|p| p.pid).collect();
+    World::signal(&supervisors, libc::SIGKILL);
+    for pid in &supervisors {
+        assert!(
+            world
+                .d
+                .wait_gone(*pid, next_acceptance::agent_handle::deadline()),
+            "the supervisor {pid} did not die"
+        );
+    }
     let daemons: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
     let mut all = daemons.clone();
     // Her command is the runner of the run: the process that holds the lock, which is not the one that the terminal started.
@@ -1765,6 +1835,10 @@ fn everything_killed_in_a_turn(world: &mut World) -> u32 {
             "the process {pid} did not die"
         );
     }
+    assert!(
+        world.d.runs("supervise").is_empty() && world.d.daemons().is_empty(),
+        "a supervisor or a daemon is left to settle the run"
+    );
     agent
 }
 
@@ -1874,6 +1948,24 @@ fn a_record_spoiled_while_everything_was_killed_is_said_to_be_damaged_and_set_as
     let _second = resume_for(&mut world, 2);
 }
 
+/// Starts a stop or a clear of the person's and waits until it is on the session's record. The command returns from `start_cmd` before the
+/// daemon has the ask, and the time that it gives the run is read from ctxloom's clock when the daemon takes it: a clock that is moved
+/// before that is moved before the time is set, and what the test moves it to never comes. The call is let go at once; what is asked of
+/// the test is that the record is there.
+fn start_and_wait_until_recorded(world: &mut World, line: &str) {
+    world.d.moments.hold("door-recorded-ask").expect("held");
+    world.start_cmd(line).expect("started");
+    world
+        .d
+        .wait_held("door-recorded-ask", 1)
+        .expect("the ask is on record");
+    world
+        .d
+        .moments
+        .release("door-recorded-ask")
+        .expect("released");
+}
+
 /// A runner that does not react at all (frozen) cannot end its agent when she stops the worker: when the time of the stop is over, the
 /// daemon ends the runner by force, and the agent goes with it.
 #[test]
@@ -1883,9 +1975,7 @@ fn a_frozen_runner_is_ended_by_force_when_the_time_of_a_stop_is_over_and_its_age
     // Her command is the runner of the run.
     let runner = vec![terminal.child.id()];
     World::signal(&runner, libc::SIGSTOP);
-    world
-        .start_cmd(&format!("ctxloom worker stop {WORKER}"))
-        .expect("started");
+    start_and_wait_until_recorded(&mut world, &format!("ctxloom worker stop {WORKER}"));
     world
         .pass_asleep(std::time::Duration::from_secs(35))
         .expect("the time of the stop passes");
@@ -2121,7 +2211,17 @@ fn a_settling_runner_that_finds_the_lock_held_leaves_and_the_session_frees_itsel
     let mut world = world();
     let (terminal, agent) = running(&mut world);
     world.d.moments.hold("runner-before-lock").expect("held");
-    rest(&mut world, terminal, agent);
+    // Not `rest`: her command is not waited for, since the run that it ends is the one that the runner that settles is to find lost.
+    let mut terminal = terminal;
+    terminal.hang_up();
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a closed terminal is left running"
+    );
+    let _ = terminal.child.try_wait();
+    drop(terminal);
     world
         .d
         .wait_held("runner-before-lock", 1)

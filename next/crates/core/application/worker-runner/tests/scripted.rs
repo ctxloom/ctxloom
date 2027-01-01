@@ -117,8 +117,7 @@ impl Rig {
     }
 
     fn start(&self, body: &RunnerBody) {
-        body.start(order(self.home.path(), WorkerAt::Pipes, "claude"))
-            .unwrap();
+        common::started(body, order(self.home.path(), WorkerAt::Pipes, "claude")).unwrap();
     }
 }
 
@@ -559,42 +558,55 @@ fn a_stop_does_not_wait_for_a_hand_over_that_hangs() {
     );
 }
 
-/// A stop that comes while the start is held waits for the process to be born and then ends it: the agent is never left running. A
-/// start after the stop finds the agent there, and refuses.
+/// A start that is under way is a handle, and holds nobody: `start` returns at once, and a stop that comes while the birth is held is
+/// done within its time; the agent that appears after it is ended by the start itself, and the exit is told once.
 #[test]
-fn a_stop_that_comes_while_the_start_is_held_ends_the_agent_once_it_is_born() {
+fn a_stop_ends_a_birth_that_is_under_way_within_its_time_and_the_agent_that_appears_after_is_ended()
+{
     let home = TestDir::new("worker-runner-moments");
     let moments = TestMoments::open(home.path()).unwrap();
     moments.hold(START_BEFORE_LAUNCH.name()).unwrap();
-    let mut rig = Rig::with(|p| p, Arc::new(moments.clone()));
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let (mut piped, peer) = scripted_process();
+    piped.process = Arc::new(Dies {
+        inner: Arc::clone(&piped.process),
+        peer: std::sync::Mutex::new(Some(peer)),
+        gate,
+    });
+    let rig = Rig::with(move |_| piped, Arc::new(moments.clone()));
     let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
-    let starter = {
+    let (begun, returned) = mpsc::channel();
+    {
         let (body, order) = (
             Arc::clone(&body),
             order(rig.home.path(), WorkerAt::Pipes, "claude"),
         );
-        std::thread::spawn(move || body.start(order))
-    };
+        std::thread::spawn(move || {
+            let _ = begun.send(body.start(order));
+        });
+    }
+    returned
+        .recv_timeout(BACKSTOP)
+        .expect("a start that is held does not hold its caller")
+        .unwrap();
     moments.wait_held(START_BEFORE_LAUNCH.name(), 1).unwrap();
     let (done, stopped) = mpsc::channel();
     {
         let body = Arc::clone(&body);
         std::thread::spawn(move || {
-            body.stop(Duration::from_secs(10));
+            body.stop(Duration::from_millis(300));
             let _ = done.send(());
         });
     }
-    assert!(
-        stopped.recv_timeout(Duration::from_millis(200)).is_err(),
-        "the stop waits for the start, which holds the place"
-    );
-    let ender = leaves_when_input_ends(rig.peer.take().unwrap());
-    moments.release(START_BEFORE_LAUNCH.name()).unwrap();
-    starter.join().unwrap().unwrap();
     stopped
         .recv_timeout(BACKSTOP)
-        .expect("the stop ended the agent once it was born");
-    ender.join().unwrap();
+        .expect("the stop came back within its time while the birth was held");
+    assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
+    moments.release(START_BEFORE_LAUNCH.name()).unwrap();
+    // The agent that appears after the stop is ended, and told once.
+    rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
     assert_eq!(rig.launches.load(Ordering::SeqCst), 1);
     assert_eq!(rig.record.exits().len(), 1);
 }
@@ -798,7 +810,7 @@ fn a_child_is_launched_to_go_on_only_when_the_order_says_so() {
         let body = rig.wiring.body(WorkerAt::Pipes);
         let mut order = order(rig.home.path(), WorkerAt::Pipes, "claude");
         order.goes_on = goes_on;
-        body.start(order).unwrap();
+        common::started(&body, order).unwrap();
         let env = rig.envs.lock().unwrap().last().cloned().unwrap();
         assert_eq!(
             env.get(GO_ON).map(String::as_str),
@@ -824,7 +836,7 @@ fn an_agent_is_launched_to_wait_for_an_ask_as_long_as_the_setting_says() {
         let body = rig.wiring.body(WorkerAt::Pipes);
         let mut order = order(rig.home.path(), WorkerAt::Pipes, "claude");
         order.ask_wait = Duration::from_secs(wait);
-        body.start(order).unwrap();
+        common::started(&body, order).unwrap();
         let env = rig.envs.lock().unwrap().last().cloned().unwrap();
         assert_eq!(
             env.get("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT")
@@ -969,7 +981,7 @@ fn a_project_that_is_not_trusted_starts_the_program_without_the_projects_own_set
         let body = rig.wiring.body(WorkerAt::Pipes);
         let mut asked = order(rig.home.path(), WorkerAt::Pipes, "claude");
         asked.trusted = trusted;
-        body.start(asked).unwrap();
+        common::started(&body, asked).unwrap();
         let launched = rig.args.lock().unwrap().last().cloned().unwrap();
         let switch = ["--setting-sources".to_owned(), "user".to_owned()];
         assert_eq!(

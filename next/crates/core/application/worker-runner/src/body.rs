@@ -91,8 +91,11 @@ struct AgentHold {
     eq: Equipment,
     at: WorkerAt,
     on_limit: OnLimit,
-    /// The one place for the agent; held from the start's planning to its launch.
+    /// The one place for the agent; held while it is launched, and a hook that comes meanwhile waits for it.
     live: Mutex<Option<Arc<Live>>>,
+    /// A birth that is under way, as a handle: the way to hear that the agent is there. A stop takes it and waits for it, within its time; if
+    /// it gives up, the start finds nobody who waits and ends the agent itself.
+    birth: Mutex<Option<Receiver<Arc<Live>>>>,
     /// Whoever serves a run that goes on after a typed clear: it takes the clear, and the record is told nothing of it.
     clear_sink: OnceLock<ClearSink>,
 }
@@ -124,9 +127,15 @@ impl RunnerBody {
                 at,
                 on_limit,
                 live: Mutex::new(None),
+                birth: Mutex::new(None),
                 clear_sink: OnceLock::new(),
             }),
         }
+    }
+
+    /// Whether the agent is born: its process is there. For whoever starts it and has to know, as a test does.
+    pub fn born(&self) -> bool {
+        self.shared.agent().is_some()
     }
 
     /// A clear that the person types is given to `sink`, with the process of the agent, and the record is told nothing of it: the run that
@@ -259,7 +268,7 @@ fn heard_once(word: &Mutex<Receiver<()>>, within: Duration) -> bool {
 }
 
 impl AgentHold {
-    /// The live agent, if there is one. Waits for a start that holds the place.
+    /// The live agent, if there is one. Waits for a launch that holds the place.
     fn agent(&self) -> Option<Arc<Live>> {
         lock_of(&self.live).clone()
     }
@@ -772,15 +781,27 @@ impl AgentBody for RunnerBody {
         (self.shared.eq.prompts_off)(role.settings.as_deref())
     }
 
+    /// Begins the start and returns: the birth is a handle from now on, as a process is, and what comes of it is told as a fact. What can be
+    /// refused at once is refused here.
     fn start(&self, order: StartOrder) -> Result<(), StartError> {
-        let shared = &self.shared;
-        // The place is held from here to the launch: a stop that comes meanwhile waits for the process to be born, a second start finds it.
-        let mut place = lock_of(&shared.live);
-        if place.is_some() {
+        let shared = Arc::clone(&self.shared);
+        let mut birth = lock_of(&shared.birth);
+        if birth.is_some() || shared.agent().is_some() {
             return Err(StartError::new("this body started an agent already"));
         }
-        let made = (|| {
-            shared.check(&order)?;
+        if let Err(error) = shared.check(&order) {
+            drop(birth);
+            shared.tell(Seen::CouldNotStart {
+                why: error.why.clone(),
+            });
+            return Err(error);
+        }
+        let (born, coming) = mpsc::channel::<Arc<Live>>();
+        *birth = Some(coming);
+        drop(birth);
+        let begun = Arc::clone(&shared);
+        let told = spawn_thread("worker-runner-start", move || {
+            let shared = begun;
             shared.eq.moments.reached(START_BEFORE_LAUNCH);
             // The moments of this worker's own: the agent is about to be given its guidance with its launch.
             for what in ["agent-receives-guidance", "before-launch"] {
@@ -789,22 +810,35 @@ impl AgentBody for RunnerBody {
                     .moments
                     .reached(Moment::of_worker(order.worker.as_str(), what));
             }
-            let plan = shared.plan(&order)?;
-            shared.launch(plan)
-        })();
-        match made {
-            Ok(live) => {
-                *place = Some(Arc::new(live));
-                Ok(())
+            let made = shared.plan(&order).and_then(|plan| {
+                let mut place = lock_of(&shared.live);
+                let live = Arc::new(shared.launch(plan)?);
+                *place = Some(Arc::clone(&live));
+                Ok(live)
+            });
+            match made {
+                // Nobody waits for it any more (a stop gave up): the agent that appeared is ended here.
+                Ok(live) => {
+                    if born.send(Arc::clone(&live)).is_err() {
+                        end_at_once(&shared, &live);
+                    }
+                }
+                Err(error) => {
+                    lock_of(&shared.birth).take();
+                    shared.tell(Seen::CouldNotStart {
+                        why: error.why.clone(),
+                    });
+                }
             }
-            Err(error) => {
-                drop(place);
-                shared.tell(Seen::CouldNotStart {
-                    why: error.why.clone(),
-                });
-                Err(error)
-            }
+        });
+        if let Err(error) = told {
+            lock_of(&shared.birth).take();
+            shared.tell(Seen::CouldNotStart {
+                why: error.why.clone(),
+            });
+            return Err(error);
         }
+        Ok(())
     }
 
     fn hand_over(&self, given: HandOver) -> Written {
@@ -866,6 +900,12 @@ impl AgentBody for RunnerBody {
 
     fn stop(&self, grace: Duration) {
         let shared = &self.shared;
+        // A birth that is under way is waited for within the time of the stop; when that is over it is let go, and the start ends the agent
+        // that appears after.
+        let coming = lock_of(&shared.birth).take();
+        if let Some(coming) = coming {
+            let _ = coming.recv_timeout(grace);
+        }
         let Some(live) = shared.agent() else { return };
         match shared.at {
             WorkerAt::Pipes => stop_pipes(&live, shared.eq.program.interrupt_line(), grace),
@@ -920,6 +960,18 @@ fn write_line(output: &mut Output, line: &str) -> Result<(), NotGiven> {
                 "the write to the program failed, perhaps after part of it: {error}"
             )))
         })
+}
+
+/// Ends an agent that appeared after a stop gave up waiting for it: killed, with what it started, and its exit told as any.
+fn end_at_once(shared: &AgentHold, live: &Live) {
+    match shared.at {
+        WorkerAt::Pipes => {
+            if let Some(tree) = &live.tree {
+                let _ = tree.kill();
+            }
+        }
+        WorkerAt::Terminal => stop_terminal(shared, live, Duration::ZERO),
+    }
 }
 
 /// Ends an agent on pipes: the turn it is in is cut (an interrupt that meets an idle program does nothing) and its input is closed (it ends

@@ -50,8 +50,7 @@ fn a_garbled_line_does_not_make_the_agent_deaf() {
         handle: rt.handle().clone(),
     };
     let body = wiring.body(WorkerAt::Pipes);
-    body.start(order(home.path(), WorkerAt::Pipes, "claude"))
-        .unwrap();
+    common::started(&body, order(home.path(), WorkerAt::Pipes, "claude")).unwrap();
     peer.say(
         &json!({"type":"system","subtype":"init","session_id":"S1","cwd":"/work","tools":[]})
             .to_string(),
@@ -122,8 +121,7 @@ fn body_telling(
     let mut equipment = wiring.equipment();
     equipment.record = Arc::new(record);
     let body = RunnerBody::new(equipment, WorkerAt::Pipes);
-    body.start(order(home.path(), WorkerAt::Pipes, "claude"))
-        .unwrap();
+    common::started(&body, order(home.path(), WorkerAt::Pipes, "claude")).unwrap();
     let ender = std::thread::spawn(move || {
         while peer.heard().is_some() {}
         peer.exit(engine_ports::Exit {

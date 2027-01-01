@@ -72,8 +72,8 @@ struct FakeBody {
     /// An agent that was started by another run of this process is there.
     there: std::sync::atomic::AtomicBool,
     /// The start waits for the test to let it go.
-    hold_start: Mutex<bool>,
-    released: Condvar,
+    hold_start: Arc<Mutex<bool>>,
+    released: Arc<Condvar>,
     /// What `wait` sleeps on, apart from what its predicates look at.
     gate: Mutex<()>,
     rang: Condvar,
@@ -123,23 +123,33 @@ impl AgentBody for FakeBody {
     fn prompts_off(&self, _: &worker_ports::Role) -> bool {
         false
     }
+    /// Returns at once, as the real body's start does: the birth goes on in a thread of its own, held while the test holds it.
     fn start(&self, order: StartOrder) -> Result<(), StartError> {
         self.started.lock().unwrap().push(order);
         self.ring();
-        {
-            let mut held = self.hold_start.lock().unwrap();
-            while *held {
-                held = self.released.wait(held).unwrap();
+        let (held, released) = (Arc::clone(&self.hold_start), Arc::clone(&self.released));
+        let (record, runtime) = (
+            self.record.get().expect("wired").clone(),
+            self.runtime.get().expect("wired").clone(),
+        );
+        std::thread::spawn(move || {
+            {
+                let mut held = held.lock().unwrap();
+                while *held {
+                    held = released.wait(held).unwrap();
+                }
             }
-        }
-        self.tell(Seen::AgentStarted {
-            conversation: ConversationId::from("conv-1"),
-            process: Process {
-                pid: 41,
-                started: "t".to_owned(),
-                place: String::new(),
-            },
-            empty: false,
+            runtime
+                .block_on(record.tell(Seen::AgentStarted {
+                    conversation: ConversationId::from("conv-1"),
+                    process: Process {
+                        pid: 41,
+                        started: "t".to_owned(),
+                        place: String::new(),
+                    },
+                    empty: false,
+                }))
+                .expect("told");
         });
         Ok(())
     }
@@ -572,10 +582,9 @@ async fn a_stop_in_a_turn_ends_the_agent_once_and_the_run_as_stopped() {
     assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
 }
 
-/// The start is what the reactor waits for: a stop that is recorded while it is held is acted on when the process is born, and then
-/// the agent is ended (it is never left running in a run that was stopped).
+/// A start that is under way holds nobody: the reactor has gone on, and a stop that is recorded while the birth is held is acted on at once.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_that_comes_while_the_start_is_held_ends_the_agent_once_it_is_born() {
+async fn a_stop_that_comes_while_the_start_is_held_is_acted_on_at_once() {
     let rig = rig("driver-stop-hung-start", true).await;
     *rig.body.hold_start.lock().unwrap() = true;
     rig.begin(1).await;
@@ -585,16 +594,11 @@ async fn a_stop_that_comes_while_the_start_is_held_ends_the_agent_once_it_is_bor
         .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([4; 16])).within(LIMIT))
         .await
         .expect("stopped");
-    assert_eq!(
-        rig.body.stops.load(Ordering::SeqCst),
-        0,
-        "not before it is born"
-    );
-    *rig.body.hold_start.lock().unwrap() = false;
-    rig.body.released.notify_all();
     rig.body.wait("the agent is ended", |b| {
         b.stops.load(Ordering::SeqCst) == 1
     });
+    *rig.body.hold_start.lock().unwrap() = false;
+    rig.body.released.notify_all();
     let events = rig.until_over().await;
     let Some(RunEvent::RunEnded(ended)) = events.last() else {
         panic!("not ended")

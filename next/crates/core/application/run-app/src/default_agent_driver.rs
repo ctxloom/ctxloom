@@ -1,6 +1,6 @@
 //! DefaultAgentDriver: the one thing that holds the agent. It starts the program, writes a text or an interrupt to it, and ends it; a write
 //! it begins and returns, and what comes of it arrives later as a fact (the body's own report, `Facts`), so that a stop is never behind a
-//! text that hangs. The start it waits for, which is no act that hangs, so that a stop that follows finds the agent. It keeps nothing: what it
+//! text that hangs. It keeps nothing: what it
 //! needs is in the event it acts on. It acts only in the process that began the run, so that a repeat in another one does nothing.
 
 use std::sync::{Arc, OnceLock};

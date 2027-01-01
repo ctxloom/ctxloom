@@ -272,3 +272,17 @@ impl worker_ports::Ending for AlreadyGone {
         Ok(worker_ports::Ended::Gone)
     }
 }
+
+/// Starts the agent and waits until it is born (the start returns at once): whoever looks at the process next finds it.
+pub fn started(
+    body: &worker_runner::RunnerBody,
+    order: StartOrder,
+) -> Result<(), worker_ports::StartError> {
+    use worker_ports::AgentBody as _;
+    body.start(order)?;
+    let begun = std::time::Instant::now();
+    while !body.born() && begun.elapsed() < BACKSTOP {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
+}

@@ -153,8 +153,7 @@ impl Rig {
 
     fn start(&self, body: &RunnerBody, at: WorkerAt) {
         let program = stand_in_exe();
-        body.start(order(self.home.path(), at, program.to_str().unwrap()))
-            .unwrap();
+        common::started(body, order(self.home.path(), at, program.to_str().unwrap())).unwrap();
     }
 
     /// The process the agent said it was, once it is ready.
@@ -654,12 +653,15 @@ fn a_terminal_launch_that_cannot_identify_its_process_ends_the_process_it_starte
     rig.wiring.ending = Arc::new(Nobody(HostEnding::new(real_fs())));
     let body = rig.wiring.body(WorkerAt::Terminal);
     let program = stand_in_exe();
-    let failed = body.start(order(
+    body.start(order(
         rig.home.path(),
         WorkerAt::Terminal,
         program.to_str().unwrap(),
-    ));
-    assert!(failed.is_err(), "the start says that it failed");
+    ))
+    .unwrap();
+    rig.record.wait("the start says that it failed", |s| {
+        s.iter().any(|x| matches!(x, Seen::CouldNotStart { .. }))
+    });
     let started = rig
         .agent
         .wait_for("start", 1)

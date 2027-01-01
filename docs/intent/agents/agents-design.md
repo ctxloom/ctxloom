@@ -9,7 +9,7 @@ what is still to be tried; what was tried with the program itself says so. What 
 
 ## Purpose
 What the adapter of an agent's program has to do, and how each program that ctxloom drives does it. An adapter is all that ctxloom knows of one program;
-no other part names one. It decides **how** something is said to its program. It does **not** decide what the agent is told (Library), when (Runs), whether it
+no other part names one. **It is pure knowledge and holds no state**: what a line of the program means, how a message or an interrupt is written, what the conversation's file says. It keeps no queue and no note of what was given or which turn runs; that is the run's (Runs). It decides **how** something is said to its program. It does **not** decide what the agent is told (Library), when (Runs), whether it
 may start (Sessions) or where (Isolation).
 
 A rule of ctxloom's holds for every program and stands once, in the part that owns it. Its scenarios are run with every program that has an adapter. Where
@@ -24,8 +24,13 @@ programs differ, the adapter names an ability, and the rule speaks of the abilit
 | **How is a worker at a terminal spoken to?** | through Claude's own message socket, which Claude does not document, so that a new version may change it; not through hooks, which cannot wake a program that waits | through ctxloom's plugin, which runs inside it and calls the runner |
 | **Which ways of delivery has it?** | see Runs | see Runs |
 | **What has it presented?** Unless the adapter looks for itself, the answer is "deliver" | the conversation's file | `session/load` replays the whole conversation, each message with its text |
+| **Is the conversation's last turn still open?** Only then is the program told to go on (RUN-FEED-012) | the conversation's file | see the open questions |
+| **When does a turn run, and what does it answer?** | said by the program; see "What Claude Code does" | see the open questions |
+| **Does it recognise a message that comes twice?** | a child: by the id. At a terminal: the same text, if it comes again at once | see the open questions |
+| **By which hook is it told guidance that changed, and how much does an answer take?** | UserPromptSubmit, and PostToolUse after a compaction; 10,000 characters | none is needed: it reads its file at every step |
+| **Which guidance does its conversation hold?** | the conversation's file: the last `prompt_snapshot`, and the hooks' texts after the last compaction | what its file says now |
 | **Does it go on with a turn that was cut?** | yes, with a variable at its start | not by itself; see the open questions |
-| **What does a clear or a compaction remove?** | see Runs | nothing: guidance is read from its file at every step of the model |
+| **What does a clear or a compaction remove?** | what hooks gave; the system prompt stays | nothing: guidance is read from its file at every step of the model |
 | **Does it wait out a usage limit?** | see Runs | yes, for as long as it takes. It says when it tries next, which is the end of the limit only if the provider names one |
 | **Are its prompts off?** | said by a mode in the role's settings | also when the role's settings say nothing; see below |
 | **Does it make titles?** | yes | yes, in its first turn |
@@ -78,11 +83,64 @@ read, a key in it that nothing reads, and a hook that a profile brings for one p
 | Hooks that are not a command line | not given |
 | Effort | by ACP's session option, when the model has that effort; opencode refuses another |
 
+## What Claude Code does
+Seen with version 2.1.358 on Linux, on 31 December 2026, unless the row says "documented". The figures say how often it was seen of how often it was tried.
+
+| What is done | What Claude does | Seen |
+|---|---|---|
+| A child begins a turn | it says `init`, with the ids of the messages that the turn took; no `init` came without a turn. The ids on `init` are not documented, those on the first reply are, and mean the same | 130 of 130 |
+| A child's turn ends | `result`, with the ids that it answered. A turn that is killed has none | 113; 17 were killed |
+| A child is given a message with priority `later` in a turn | it gets a turn of its own, after that one | 3 of 3 |
+| A child is given a steer (`next`) in a turn | it is read in the turn, echoed, and named by that turn's `result`; if it comes too late, it gets its own turn | 3 of 3 each |
+| A background command of a child ends | it begins a turn of its own, whose `init` names nothing | 6 of 6 |
+| An interrupt reaches a child without a turn | it says `success` and does nothing | 3 of 3 |
+| A child is given an id again that it has | no second turn, only a bare echo without `init`; also after a restart. Another text under the same id is dropped without a word | 17 of 17 |
+| A child is given the id of a message that its conversation holds unanswered | swallowed without a word. Its next message works at once | 2 of 2; 6 of 6 |
+| A child is killed in a turn and started with `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` | it goes on, and `init` and `result` name the message of the cut turn | 12 of 12 |
+| The same, when the tool's result was just appearing | the tool can run twice | 3 of 3 |
+| It is told to go on, and its last turn is over | silence: no `init` and no `result` | 6 of 6 |
+| It is told to go on after an API error more than six hours old, or after a hook, the limit of turns or plan mode stopped the turn | it does not go on | documented |
+| It is killed with a message in its own queue | the message is gone, and not in the conversation's file | seen |
+| At a terminal, a message is posted as `later` in her turn | its own turn after hers, whose UserPromptSubmit names it | 3 of 3 |
+| At a terminal, the same text of the same sender comes again | dropped, after 5 and after 20 seconds with nothing in between; the documentation calls it a short window. After another message, 14 seconds later, it ran | 2 of 2 ran |
+| She presses Esc | no Stop. The hook `Interrupt`, with the prompt's id; Claude has it since 2.1.335. A message in Claude's queue can begin 4 ms before that word | 5 of 5 |
+| She types a clear with a message in Claude's queue | the queue survives, and the message begins a turn in the new conversation 0.08 to 0.2 seconds later | 3 of 3 |
+| At a terminal, 60 seconds have passed since an ordinary turn, a prompt that a hook blocked, a Stop hook that failed or ran out of time, an API error (after StopFailure), or a turn with a background command | the hook `Notification` with `idle_prompt`, once, with `session_id` and `prompt_id` | 2 of 2 each |
+| The same after Esc (130 seconds), or while text is typed and not sent (110 seconds) | no `idle_prompt` | 2 of 2 each |
+| She sends queued messages with Ctrl+Enter | neither Stop nor Interrupt | documented |
+| A hook at a prompt says that a guidance block is replaced | the new text is followed, and not mentioned to the person | 3 of 3, and 2 of 2 with the default model |
+| The same says that a block no longer holds, and nothing replaces it | it is followed no longer | 3 of 3, 2 of 2 |
+| A compaction | takes what hooks gave; the system prompt stays, and with it the old rule, if the summary leaves the new one out | 3 of 3 |
+| The replacement is given again after it | followed | 6 of 6, 2 of 2 |
+| A long text comes in parts, in the words of Runs | the earlier text is followed until the last part, then the new one | 3 of 3, 2 of 2 |
+| A typed clear | takes what hooks gave; the system prompt is that of the running process | seen |
+| A conversation is resumed with other guidance at its start | it keeps the system prompt it began with, and what hooks gave | seen |
+| The runner is killed when a hook has answered | the file has the text, as `hook_additional_context`, exactly if the resumed agent knows it | 1 of 1 |
+| Another hook blocks the prompt | the text is not in the file | seen |
+| A hook's answer is over 10,000 characters | it goes into a file, and the agent sees the first 2,000 | documented |
+| A hook at a prompt takes over 30 seconds | it is cancelled, and the prompt goes without it | documented |
+
+**So the adapter reads:**
+
+| Claude says | The run is told |
+|---|---|
+| a child: `init` | a turn has started, with the ids it names, or none |
+| a child: the echo of a message | in a turn that had not taken it: it has joined. Outside a turn: nothing |
+| a child: `result` | the turn has ended, with the ids it names; completed, failed or cut |
+| UserPromptSubmit, of a child too | beside what follows here: which guidance is due is asked for (Runs) |
+| PostCompact, and not PreCompact, which can still be stopped | the conversation was shortened |
+| a terminal: UserPromptSubmit | a turn has started, or a prompt has joined, with the ids in its text and the prompt's id |
+| a terminal: Stop, StopFailure | whatever runs has ended; StopFailure `rate_limit` is a usage limit, any other a failure |
+| a terminal: Interrupt | the turn of that prompt has ended, interrupted by the person |
+| a terminal: `idle_prompt` | the turn of that prompt has ended, if it still runs for ctxloom; else nothing |
+
+`command_lifecycle` in the stream says the same more simply. No page documents it, so it is not used.
+
 ## opencode as a child
 The runner starts `opencode acp` in the child's directory, with a home of its own, and speaks ACP with it over its input and output. The home holds its configuration and its
 database, so a worker's sessions are its own and stay as long as the worker.
 
-- **Messages.** A wake waits in the runner until the turn has ended. A second prompt during a turn joins it: opencode saves it at once and takes it
+- **Messages.** A wake waits in the run until the turn has ended. A second prompt during a turn joins it: opencode saves it at once and takes it
   at its next step, also when the turn was about to end. That is a steer. There is no way to end a turn at its next point, so an urgent message becomes a steer, and the
   sender is told. `session/cancel` cuts the turn.
 - **What it has presented.** opencode saves a message before the model is asked. A new runner loads the session, reads the replay, and looks for the id
@@ -192,6 +250,7 @@ runner has the process's number and its start time from the moment it started it
 | A guard that is lost when a worker goes on | Refused as at a first start, and the person's inbox says so `[inferred]` | It goes on without the guard, and says so | A guard that is gone at night is what it was written against. Accepted: that worker's work stops until the person acts |
 | When a role for opencode has its prompts off | When a shell command or an edit that the role does not name would run without asking | Only when the role says so in a word; when anything at all would run unasked | opencode allows by default, so a role that says nothing would act unasked. Accepted: such a role has to say what it allows, or run in a container |
 | How the project's own files are kept from the program in a project that is not trusted | By the program's own switch, for every program; the start says so, and `project trust` shows these files too. A program without a switch is named | Refusing every start there; leaving them, as today; the program's own question | A person can look at a cloned project with an agent, and nothing of it runs. Accepted: the instruction files have to be given by the adapter |
+| What an adapter keeps | Nothing: it is functions over what the program says and what its files hold | A queue of messages that it writes later, and a note of the turn, as it was built | The run decides, and a second memory disagreed with it. Goes with the owner's rule that a reactor has no state |
 | Plugins of Claude Code | Supported: the program goes on managing them, and what the person has set up or answered holds for every worker | Each worker asks anew, as today; plugins as a kind of item in ctxloom's library | ctxloom does not replace what the program does. Accepted: what a plugin brings is not in the role's list `[inferred]` |
 
 ## Open Questions & Future Decisions
@@ -208,6 +267,7 @@ runner has the process's number and its start time from the moment it started it
 
 To be tried with the real program and a local model, before it is built:
 - Claude Code's message socket at a terminal: that a message starts a turn at the prompt, that in a turn a wake comes after it, a steer at the next step, and an urgent message and an interrupt at once, and what a new version of Claude changes. Claude does not document it; today's ctxloom uses it.
+- For opencode: how it says that a turn has started and ended and which messages it answered; whether `session/load` shows that the last turn is open; and whether it recognises a message that comes twice.
 - From which moment a message is in the replayed conversation, when the program is killed at different moments. The same as the plugin sees it at a terminal.
 - A prompt without content after a turn that was cut in a tool call, in the model's answer, and before the first word.
 - Whether a changed `AGENTS.md` reaches a program that is running at its next step.

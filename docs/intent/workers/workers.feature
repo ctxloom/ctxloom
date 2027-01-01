@@ -1,8 +1,9 @@
 @workers
-Feature: Workers: who is asked for an answer, and how a person's own worker is used
+Feature: Workers: whose messages wait, who is asked for an answer, when a child has finished, and how a person's own worker is used
 
-  A worker is a name that can be written to. These rules say what ctxloom does
-  when a spawned worker says nothing to the worker that spawned it, how a
+  A worker is a name that can be written to. These rules say what becomes of a
+  message that is not answered yet, what ctxloom does when a spawned worker says
+  nothing to the worker that spawned it or says that it has finished, how a
   person's own worker is resumed, and what it is given when it goes on. Words:
   spawning and spawned name the relation between two workers, whatever their
   roles; a child is a spawned worker.
@@ -99,7 +100,7 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       Then its agent is asked for its status
 
   @WORKER-ANSWER-002 @pending
-  Rule: What a spawned worker sends to its spawning worker, and a stop, a clear or a close of it, end the wait; an alarm that comes late changes nothing.
+  Rule: What a spawned worker sends to its spawning worker, its word that it has finished, and a stop, a clear or a close of it, end the wait; an alarm that comes late changes nothing.
 
     One answer is enough, whatever it says. Whoever stopped a worker does not
     want it asked, and a daemon that was away must not ask twice.
@@ -116,6 +117,7 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       Examples:
         | what ends it                                                         |
         | the agent of "brisk-copper-moth" sends "amber-quiet-heron" a message |
+        | the agent of "brisk-copper-moth" says that it has finished           |
         | "amber-quiet-heron" stops "brisk-copper-moth"                        |
         | "amber-quiet-heron" clears "brisk-copper-moth"                       |
         | "amber-quiet-heron" closes "brisk-copper-moth"                       |
@@ -163,6 +165,237 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       When Alice sends "brisk-copper-moth" "how far are you?"
       And 100 minutes pass in silence
       Then its agent has not been asked for its status
+
+  @WORKER-MAIL-001 @pending
+  Rule: After a clear, the new conversation is given what no turn had answered before it, once, and nothing that was answered.
+
+    The new conversation knows nothing of the old one, so an agent that is told
+    an answered thing there would do it again. That the new conversation begins
+    empty is RUN-FEED-009's.
+
+    Accepted exceptions, in which it can be given a message again: the message
+    was answered, but the runner was killed before that was recorded, and then
+    came the clear. And at a terminal: nobody can tell whether the message had
+    reached the program or still waited in it, or the disk was full at that
+    moment.
+
+    Scenario Outline: Alice types a clear just after an answer, and the word of the answer comes late
+      # new: the new conversation is known before the old one has told what it answered. The program goes on through a clear that is typed.
+      Given Alice's own worker "amber-quiet-heron", whose agent has answered "check the tests"
+      And "now the docs" waits for it
+      And <what comes late>
+      When Alice types her program's own clear in her terminal
+      And what was held is let go
+      Then the agent received "now the docs" once, in the new conversation
+      And it was not given "check the tests" in the new conversation
+
+      Examples:
+        | what comes late                                                 |
+        | the word that "check the tests" is answered is held on its way  |
+        | the word that the new conversation has begun is held on its way |
+
+    Scenario: The program itself takes a message along into the new conversation
+      # new: a message that was handed over just as Alice pressed Enter waits in the program, and outlives the clear.
+      Given Alice's own worker "amber-quiet-heron", whose program holds "now the docs" for after its turn
+      When Alice types her program's own clear in her terminal
+      And its agent begins a turn on "now the docs" in the new conversation, before ctxloom gives it anything there
+      Then the agent received "now the docs" once in all
+
+  @WORKER-MAIL-002 @pending
+  Rule: A message that is sent to a child whose agent is being ended is given to its next run, and that run starts for it.
+
+    Nobody can see from outside how far an ending has got. Who may start a
+    stopped worker by a message is not said here.
+
+    Scenario Outline: The message comes while the agent is being ended
+      # new: a stop and a clear; and a stop so early that the daemon has not yet heard that the agent was started.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" <in this state>
+      When "amber-quiet-heron" <ends it>
+      And "amber-quiet-heron" sends it "now the docs" before its agent has ended
+      Then the agent that was being ended has not received "now the docs"
+      And a new run of "brisk-copper-moth" starts without anyone asking
+      And its agent received "now the docs" once
+
+      Examples:
+        | in this state                                                      | ends it   |
+        | whose agent is held in a turn on "check the tests"                 | stops it  |
+        | whose agent is held in a turn on "check the tests"                 | clears it |
+        | whose agent was just started, the word of which is held on its way | stops it  |
+
+  @WORKER-MAIL-003 @pending
+  Rule: A message that waits does not shorten the waits between the starts of a child whose agent dies at each start, and does not start one that was given up or stopped after it was sent.
+
+    An agent that dies before it is given anything would otherwise be started
+    again at once, all night.
+
+    Scenario Outline: The agent dies before it is given its message
+      # new: the waits are set to values that ctxloom does not use itself.
+      Given a child that keeps crashing is given up after <time>, and no wait before a new start is longer than <longest wait>
+      And a child "brisk-copper-moth" whose agent dies at each start, before it is given a message
+      When "brisk-copper-moth" is sent "check the tests"
+      And the clock passes each wait in turn until just before <time> after the first crash
+      Then it was started again after each wait, and no wait was shorter than the one before it
+      When <time> has passed since the first crash
+      Then "brisk-copper-moth" is given up, and "check the tests" waits for it
+      When another <time> passes
+      Then it was not started again
+
+      Examples:
+        | time       | longest wait |
+        | 90 minutes | 3 minutes    |
+
+    Scenario: A stop holds against a message that was sent before it
+      # new: the message was on its way to an agent that had died already.
+      Given a child "brisk-copper-moth" whose agent has died, which the daemon has not heard yet
+      When "brisk-copper-moth" is sent "check the tests"
+      And Alice stops it before that message has started it again
+      Then no agent of "brisk-copper-moth" is running
+      And "check the tests" waits for it
+
+  @WORKER-MAIL-004 @pending
+  Rule: A message that no turn had taken when its worker was stopped goes to the worker's next run, unless the conversation holds it; then it is not given again.
+
+    She stopped the work, not the message. What a turn had taken when it was
+    cut is not given again: whoever stopped it had a reason (RUN-FEED-002).
+
+    Scenario Outline: Alice stops the worker just after her message
+      # new: from the owner's answer. The program has the message, and no turn has begun on it.
+      Given Alice's own worker "amber-quiet-heron", whose agent has been given "now the docs"
+      And no turn has begun on it, and the conversation <holds it or not>
+      When Alice stops "amber-quiet-heron", and then resumes it
+      Then the agent of the next run received "now the docs" <how often>
+
+      Examples:
+        | holds it or not  | how often |
+        | does not hold it | 1 times   |
+        | holds it         | 0 times   |
+
+  @WORKER-MAIL-005 @pending
+  Rule: A message larger than 512 KiB is refused at once, and its sender is told its size, the limit, and to put the text into a file.
+
+    One message must fit into what the agent can hold in its conversation. How
+    many messages wait for a worker has no limit.
+
+    Scenario Outline: The message is too large
+      # new: from the owner's answer. The person at her command, and an agent by its tool. The limit is stated here, once.
+      When <who sends> "brisk-copper-moth" a message of 600 KiB
+      Then <what is refused>, saying that the message has 600 KiB, that at most 512 KiB are taken, and to put the text into a file
+      And no message waits for "brisk-copper-moth", and its agent received none
+
+      Examples:
+        | who sends                              | what is refused                 |
+        | Alice sends                            | her command is refused          |
+        | the agent of "amber-quiet-heron" sends | the call of its tool is refused |
+
+  @WORKER-FINISH-001 @pending
+  Rule: When a child says that it has finished, the lists show that it thinks so and its spawning worker is asked, once; it stays open until that one agrees.
+
+    The agent judges its own work, and it can be wrong about what was asked of
+    it. Whoever gave the work decides.
+
+    Scenario Outline: The child says so, and nothing is closed
+      # new: from the owner's answer. Without and with open children of its own.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron", <with children or not>
+      When its agent says that it has finished, with the last words "the docs are done"
+      Then "ctxloom worker list" shows that "brisk-copper-moth" thinks it has finished
+      And "amber-quiet-heron" is asked "brisk-copper-moth thinks that it has finished: the docs are done.", and told how to agree and what to do if it does not
+      And <what the question adds>
+      And "brisk-copper-moth" is still open, and its agent has not been ended
+
+      Examples:
+        | with children or not                         | what the question adds                                       |
+        | which has no children                        | the question names no open children                          |
+        | which has the open child "quiet-silver-fern" | the question says that it still has "quiet-silver-fern" open |
+
+    Scenario: The child says so twice
+      # new: the same claim repeated, with nothing new in between.
+      Given the agent of "brisk-copper-moth" has said that it has finished
+      When it says so again, and has been given nothing meanwhile
+      Then "amber-quiet-heron" has been asked once
+
+    Scenario: The child says so while the daemon is away
+      # new: the child does not wait for the daemon, and what it sent before arrives before.
+      Given the daemon is away
+      When the agent of "brisk-copper-moth" sends "amber-quiet-heron" "tests are green", and then says that it has finished
+      Then its agent is told at once that this was taken
+      When the daemon is back
+      Then "amber-quiet-heron" received "tests are green", and after it the question whether "brisk-copper-moth" has finished, each once
+
+  @WORKER-FINISH-002 @pending
+  Rule: When the spawning worker agrees that a child has finished, the child may end its turn, its agent ends, and it is closed and shown as finished.
+
+    What happens to its worktree and to its own children is that of every close.
+
+    Scenario Outline: The spawning worker agrees
+      # new: from the owner's answer. In a turn, at rest, and stopped.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" whose agent has said that it has finished
+      And <its state>
+      When "amber-quiet-heron" agrees
+      Then <what comes first>
+      And "brisk-copper-moth" is closed, no agent of it is running, and "ctxloom worker list" with the closed ones shows it as finished
+
+      Examples:
+        | its state                       | what comes first                  |
+        | its agent is still in that turn | that turn ends by itself, not cut |
+        | its agent waits at its prompt   | its agent is ended                |
+        | it has been stopped since       | no agent of it is started         |
+
+    Scenario: The turn does not end
+      # new: the time is set to a value that ctxloom does not use itself.
+      Given a close has 20 seconds to take
+      And a child "brisk-copper-moth" whose agent has said that it has finished, and whose turn does not end
+      When "amber-quiet-heron" agrees, and 20 seconds pass
+      Then its agent is ended all the same, and "brisk-copper-moth" is closed
+
+    Scenario: The spawning worker agrees twice
+      # new: the same yes repeated.
+      Given a child "brisk-copper-moth" whose agent has said that it has finished, and is still in that turn
+      When "amber-quiet-heron" agrees, and agrees again before that turn has ended
+      Then neither is refused, and the turn is not cut
+      And "brisk-copper-moth" is closed once
+
+    Scenario: The child still has an open child
+      # new: as at a close.
+      Given a child "brisk-copper-moth" that has the open child "quiet-silver-fern", and whose agent has said that it has finished
+      When "amber-quiet-heron" agrees
+      Then it is refused, naming "quiet-silver-fern", and both are open
+      When "amber-quiet-heron" agrees, and asks for its children to be closed too
+      Then both are closed
+
+  @WORKER-FINISH-003 @pending
+  Rule: A child that is sent something after it said that it has finished no longer counts as finished; a yes that comes then is refused, says so, and closes nothing.
+
+    The child is at work again, and a yes to what it said before would end that
+    work.
+
+    Scenario Outline: Something new came before the yes
+      # new: from the design: whoever sends it, the child works again.
+      Given the agent of "brisk-copper-moth" has said that it has finished, and "amber-quiet-heron" has been asked
+      When <who sends> it "one thing is missing"
+      Then "ctxloom worker list" no longer shows that "brisk-copper-moth" thinks it has finished
+      When "amber-quiet-heron" agrees to what it was asked
+      Then it is refused, saying that "brisk-copper-moth" has been given something new since
+      And "brisk-copper-moth" is open, and its agent received "one thing is missing" once
+
+      Examples:
+        | who sends                 |
+        | "amber-quiet-heron" sends |
+        | Alice sends               |
+
+    Scenario: New work was on its way when the child said that it has finished
+      # new: the child did not know of it yet.
+      Given "amber-quiet-heron" has sent "brisk-copper-moth" "and the notes", which its agent has not been given yet
+      When the agent of "brisk-copper-moth" says that it has finished
+      Then "amber-quiet-heron" is not asked whether it has finished
+      And the agent of "brisk-copper-moth" received "and the notes" once
+      When it says that it has finished after that
+      Then "amber-quiet-heron" is asked, once
+
+    Scenario: Work that comes after the yes
+      # new: the other order: it is closing already.
+      Given "amber-quiet-heron" has agreed that "brisk-copper-moth" has finished, and its turn has not ended yet
+      When Alice sends it "one thing is missing"
+      Then her command is refused, saying that "brisk-copper-moth" is closing
 
   @WORKER-SESSION-001 @pending
   Rule: A worker has one agent at work at a time, and a resume of one that is in use is refused at once, saying since when and where it runs and how to follow it.

@@ -1884,6 +1884,32 @@ fn a_git_that_knows_no_ref_format_option_makes_the_repositories_and_brings_the_c
     assert!(said(&brought).contains("its stash entry 1"), "{brought:?}");
 }
 
+/// Her commits on top of the agent's tip, after all of its work is in, are no divergence: the agent committed nothing new, and no branch
+/// is numbered beside hers. A second look with her commits there says nothing either.
+#[test]
+fn her_commits_on_top_of_the_agents_tip_make_no_numbered_branch() {
+    let rig = rig(&[]);
+    rig.commit("agent");
+    let first = rig.bring();
+    assert_eq!(first.stays, None, "{first:?}");
+    rig.w.put(&rig.tree.folder().join("hers.txt"), "hers");
+    rig.w.run(rig.tree.folder(), &["add", "hers.txt"]);
+    rig.w
+        .run(rig.tree.folder(), &["commit", "-q", "-m", "hers"]);
+    let hers = rig.branch_tip("ctxloom/swift-otter");
+    for _ in 0..2 {
+        let again = rig.bring();
+        assert_eq!(again.stays, None, "{again:?}");
+        assert!(again.lines.is_empty(), "{again:?}");
+        assert_eq!(rig.branch_tip("ctxloom/swift-otter"), hers, "hers stays");
+        assert_eq!(
+            rig.project_git(&["branch", "--list", "ctxloom/swift-otter-*"]),
+            "",
+            "no branch beside hers"
+        );
+    }
+}
+
 /// A tree of an ordinary size is counted and passes.
 #[test]
 fn an_ordinary_tree_passes_the_count() {

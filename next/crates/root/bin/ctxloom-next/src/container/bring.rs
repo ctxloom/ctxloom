@@ -637,7 +637,7 @@ impl Bring<'_> {
             .git_text(project, &["rev-parse", "--verify", "--quiet", &full])
             .unwrap_or_default();
         // The branch stands neither where the last bring-in left it nor where the box's work ends: the person committed on it meanwhile.
-        // Hers stays, and the agent's work comes in beside it.
+        // If the agent's tip is in her history, nothing is to be done; if not, hers stays and the agent's work comes in beside it.
         let at = self
             .git_text(
                 project,
@@ -649,6 +649,16 @@ impl Bring<'_> {
                 ],
             )
             .unwrap_or_else(|_| last.to_owned());
+        if !now.is_empty() && now != tip && now != at && self.is_ancestor(tip, &now)? {
+            // Her commits are on top of the agent's tip: all of its work is on the branch already, and there is nothing to do.
+            if at != tip {
+                self.git_text(
+                    project,
+                    &["update-ref", &BoxRepository::at_ref(self.site), tip],
+                )?;
+            }
+            return Ok(());
+        }
         if !now.is_empty() && now != tip && now != at && !self.is_ancestor(&now, tip)? {
             let taken = self
                 .git_text(

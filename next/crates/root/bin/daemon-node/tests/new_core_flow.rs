@@ -340,7 +340,6 @@ impl Rig {
         client()
             .record_prepared(root())
             .servers(vec![])
-            .differs(vec![])
             .from_conversation(false)
             .from_start(vec![])
             .by_hooks(vec![])

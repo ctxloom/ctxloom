@@ -1093,6 +1093,169 @@ fn a_bundle_that_unpacks_into_far_more_than_it_weighs_is_given_up_at_the_time_of
     assert_eq!(rig.project_state(), state);
 }
 
+/// A git pack of two objects that a few kilobytes hold and that git expands into `result_mib` mebibytes: a base of one mebibyte of zeros, and
+/// a delta that copies the whole of it `result_mib` times. Its zlib streams are stored blocks, so that nothing but the checksum of the pack
+/// needs a program of the machine.
+fn delta_bomb_pack(rig: &Rig, result_mib: usize) -> (Vec<u8>, String) {
+    fn stored(data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x78, 0x01];
+        let mut blocks = data.chunks(65535).peekable();
+        while let Some(block) = blocks.next() {
+            out.push(u8::from(blocks.peek().is_none()));
+            out.extend((block.len() as u16).to_le_bytes());
+            out.extend((!(block.len() as u16)).to_le_bytes());
+            out.extend(block);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for byte in data {
+            a = (a + u32::from(*byte)) % 65521;
+            b = (b + a) % 65521;
+        }
+        out.extend(((b << 16) | a).to_be_bytes());
+        out
+    }
+    fn header(kind: u8, mut size: usize) -> Vec<u8> {
+        let mut byte = (kind << 4) | (size & 15) as u8;
+        size >>= 4;
+        let mut out = Vec::new();
+        while size > 0 {
+            out.push(byte | 0x80);
+            byte = (size & 0x7f) as u8;
+            size >>= 7;
+        }
+        out.push(byte);
+        out
+    }
+    fn varint(mut n: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        loop {
+            let byte = (n & 0x7f) as u8;
+            n >>= 7;
+            if n == 0 {
+                out.push(byte);
+                return out;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+    let base = vec![0u8; 1 << 20];
+    let base_id = plumbing(rig, &["hash-object", "--stdin"], &base);
+    // Copy 0x100000 bytes from offset 0: the flag byte says that the third size byte follows.
+    let mut delta = varint(1 << 20);
+    delta.extend(varint(result_mib << 20));
+    for _ in 0..result_mib {
+        delta.extend([0xc0, 0x10]);
+    }
+    let mut pack = b"PACK".to_vec();
+    // Version 2, and two objects.
+    pack.extend(2u32.to_be_bytes());
+    pack.extend(2u32.to_be_bytes());
+    pack.extend(header(3, base.len()));
+    pack.extend(stored(&base));
+    pack.extend(header(7, delta.len()));
+    pack.extend((0..20).map(|i| u8::from_str_radix(&base_id[2 * i..2 * i + 2], 16).unwrap()));
+    pack.extend(stored(&delta));
+    let sum = Command::new("sha1sum")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write as _;
+            child.stdin.take().unwrap().write_all(&pack)?;
+            child.wait_with_output()
+        })
+        .unwrap();
+    let sum = String::from_utf8_lossy(&sum.stdout);
+    let sum: String = sum.chars().take(40).collect();
+    pack.extend((0..20).map(|i| u8::from_str_radix(&sum[2 * i..2 * i + 2], 16).unwrap()));
+    (pack, base_id)
+}
+
+/// A commit on the request's own branch, in the box's repository, whose tree names a delta that expands into `result_mib` mebibytes.
+fn plant_delta_bomb(rig: &Rig, result_mib: usize) {
+    let (pack, base_id) = delta_bomb_pack(rig, result_mib);
+    let made = plumbing(rig, &["index-pack", "--stdin"], &pack);
+    let idx = rig.tree.repository().path().join(format!(
+        "objects/pack/pack-{}.idx",
+        made.trim_start_matches("pack\t")
+    ));
+    let listed = plumbing(rig, &["verify-pack", "-v", &idx.display().to_string()], b"");
+    let bomb = listed
+        .lines()
+        .filter_map(|l| l.split(' ').next())
+        .find(|id| id.len() == 40 && *id != base_id)
+        .expect("the pack holds the delta")
+        .to_owned();
+    let tree = plumbing(
+        rig,
+        &["mktree"],
+        format!("100644 blob {base_id}\tbase\n100644 blob {bomb}\tbomb\n").as_bytes(),
+    );
+    let parent = plumbing(rig, &["rev-parse", "refs/heads/ctxloom/swift-otter"], b"");
+    let commit = plumbing(
+        rig,
+        &["commit-tree", &tree, "-p", &parent, "-m", "bomb"],
+        b"",
+    );
+    plumbing(
+        rig,
+        &["update-ref", "refs/heads/ctxloom/swift-otter", &commit],
+        b"",
+    );
+}
+
+/// A delta that a few kilobytes hold and that git expands into hundreds of megabytes is ended by the hold on the memory of the git that
+/// reads it: the bring-in is refused in words that say memory, the project has nothing of it, and the repository stays.
+#[test]
+fn a_delta_that_expands_into_far_more_than_the_hold_is_refused_in_words_and_leaves_nothing() {
+    let rig = rig(&[]);
+    plant_delta_bomb(&rig, 300);
+    let before = rig.project_state();
+    let tip = rig.branch_tip("ctxloom/swift-otter");
+    let brought = rig.bring_with(Limits {
+        memory: 160 << 20,
+        ..Limits::default()
+    });
+    let why = brought.stays.clone().unwrap_or_default();
+    assert!(why.contains("memory") && why.contains("MiB"), "{brought:?}");
+    assert_eq!(rig.branch_tip("ctxloom/swift-otter"), tip);
+    assert_eq!(rig.project_state(), before);
+    assert!(
+        rig.tree.repository().exists(&rig.w.fs),
+        "the repository stays"
+    );
+}
+
+/// What an honest commit needs is below the hold that the bring-in has by itself: the same size of data, as an ordinary blob, comes in.
+#[test]
+fn an_honest_big_file_is_brought_in_under_the_hold_it_has_by_itself() {
+    let rig = rig(&[]);
+    let blob = plumbing(
+        &rig,
+        &["hash-object", "-w", "--stdin"],
+        &vec![0u8; 200 << 20],
+    );
+    let tree = plumbing(
+        &rig,
+        &["mktree"],
+        format!("100644 blob {blob}\tbig\n").as_bytes(),
+    );
+    let parent = plumbing(&rig, &["rev-parse", "refs/heads/ctxloom/swift-otter"], b"");
+    let commit = plumbing(
+        &rig,
+        &["commit-tree", &tree, "-p", &parent, "-m", "big"],
+        b"",
+    );
+    plumbing(
+        &rig,
+        &["update-ref", "refs/heads/ctxloom/swift-otter", &commit],
+        b"",
+    );
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(rig.branch_tip("ctxloom/swift-otter"), commit);
+}
+
 // The attacks, on real podman: what an agent plants in its own repository is read by a real second box, and by git outside never.
 
 /// A rig whose second box is a real one, if the test has its images.

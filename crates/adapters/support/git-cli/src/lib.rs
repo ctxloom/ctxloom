@@ -28,6 +28,9 @@ use run_within::{run_within, RunError, Spec, Within};
 /// or a helper it started that outlives it can hold the pipes open.
 pub const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
+/// What the shell does before it becomes git: holds itself, and so git, to the address space in its first argument, in kibibytes.
+const HOLD: &str = r#"ulimit -v "$1" || echo "ctxloom: git could not be held to $1 KiB of memory; it runs without the hold" >&2; shift; exec "$@""#;
+
 /// How long git is given to name its repository-local variables.
 const ASK_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -117,6 +120,8 @@ pub struct Runner {
     contained: bool,
     /// The most of each output that is kept; none: the default of `run-within`.
     cap: Option<usize>,
+    /// The most address space a git may take; none: no hold. See [`Runner::memory_limited`].
+    memory: Option<u64>,
 }
 
 /// One invocation: its working directory (the process's where none), its
@@ -194,6 +199,7 @@ impl Runner {
             env,
             contained: false,
             cap: None,
+            memory: None,
         }
     }
 
@@ -214,6 +220,19 @@ impl Runner {
     /// The same, keeping at most `bytes` of each output: what a git writes that grows with the data it reads is read for its first part.
     pub fn output_capped(mut self, bytes: usize) -> Runner {
         self.cap = Some(bytes);
+        self
+    }
+
+    /// The same, with every git held to `bytes` of address space (`ulimit -v`, set by the shell that every unix has, between the fork and the
+    /// exec of git: `run-within` does nothing there, and nothing is added to the build). For a git that works on data that something else
+    /// wrote: none of git's own settings bound what a delta expands into (measured: a bundle of a few kilobytes makes one object of
+    /// hundreds of megabytes whatever `core.bigFileThreshold`, `core.deltaBaseCacheLimit` and `pack.threads` say), so the hold is what ends
+    /// it, with git's own words ("out of memory") and an exit that is not success.
+    ///
+    /// Where the hold cannot be set (macOS does not let a shell lower it), git runs with none: the shell says so on the error output of the
+    /// call and goes on, and the time limit and the caller's own checks are all that bound it.
+    pub fn memory_limited(mut self, bytes: u64) -> Runner {
+        self.memory = Some(bytes);
         self
     }
 
@@ -250,14 +269,35 @@ impl Runner {
         )
     }
 
+    /// The program and its arguments: git itself, or the shell that holds it to its memory and becomes it.
+    fn spec(&self, args: &[&str]) -> Spec {
+        let Some(bytes) = self
+            .memory
+            .filter(|_| os::host().flavor() == os::Flavor::Unix)
+        else {
+            return Spec::new(self.program.as_os_str()).args(args);
+        };
+        // The shell's `ulimit -v` counts kibibytes. A failure to set it is said on the error output and the program runs: `exec` is not
+        // conditional on it, for a platform that does not have it.
+        let mut words: Vec<OsString> = vec![
+            "-c".into(),
+            HOLD.into(),
+            "sh".into(),
+            (bytes / 1024).max(1).to_string().into(),
+            self.program.clone().into_os_string(),
+        ];
+        words.extend(args.iter().map(OsString::from));
+        Spec::new("/bin/sh").args(words)
+    }
+
     /// `invocation` in the environment of this runner, with `changes` set after the scrub (and, set to nothing, taken out).
     fn exec(
         &self,
         invocation: &Invocation<'_>,
         changes: &[(OsString, Option<OsString>)],
     ) -> Result<Ran, Failure> {
-        let mut spec = Spec::new(self.program.as_os_str())
-            .args(invocation.args)
+        let mut spec = self
+            .spec(invocation.args)
             .envs(
                 environment(&self.env)
                     .into_iter()

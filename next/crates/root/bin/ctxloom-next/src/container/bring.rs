@@ -32,6 +32,10 @@ pub(crate) struct Limits {
     /// list at most.
     pub tree_within: Duration,
     pub tree_bytes: usize,
+    /// The address space that each git of the bring-in that reads what the box wrote may take. Measured with git 2.47: a blob of 500 MB
+    /// comes in with a project of 200 MB of packs in under 600 MB, a change of such a blob in about one gigabyte; a delta that expands
+    /// into gigabytes from a few kilobytes, which no setting of git's bounds, is ended by the hold.
+    pub memory: u64,
 }
 
 impl Default for Limits {
@@ -42,6 +46,7 @@ impl Default for Limits {
             git: Duration::from_secs(120),
             tree_within: Duration::from_secs(20),
             tree_bytes: 32 << 20,
+            memory: 2 << 30,
         }
     }
 }
@@ -482,8 +487,12 @@ impl Bring<'_> {
         let mut args: Vec<&str> = checks.to_vec();
         args.push(&bundle_arg);
         args.extend(specs.iter().map(String::as_str));
-        self.git_text(&quarantine, &args)
-            .map_err(|e| format!("git refused what its repository gave: {e}"))?;
+        self.git_text(&quarantine, &args).map_err(|e| {
+            format!(
+                "git refused what its repository gave (it is held to {} MiB of memory): {e}",
+                self.limits.memory >> 20
+            )
+        })?;
         // A tree of the agent's own branch is spread over the tree outside; what it holds is counted while it is still in the quarantine.
         if name == "own" {
             for (_, to) in refs {
@@ -498,7 +507,10 @@ impl Bring<'_> {
         args.extend(local.iter().map(String::as_str));
         self.git_text(&self.site.orchestrator_dir, &args)
             .map_err(|e| {
-                format!("what its repository gave could not be fetched into the project: {e}")
+                format!(
+                    "what its repository gave could not be fetched into the project (git is held to {} MiB of memory): {e}",
+                    self.limits.memory >> 20
+                )
             })?;
         Ok(())
     }
@@ -520,7 +532,7 @@ impl Bring<'_> {
             .limited(self.limits.tree_within)
             .run(&Invocation::new(
                 Some(quarantine),
-                &["ls-tree", "-r", "-t", "-z", "--name-only", reference],
+                &bounded(&["ls-tree", "-r", "-t", "-z", "--name-only", reference]),
             )) {
             Ok(ran) if ran.truncated => Err(too_many()),
             Ok(_) => Ok(()),
@@ -722,7 +734,7 @@ impl Bring<'_> {
     fn is_ancestor(&self, ancestor: &str, of: &str) -> Result<bool, String> {
         match self.git().run(&Invocation::new(
             Some(&self.site.orchestrator_dir),
-            &["merge-base", "--is-ancestor", ancestor, of],
+            &bounded(&["merge-base", "--is-ancestor", ancestor, of]),
         )) {
             Ok(_) => Ok(true),
             Err(Failure::Exited { status, .. }) if status.code() == Some(1) => Ok(false),
@@ -770,12 +782,12 @@ impl Bring<'_> {
                 .git()
                 .run(&Invocation::new(
                     Some(project),
-                    &[
+                    &bounded(&[
                         "rev-parse",
                         "--verify",
                         "--quiet",
                         &format!("refs/heads/{candidate}"),
-                    ],
+                    ]),
                 ))
                 .is_ok();
             if !exists {
@@ -908,16 +920,38 @@ impl Bring<'_> {
     }
 
     fn git(&self) -> Runner {
-        self.git.clone().contained().limited(self.limits.git)
+        self.git
+            .clone()
+            .contained()
+            .limited(self.limits.git)
+            .memory_limited(self.limits.memory)
     }
 
     /// What git said on its output, or why it did not succeed.
     fn git_text(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
         self.git()
-            .run(&Invocation::new(Some(dir), args))
+            .run(&Invocation::new(Some(dir), &bounded(args)))
             .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
             .map_err(|e| failure(&e, self.limits.git))
     }
+}
+
+/// What bounds a git of the bring-in that works on data that the box wrote, besides the hold on its memory: one thread (each thread of
+/// `index-pack` holds the objects it resolves, so the hold would have to be as many times larger), and the windows in which a pack is
+/// read are small, so that a project with packs of gigabytes does not take the address space that the hold leaves. Measured: no other
+/// setting of git's (`core.bigFileThreshold`, `core.deltaBaseCacheLimit`) bounds the objects a delta expands into.
+const BOUND: [&str; 6] = [
+    "-c",
+    "pack.threads=1",
+    "-c",
+    "core.packedGitWindowSize=64m",
+    "-c",
+    "core.packedGitLimit=512m",
+];
+
+/// `args` with the settings of [`BOUND`] in front.
+fn bounded<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    BOUND.iter().copied().chain(args.iter().copied()).collect()
 }
 
 /// What a failure of git says, in a few words.

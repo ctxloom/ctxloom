@@ -42,6 +42,8 @@ pub(crate) struct Listed {
     pub companion: String,
     /// The path that the companion named, which is the path inside.
     pub path: PathBuf,
+    /// The place it leads to, links followed: what is really mounted.
+    pub real: PathBuf,
     pub writable: bool,
 }
 
@@ -99,13 +101,30 @@ fn refusal(path: &Path, own: &[PathBuf], made_of: &[PathBuf]) -> Option<String> 
     None
 }
 
-/// The directories that `asks` name, judged: `own` are ctxloom's own directories and `made_of` the places (outside and inside) that the
-/// box is made of besides.
+/// The places where the box has a temporary directory of its own: a mount there is hidden or hides, so it is left out.
+pub(crate) const BOX_TEMPORARY: [&str; 4] = ["/tmp", "/var/tmp", "/run", "/dev/shm"];
+
+/// A directory that passed every look, before the directories are compared with one another.
+struct Passed {
+    companion: String,
+    named: String,
+    real: PathBuf,
+    inside: PathBuf,
+    writable: bool,
+}
+
+/// Why a path cannot be given to the runtime as a mount: its syntax is `source=...,target=...`, and a control character ends a line.
+fn unmountable(path: &str) -> bool {
+    path.chars().any(|c| c == ':' || c == ',' || c.is_control())
+}
+
+/// The directories that `asks` name, judged: `own` are ctxloom's own directories, `made_of` the places (outside and inside) that the box
+/// is made of besides and `temps` where the box has a temporary directory of its own. No ask stops the start: each that is not given is
+/// named.
 pub(crate) fn judge_asks(
     fs: &dyn Fs,
     asks: &[CompanionAsk],
-    own: &[PathBuf],
-    made_of: &[PathBuf],
+    (own, made_of, temps): (&[PathBuf], &[PathBuf], &[PathBuf]),
 ) -> Given {
     // What is compared is what the places are, links followed; a place that is not there is compared as it is written.
     let real_of = |p: &PathBuf| fs.canonicalize(p).unwrap_or_else(|_| plain(p));
@@ -115,6 +134,7 @@ pub(crate) fn judge_asks(
         .flat_map(|p| [plain(p), real_of(p)])
         .collect();
     let mut given = Given::default();
+    let mut passed: Vec<Passed> = Vec::new();
     for ask in asks {
         for dir in &ask.directories {
             let path = Path::new(&dir.path);
@@ -126,6 +146,12 @@ pub(crate) fn judge_asks(
                     "only the project registers {}: register it in your own settings to have its directories",
                     ask.name
                 )));
+                continue;
+            }
+            if unmountable(named) {
+                given.not_mounted.push(left_out(
+                    "the path holds a colon, a comma or a control character, which a mount cannot carry",
+                ));
                 continue;
             }
             if !path.is_absolute() {
@@ -157,30 +183,163 @@ pub(crate) fn judge_asks(
                 ));
                 continue;
             }
+            if let Some(temp) = temps
+                .iter()
+                .find(|t| [plain(path), real.clone()].iter().any(|p| p.starts_with(t)))
+            {
+                given.not_mounted.push(left_out(&format!(
+                    "the box has a temporary directory of its own at {}",
+                    temp.display()
+                )));
+                continue;
+            }
             if !fs.metadata(&real).is_ok_and(|m| m.kind == Kind::Dir) {
                 given.not_mounted.push(left_out("it is not a directory"));
                 continue;
             }
-            given.mounts.push(Mount {
-                outside: real,
-                inside: plain(path),
-                write: dir.writable,
-            });
-            given.listed.push(Listed {
+            passed.push(Passed {
                 companion: ask.name.clone(),
-                path: plain(path),
+                named: named.to_owned(),
+                real,
+                inside: plain(path),
                 writable: dir.writable,
             });
         }
     }
+    compare(&mut given, passed);
     // A directory before what lies in it: a mount over a mount point hides what was mounted before it.
     given.mounts.sort_by_key(|m| m.inside.components().count());
     given
 }
 
+/// The directories among themselves (any companion's): one asked twice is mounted once, and writable only if every ask says so; one that
+/// lies in another that is writable is left out, since the outer mount holds it already and a "read-only" there would be untrue.
+fn compare(given: &mut Given, passed: Vec<Passed>) {
+    let mut kept: Vec<Passed> = Vec::new();
+    for one in passed {
+        if let Some(same) = kept.iter_mut().find(|k| k.real == one.real) {
+            same.writable &= one.writable;
+            given.not_mounted.push(format!(
+                "not mounted: {} for {}, because the same directory is asked for twice; it is mounted once, and writable only where every ask says so",
+                one.named, one.companion
+            ));
+            continue;
+        }
+        kept.push(one);
+    }
+    let writable: Vec<(PathBuf, PathBuf)> = kept
+        .iter()
+        .filter(|k| k.writable)
+        .map(|k| (k.real.clone(), k.inside.clone()))
+        .collect();
+    for one in kept {
+        let holder = writable.iter().find(|(real, inside)| {
+            (one.real.starts_with(real) && one.real != *real)
+                || (one.inside.starts_with(inside) && one.inside != *inside)
+        });
+        if let Some((_, inside)) = holder {
+            given.not_mounted.push(format!(
+                "not mounted: {} for {}, because it lies in {}, which is mounted writable and holds it already",
+                one.named,
+                one.companion,
+                inside.display()
+            ));
+            continue;
+        }
+        given.listed.push(Listed {
+            companion: one.companion,
+            path: one.inside.clone(),
+            real: one.real.clone(),
+            writable: one.writable,
+        });
+        given.mounts.push(Mount {
+            outside: one.real,
+            inside: one.inside,
+            write: one.writable,
+        });
+    }
+}
+
 /// ctxloom's own directories as they are when a link leads to them.
 fn own_linked(fs: &dyn Fs, own: &[PathBuf]) -> Vec<PathBuf> {
     own.iter().filter_map(|p| fs.canonicalize(p).ok()).collect()
+}
+
+/// How a variable name is matched.
+enum Name {
+    Exactly(&'static str),
+    Begins(&'static str),
+    /// Ends with this, in either case.
+    Ends(&'static str),
+}
+
+/// The variables that no companion may set in a box, each with the reason beside it: what decides how programs are found or loaded, whom
+/// the agent talks to, or where its home, logins and version control are. What is the engine's own (its login, its settings) is said by
+/// the engine's adapter (`AgentProgram::reserved_variables`), and what this box sets itself is never replaced (see the environment).
+const REFUSED_VARIABLES: &[(Name, &str)] = &[
+    (Name::Exactly("PATH"), "it decides how programs are found"),
+    (
+        Name::Exactly("HOME"),
+        "it decides where the agent's home is",
+    ),
+    (
+        Name::Exactly("SHELL"),
+        "it decides which shell programs start",
+    ),
+    (Name::Exactly("ENV"), "it names a file that a shell runs"),
+    (
+        Name::Exactly("BASH_ENV"),
+        "it names a file that a shell runs",
+    ),
+    (
+        Name::Exactly("NODE_OPTIONS"),
+        "it decides how node programs are loaded",
+    ),
+    (
+        Name::Exactly("TMPDIR"),
+        "it decides where temporary files are",
+    ),
+    (Name::Begins("LD_"), "it decides how programs are loaded"),
+    (Name::Begins("DYLD_"), "it decides how programs are loaded"),
+    (
+        Name::Begins("GIT_"),
+        "it decides where version control works and what it runs",
+    ),
+    (Name::Begins("SSH_"), "it decides where logins and keys are"),
+    (
+        Name::Begins("XDG_"),
+        "it decides where the agent's files are",
+    ),
+    (Name::Begins("CTXLOOM_"), "it is ctxloom's own"),
+    (Name::Ends("_PROXY"), "it decides whom the agent talks to"),
+];
+
+/// Why `name` with `value` cannot be set in a box by a companion: a name that decides what the box is (the table), one that the engine
+/// keeps as its own (`engine`, prefixes), one that an environment cannot carry, or a value that cannot be.
+pub(crate) fn variable_refusal(name: &str, value: &str, engine: &[&str]) -> Option<String> {
+    let plain = !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !plain {
+        return Some("the name is not one that an environment carries".to_owned());
+    }
+    if value.contains(['\0', '\n']) {
+        return Some("the value holds a line end or a zero".to_owned());
+    }
+    if name == "CTXLOOM_PROJECT_ID" {
+        return None;
+    }
+    if let Some(prefix) = engine.iter().find(|p| name.starts_with(**p)) {
+        return Some(format!("it is the engine's own ({prefix}...)"));
+    }
+    REFUSED_VARIABLES.iter().find_map(|(how, why)| {
+        let hit = match how {
+            Name::Exactly(n) => name == *n,
+            Name::Begins(p) => name.starts_with(p),
+            Name::Ends(e) => name.to_ascii_uppercase().ends_with(e),
+        };
+        hit.then(|| (*why).to_owned())
+    })
 }
 
 /// The line that a start says of what it mounted: the companions whose program is there, and for each that was given directories those,
@@ -196,11 +355,15 @@ pub(crate) fn mounted_line(names: &[&str], given: &Given) -> String {
             .iter()
             .filter(|l| l.companion == companion)
             .map(|l| {
-                format!(
-                    "{} ({})",
-                    l.path.display(),
-                    if l.writable { "writable" } else { "read-only" }
-                )
+                let access = if l.writable { "writable" } else { "read-only" };
+                match l.real == l.path {
+                    true => format!("{} ({access})", l.path.display()),
+                    false => format!(
+                        "{} (really {}, {access})",
+                        l.path.display(),
+                        l.real.display()
+                    ),
+                }
             })
             .collect();
         line.push_str(&format!("; for {companion} {}", dirs.join(", ")));

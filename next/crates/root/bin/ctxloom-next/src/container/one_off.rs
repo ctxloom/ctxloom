@@ -18,7 +18,7 @@ use file_system::Fs;
 use git_cli::{Invocation, Runner};
 use tree_ports::{IgnoredRule, WorkerSite, WorkerTrees};
 
-use super::asks::{judge_asks, mounted_line, CompanionAsk, Given};
+use super::asks::{judge_asks, mounted_line, variable_refusal, CompanionAsk, Given, BOX_TEMPORARY};
 use super::bring::{Bring, Limits};
 use super::launcher::{BoxStart, Started};
 use super::left::{self, Clearing};
@@ -89,6 +89,10 @@ pub(crate) struct OneOffBox {
     pub companions: Vec<(String, PathBuf)>,
     /// What the companions asked for at this start: directories and variables, judged when the tree is made.
     pub asks: Vec<CompanionAsk>,
+    /// Where the box has a temporary directory of its own.
+    pub temporary: Vec<PathBuf>,
+    /// The prefixes of the variables that the engine keeps as its own, which no companion sets.
+    pub engine_reserved: Vec<&'static str>,
     /// ctxloom's own directories, which no directory of a companion may be, lie in or hold.
     pub own_directories: Vec<PathBuf>,
     /// The moments of the start, which a test kills the command at; the real program has none.
@@ -189,6 +193,8 @@ impl OneOffBox {
             companions,
             asks: Vec::new(),
             own_directories: Vec::new(),
+            engine_reserved: Vec::new(),
+            temporary: BOX_TEMPORARY.iter().map(PathBuf::from).collect(),
             needs: Vec::new(),
             memory_mb: DEFAULT_MEMORY_MB,
             moments: Arc::new(worker_ports::NoMoments),
@@ -391,7 +397,9 @@ impl OneOffBox {
         let mut not_set = Vec::new();
         for ask in &self.asks {
             for (name, value) in &ask.variables {
-                if env.iter().any(|(n, _)| n == name) {
+                if let Some(why) = variable_refusal(name, value, &self.engine_reserved) {
+                    not_set.push(format!("not set: {name} for {}, because {why}", ask.name));
+                } else if env.iter().any(|(n, _)| n == name) {
                     not_set.push(format!(
                         "not set: {name} for {}, because it is set already",
                         ask.name
@@ -425,7 +433,35 @@ impl OneOffBox {
         let mut made_of = tree_made_of.to_vec();
         made_of.extend(places_of(&self.more_mounts()));
         made_of.extend(places_of(&self.plugin_mounts()));
-        judge_asks(&*self.fs, &self.asks, &self.own_directories, &made_of)
+        made_of.extend(self.persons_checkout());
+        judge_asks(
+            &*self.fs,
+            &self.asks,
+            (&self.own_directories, &made_of, &self.temporary),
+        )
+    }
+
+    /// The person's own checkout, which the box has only through its worktree and the version control's directory read-only: the project
+    /// directory where she works, whole (so what holds it or lies in it), and every worktree of its version control. Whatever of it is
+    /// mounted writable lets the agent write where she works.
+    fn persons_checkout(&self) -> Vec<PathBuf> {
+        let project = self.site.orchestrator_dir.clone();
+        let listed = self
+            .git
+            .run(&Invocation::new(
+                Some(&project),
+                &["worktree", "list", "--porcelain"],
+            ))
+            .map(|ran| String::from_utf8_lossy(&ran.stdout).into_owned())
+            .unwrap_or_default();
+        std::iter::once(project)
+            .chain(
+                listed
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("worktree "))
+                    .map(PathBuf::from),
+            )
+            .collect()
     }
 
     /// The person's plugins of the program, read-only, at the same path inside: the program's records of them name install paths. None

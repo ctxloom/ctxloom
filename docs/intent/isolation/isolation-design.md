@@ -141,13 +141,25 @@ its directory of this project, writable, and for two variables: where its data l
 - **A directory is looked at with every link in it followed before it is decided `[inferred]`.** What is mounted is the place that the path leads to, at the path that the
   companion named. The path as written and the place it leads to are each held to the rules here, so that a link that leads into ctxloom's own directory is refused as the
   directory itself is.
-- **A directory may not be, hold or lie in what the box is made of `[inferred]`:** the worktree, the project's version control directory, the agent's own repository, a
-  protected file and the agent's home. Such a directory would cover what is mounted read-only or open what the wall shuts. It is refused by name, as ctxloom's own directory is, and
-  the start goes on without it.
-- **A line names each directory that is not mounted and why** (not absolute, does not exist, is no directory, refused, or only the project registers the companion), and the
-  line `mounted: ...` lists the companions and for each its directories with "writable" or "read-only".
-- **Variables `[inferred]`.** A companion's variables come with it, also for a companion that only the project registers (they name no path that is opened). One that something has set already (ctxloom, the role, an earlier
-  companion) is not replaced; its name, never its value, is said.
+- **A directory may not be, hold or lie in what the box is made of `[inferred]`:** the worktree, the version control directory, the agent's own repository, a protected
+  file and the agent's home, and the person's own checkout: the project directory where she works, whole (so what holds it or lies in it, and its `.ctxloom` and `.claude`), and every
+  worktree of its version control. ctxloom's settings and library of the person lie in ctxloom's own directory. Such a directory would cover what is mounted read-only or
+  open what the wall shuts. It is refused by name, as ctxloom's own directory is, and the start goes on without it.
+- **Directories among themselves `[inferred]`.** One that lies in another that is mounted writable (any companion's) is left out and named: the outer mount holds it already,
+  and "read-only" there would be untrue. The same directory asked twice is mounted once, writable only if every ask says so, and the second is named.
+- **One bad ask never stops a start.** A path that a mount cannot carry (a colon, a comma, a control character), one that lies where the box has a temporary directory of its own
+  (`/tmp`, `/var/tmp`, `/run`, `/dev/shm`), a bad variable name or value: each is left out and named. Where the real place of a path differs from the path named (a link), the
+  start shows both: `/path (really /real/place, writable)`.
+- **What is left of the risk of a link `[inferred]`.** The path is resolved once, at the start, and the real place is mounted, so an agent of this start cannot redirect it. An
+  agent of another box that shares a directory asked for writable, or of an earlier start, can leave a link in it that a later ask passes through; no rule closes that without a
+  stored list of what was ever given writable. The start shows both places, and a person who sees a real place she does not know reads it there.
+- **A line names each directory that is not mounted and why** (not absolute, does not exist, is no directory, refused, asked twice, lies in another, or only the project
+  registers the companion), and the line `mounted: ...` lists the companions and for each its directories with "writable" or "read-only".
+- **Variables `[inferred]`.** From every companion these are refused by name (one table in the code, each with its reason): `PATH`, `HOME`, `SHELL`, `ENV`, `BASH_ENV`, `NODE_OPTIONS`,
+  `TMPDIR`, `LD_*`, `DYLD_*`, `GIT_*`, `SSH_*`, `XDG_*`, `CTXLOOM_*` (but `CTXLOOM_PROJECT_ID`), `*_PROXY` in either case, and what the engine's adapter names as its own (Claude Code:
+  `ANTHROPIC_*`, `CLAUDE_*`). One that something has set already (ctxloom, the role, an earlier companion) is not replaced. The name, never the value, is said.
+- **What a companion is asked with `[inferred]`.** `PATH` and, named one by one for the companion, the variables that decide where its data lies: for taskloom `TASKLOOM_HOME`, when
+  the person set it. No login, never the whole environment.
 - **What a companion's directory brings back out is written by the agent.** Nothing of ctxloom's outside follows a link in it, reads it back or runs it. The companion's own program
   outside meets it as any data of its own, and has to guard against a planted link or file itself.
 - **A companion's hooks and servers run inside.** If the program of one is not there, the start says so. If it is a hook whose failure forbids the act

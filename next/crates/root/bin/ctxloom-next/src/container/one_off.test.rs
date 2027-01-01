@@ -637,6 +637,8 @@ fn the_directories_of_a_companion_are_judged_against_the_tree_and_the_home_of_th
     let dir = rig.root.path().join("companion-data");
     std::fs::create_dir_all(&dir).unwrap();
     rig.start.own_directories = vec![rig.root.path().join("ctxloom-own")];
+    // The rig lies in the machine's temporary directory, which the box has its own of.
+    rig.start.temporary = vec![rig.root.path().join("not-a-place")];
     rig.start.asks = vec![CompanionAsk {
         name: "acme".to_owned(),
         by: By::Person,
@@ -655,4 +657,71 @@ fn the_directories_of_a_companion_are_judged_against_the_tree_and_the_home_of_th
     // The agent's own home is what the box is made of: a directory that is it is refused, and named.
     assert_eq!(given.not_mounted.len(), 1);
     assert!(given.not_mounted[0].contains("refused"));
+}
+
+#[test]
+fn the_persons_own_checkout_and_the_worktrees_of_its_version_control_are_never_given_writable() {
+    use crate::companions::By;
+    use crate::container::asks::{Asked, CompanionAsk};
+    let mut rig = rig();
+    rig.start.temporary = vec![rig.root.path().join("not-a-place")];
+    let project = rig.start.site.orchestrator_dir.clone();
+    for args in [
+        vec!["add", "a"],
+        vec!["-c", "commit.gpgsign=false", "commit", "-q", "-m", "first"],
+    ] {
+        rig.start
+            .git
+            .run(&Invocation::new(Some(&project), &args))
+            .unwrap();
+    }
+    let other = rig.root.path().join("other-worktree");
+    rig.start
+        .git
+        .run(&Invocation::new(
+            Some(&project),
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "other",
+                other.to_str().unwrap(),
+            ],
+        ))
+        .unwrap();
+    // What the person's checkout holds that the box's own copy does not: her settings, her assistants' files, a worktree of her own.
+    let asked: Vec<PathBuf> = [".ctxloom", ".claude"]
+        .iter()
+        .map(|n| {
+            let p = project.join(n);
+            std::fs::create_dir_all(&p).unwrap();
+            p
+        })
+        .chain([
+            project.clone(),
+            other.clone(),
+            rig.root.path().to_path_buf(),
+        ])
+        .collect();
+    rig.start.asks = vec![CompanionAsk {
+        name: "acme".to_owned(),
+        by: By::Person,
+        directories: asked
+            .iter()
+            .map(|p| Asked {
+                path: p.display().to_string(),
+                writable: true,
+            })
+            .collect(),
+        variables: Vec::new(),
+    }];
+    let given = rig.start.judge_asks(&[]);
+    assert!(given.mounts.is_empty(), "{:?}", given.mounts);
+    assert_eq!(
+        given.not_mounted.len(),
+        asked.len(),
+        "{:?}",
+        given.not_mounted
+    );
 }

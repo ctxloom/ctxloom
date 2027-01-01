@@ -62,8 +62,7 @@ fn judged(world: &World, asks: &[CompanionAsk]) -> Given {
     judge_asks(
         &*world.fs,
         asks,
-        std::slice::from_ref(&world.own),
-        &world.made_of,
+        (std::slice::from_ref(&world.own), &world.made_of, &[]),
     )
 }
 
@@ -88,11 +87,13 @@ fn a_directory_of_a_companion_the_person_registered_is_mounted_at_its_own_path_a
         [
             Listed {
                 companion: "acme".to_owned(),
+                real: beta.clone(),
                 path: beta,
                 writable: true
             },
             Listed {
                 companion: "acme".to_owned(),
+                real: one.clone(),
                 path: one,
                 writable: false
             },
@@ -243,8 +244,7 @@ fn what_the_box_is_made_of_is_not_covered_nor_entered_by_a_directory_of_a_compan
         let given = judge_asks(
             &*w.fs,
             &[ask(&w, By::Person, &[(&refused, true)])],
-            &[],
-            &w.made_of,
+            (&[], &w.made_of, &[]),
         );
         assert!(given.mounts.is_empty(), "{refused:?}");
         assert_eq!(given.not_mounted.len(), 1, "{refused:?}");
@@ -273,16 +273,19 @@ fn the_start_lists_the_companions_and_each_directory_with_what_is_writable() {
         listed: vec![
             Listed {
                 companion: "taskloom".to_owned(),
+                real: PathBuf::from("/h/.taskloom/projects/p").clone(),
                 path: PathBuf::from("/h/.taskloom/projects/p"),
                 writable: true,
             },
             Listed {
                 companion: "taskloom".to_owned(),
+                real: PathBuf::from("/h/.taskloom/more").clone(),
                 path: PathBuf::from("/h/.taskloom/more"),
                 writable: false,
             },
             Listed {
                 companion: "acme".to_owned(),
+                real: PathBuf::from("/h/.acme").clone(),
                 path: PathBuf::from("/h/.acme"),
                 writable: true,
             },
@@ -294,4 +297,153 @@ fn the_start_lists_the_companions_and_each_directory_with_what_is_writable() {
         "mounted: acme, ltk, taskloom; for acme /h/.acme (writable); for taskloom /h/.taskloom/projects/p (writable), /h/.taskloom/more (read-only)"
     );
     assert_eq!(mounted_line(&["ltk"], &Given::default()), "mounted: ltk");
+}
+
+fn two(world: &World, first: (&Path, bool), second: (&Path, bool)) -> Given {
+    judged(world, &[ask(world, By::Person, &[first, second])])
+}
+
+#[test]
+fn a_directory_in_another_that_is_writable_is_left_out_and_named_and_one_in_a_read_only_directory_is_kept(
+) {
+    let w = world();
+    let b = base(&w);
+    let projects = b.join("home/.acme/projects");
+    let beta = projects.join("beta");
+    let one = b.join("home/.acme/one");
+    std::fs::create_dir_all(one.join("inner")).unwrap();
+    // Writable outside, read-only inside: the outer mount holds it, and "read-only" there would be untrue.
+    let given = two(&w, (&projects, true), (&beta, false));
+    assert_eq!(given.mounts.len(), 1);
+    assert_eq!(given.mounts[0].inside, projects);
+    assert_eq!(given.not_mounted.len(), 1);
+    assert!(given.not_mounted[0].contains("lies in") && given.not_mounted[0].contains("writable"));
+    // Any companion's: the order of the asks does not matter.
+    let given = two(&w, (&beta, true), (&projects, true));
+    assert_eq!(given.mounts.len(), 1);
+    assert_eq!(given.mounts[0].inside, projects);
+    // Read-only outside keeps what is in it, so that its own mount can be the writable one.
+    let given = two(&w, (&one, false), (&one.join("inner"), true));
+    assert_eq!(given.mounts.len(), 2, "{:?}", given.not_mounted);
+}
+
+#[test]
+fn the_same_directory_twice_is_mounted_once_writable_only_if_every_ask_says_so_and_named() {
+    let w = world();
+    let beta = base(&w).join("home/.acme/projects/beta");
+    let given = two(&w, (&beta, true), (&beta, false));
+    assert_eq!(given.mounts.len(), 1);
+    assert!(!given.mounts[0].write);
+    assert_eq!(given.not_mounted.len(), 1);
+    assert!(given.not_mounted[0].contains("twice"));
+}
+
+#[test]
+fn a_path_a_mount_cannot_carry_and_a_place_of_the_box_s_own_are_left_out_and_named_and_the_rest_is_mounted(
+) {
+    let w = world();
+    let b = base(&w);
+    let beta = b.join("home/.acme/projects/beta");
+    let colon = b.join("home/.acme/a:b");
+    let comma = b.join("home/.acme/a,b");
+    let control = b.join("home/.acme/a\nb");
+    for d in [&colon, &comma, &control] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let temp = b.join("home/.acme/tmp");
+    std::fs::create_dir_all(temp.join("in")).unwrap();
+    let given = judge_asks(
+        &*w.fs,
+        &[ask(
+            &w,
+            By::Person,
+            &[
+                (&colon, true),
+                (&comma, true),
+                (&control, true),
+                (&temp, true),
+                (&temp.join("in"), false),
+                (&beta, true),
+            ],
+        )],
+        (&[], &[], std::slice::from_ref(&temp)),
+    );
+    assert_eq!(given.mounts.len(), 1);
+    assert_eq!(given.mounts[0].inside, beta);
+    assert_eq!(given.not_mounted.len(), 5, "{:?}", given.not_mounted);
+    assert!(given.not_mounted[3].contains("temporary directory"));
+    assert!(given.not_mounted[4].contains("temporary directory"));
+}
+
+#[test]
+fn where_the_real_place_differs_from_the_path_named_the_person_reads_both() {
+    let w = world();
+    let b = base(&w);
+    let real = b.join("home/.acme/one");
+    let link = b.join("home/.acme/link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let given = judged(&w, &[ask(&w, By::Person, &[(&link, true)])]);
+    assert_eq!(
+        mounted_line(&["acme"], &given),
+        format!(
+            "mounted: acme; for acme {} (really {}, writable)",
+            link.display(),
+            real.display()
+        )
+    );
+}
+
+#[test]
+fn a_variable_that_decides_how_programs_are_found_or_whom_the_agent_talks_to_is_refused_by_name_from_every_companion(
+) {
+    for name in [
+        "PATH",
+        "HOME",
+        "SHELL",
+        "ENV",
+        "BASH_ENV",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "DYLD_INSERT_LIBRARIES",
+        "GIT_DIR",
+        "GIT_SSH_COMMAND",
+        "SSH_AUTH_SOCK",
+        "NODE_OPTIONS",
+        "https_proxy",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "all_proxy",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CTXLOOM_DATA_DIR",
+        "XDG_CONFIG_HOME",
+        "TMPDIR",
+    ] {
+        let why = variable_refusal(name, "v", &["ANTHROPIC_", "CLAUDE_"]);
+        assert!(why.is_some(), "{name}");
+    }
+    for name in [
+        "TASKLOOM_HOME",
+        "CTXLOOM_PROJECT_ID",
+        "ACME_PROJECT",
+        "PROXYLESS",
+    ] {
+        assert_eq!(variable_refusal(name, "v", &["ANTHROPIC_"]), None, "{name}");
+    }
+    // What is the engine's is the engine's words.
+    assert!(variable_refusal("CLAUDE_X", "v", &[]).is_none());
+    // A name or a value that an environment cannot carry.
+    for (name, value) in [
+        ("", "v"),
+        ("A B", "v"),
+        ("1A", "v"),
+        ("A=B", "v"),
+        ("A", "x\0y"),
+        ("A", "x\ny"),
+    ] {
+        assert!(
+            variable_refusal(name, value, &[]).is_some(),
+            "{name:?} {value:?}"
+        );
+    }
 }

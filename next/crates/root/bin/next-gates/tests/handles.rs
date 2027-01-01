@@ -259,6 +259,54 @@ fn a_fixed_type_that_can_change_is_red_also_through_a_type_of_our_own() {
 }
 
 #[test]
+fn a_type_first_met_inside_a_fixed_type_is_looked_at_again_outside_it() {
+    // `Id` is a value inside `Setting`; the reactor also holds one of its own outside it, and that is a number that it keeps.
+    let text = "pub struct DefaultFeeder { pub setting: Setting, pub last: Id }\n\
+                pub struct Setting { pub who: Id }\n\
+                pub struct Id(u32);\n";
+    let fixed = handles(&["Setting"]);
+    let found = state_findings_with("DefaultFeeder", &one(text), &handles(&[]), &fixed);
+    assert_eq!(keys(&found), ["DefaultFeeder: holds u32 in Id"]);
+    // Met outside first, inside after: the same.
+    let text = text.replace(
+        "pub setting: Setting, pub last: Id",
+        "pub last: Id, pub setting: Setting",
+    );
+    let found = state_findings_with("DefaultFeeder", &one(&text), &handles(&[]), &fixed);
+    assert_eq!(keys(&found), ["DefaultFeeder: holds u32 in Id"]);
+}
+
+#[test]
+fn a_static_that_can_change_in_the_crate_of_the_reactor_is_red_and_a_constant_is_not() {
+    let text = "pub struct DefaultFeeder { pub child: Child }\n\
+                static LAST: Mutex<Option<String>> = Mutex::new(None);\n\
+                static mut COUNT: u32 = 0;\n\
+                static NAME: &str = \"name\";\n\
+                static TABLE: [u8; 2] = [1, 2];\n\
+                fn f(x: &'static str) {}\n";
+    let found = state_findings("DefaultFeeder", &one(text), &handles(&["Child"]));
+    assert_eq!(
+        keys(&found),
+        [
+            "DefaultFeeder: holds static COUNT in hall",
+            "DefaultFeeder: holds static LAST in hall"
+        ]
+    );
+    // Another crate's statics are not the reactor's.
+    let other = vec![
+        Source {
+            path: "hall/src/lib.rs".into(),
+            text: "pub struct DefaultFeeder { pub child: Child }\n".into(),
+        },
+        Source {
+            path: "elsewhere/src/lib.rs".into(),
+            text: text.into(),
+        },
+    ];
+    assert!(state_findings("DefaultFeeder", &other, &handles(&["Child"])).is_empty());
+}
+
+#[test]
 fn a_line_that_begins_with_fixed_names_a_type_of_values_and_no_handle() {
     let list = parse("Setting | fixed: given once\nChild | a process\n");
     assert_eq!(

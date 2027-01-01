@@ -9,6 +9,13 @@
 //! its own fields are handles too (`listed_findings`). Like the rest of this crate it is a scan by shape, with no parser, and it errs
 //! loud: what it cannot place is a finding.
 //!
+//! **What it cannot see.** It reads fields and the impls of ports. Not seen: what a closure captures (a `move` closure that a reactor
+//! hands to a thread or a task keeps what it captured for as long as that runs); what is behind a port that the workspace implements
+//! outside the sources that are read (a type of another crate's that is listed by its word is taken as a handle, inside it nothing is
+//! looked at); a value that is behind a function's own local `static`, or a `thread_local!`; a static of another crate than the
+//! reactor's. Of the statics of the reactor's own crate only one that can change is refused (`static_findings`). The tree's proof is the
+//! review of these cases by a person, and the test that the run has nothing in memory that a restart would lose.
+//!
 //! **Switched on for the tree** (unit 4 of the reactor without a ledger): the reactor that holds the agent, `DefaultAgentDriver`, is held to
 //! `next/gates/handles.txt` and to the exceptions in `next/gates/handles.exceptions`, which only shrink.
 
@@ -206,7 +213,8 @@ struct Walk<'a> {
     fixed: &'a BTreeSet<String>,
     /// How many fixed types the walk is inside of: there, a number, a text or an id is a value, and only what can change is a finding.
     inside_fixed: usize,
-    seen: BTreeSet<String>,
+    /// The types walked, by the place: inside a fixed type a number is a value, outside it is not, so the same type is looked at in both.
+    seen: BTreeSet<(String, bool)>,
     found: BTreeMap<String, String>,
 }
 
@@ -248,7 +256,7 @@ impl Walk<'_> {
             self.finding(word, owner, path);
             return;
         }
-        if !self.seen.insert(word.to_owned()) {
+        if !self.seen.insert((word.to_owned(), self.inside_fixed > 0)) {
             return;
         }
         let fixed = self.fixed.contains(word);
@@ -307,11 +315,14 @@ pub fn state_findings_with(
         handles,
         fixed,
         inside_fixed: 0,
-        seen: BTreeSet::from([reactor.to_owned()]),
+        seen: BTreeSet::from([(reactor.to_owned(), false)]),
         found: BTreeMap::new(),
     };
     match ws.struct_fields(reactor) {
-        Some(fields) => walk.fields(&fields, reactor, &mut vec![reactor.to_owned()]),
+        Some(fields) => {
+            walk.fields(&fields, reactor, &mut vec![reactor.to_owned()]);
+            walk.found.extend(static_findings(reactor, sources));
+        }
         None => {
             walk.found.insert(
                 format!("{reactor}: type not found"),
@@ -356,11 +367,61 @@ pub fn listed_findings_with(
             handles: &without,
             fixed: &others,
             inside_fixed: usize::from(is_fixed),
-            seen: BTreeSet::from([name.clone()]),
+            seen: BTreeSet::from([(name.clone(), is_fixed)]),
             found: BTreeMap::new(),
         };
         walk.fields(&fields, name, &mut vec![name.clone()]);
         found.extend(walk.found);
+    }
+    found
+}
+
+/// The directory of the crate that a source belongs to: its path up to `/src/`.
+fn crate_of(path: &str) -> &str {
+    path.split_once("/src/").map_or(path, |(dir, _)| dir)
+}
+
+/// The statics of the crate that defines `reactor` that are no constants: a `static mut`, and a static whose type is a lock, a cell, an
+/// atomic, a channel or a notifier. Such a static is a memory that no field shows, and it lives as long as the process. A crate is the
+/// reach of this look: a static elsewhere is the business of whoever holds it.
+fn static_findings(reactor: &str, sources: &[Source]) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    let Some(home) = sources
+        .iter()
+        .find(|s| struct_fields(&blank(&s.text), reactor).is_some())
+        .map(|s| crate_of(&s.path))
+    else {
+        return found;
+    };
+    for source in sources.iter().filter(|s| crate_of(&s.path) == home) {
+        let text = blank(&source.text);
+        for at in word_positions(&text, "static") {
+            // `&'static str` is a lifetime, not an item.
+            if text[..at].ends_with('\'') {
+                continue;
+            }
+            let rest = text[at + "static".len()..].trim_start();
+            let (mutable, rest) = match rest.strip_prefix("mut ") {
+                Some(after) => (true, after.trim_start()),
+                None => (false, rest),
+            };
+            let Some((name, after)) = rest.split_once(':') else {
+                continue;
+            };
+            let name = name.trim();
+            if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            let ty = after.split_once('=').map_or(after, |(ty, _)| ty);
+            if mutable || words(ty).into_iter().any(changes) {
+                found.insert(
+                    format!("{reactor}: holds static {name} in {home}"),
+                    format!(
+                        "a reactor keeps nothing but handles; the static `{name}` of its crate can change, and no field of the reactor shows it"
+                    ),
+                );
+            }
+        }
     }
     found
 }

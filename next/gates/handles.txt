@@ -38,7 +38,7 @@ Job | an act handed to the thread that writes, consumed as it is done
 ClearSink | tells the process that serves the next run that the person typed a clear
 TerminalGone | asks the host whether the terminal of her command is gone
 PromptsOff | the program's adapter reads a role's settings: a pure function
-OpenCalls | the calls of the agent that wait for an answer to an ask, each an open call that ends with the process
+OpenCalls | the calls of the agent that wait for an answer to an ask; a call is let go with its answer, and the run's record has it for a repeat
 # Values that are given when the reactor is made and never changed; nothing in them can change (the check looks through every type of
 # ours that they hold for a lock, a cell, an atomic, a channel or a notifier).
 DrivingSetting | fixed: where the agent runs, its worker's name, the address of its door and the times of its grace and its asks
@@ -50,3 +50,4 @@ WorkerHome | fixed: the folder of the worker's home, as it was given when its re
 Noted | fixed: what the person was told already of the start, as it was given when the reader was made
 AskTime | port: reads the run's own record for the time an ask waits
 AskWait | fixed: what an ask waits when the record of the start says nothing, given when the desk is made
+Where | fixed: where the companions of a run are asked from (the places of this process and its PATH), given when the reader was made

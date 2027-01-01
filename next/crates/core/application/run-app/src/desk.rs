@@ -50,6 +50,10 @@ type OpenCalls = BTreeMap<String, watch::Sender<Option<Settled>>>;
 pub trait AskTime: Send + Sync {
     /// The time that the start was judged with; none if the record says none.
     fn of_the_start(&self) -> futures::future::BoxFuture<'_, Option<Duration>>;
+
+    /// How the ask of `call` ended, as the run's record has it; none if it has not ended or the record cannot be read. A call that comes
+    /// again after its answer is told from this, so that the desk holds nothing of an ask that is over.
+    fn of_the_end(&self, call: &str) -> futures::future::BoxFuture<'_, Option<Settled>>;
 }
 
 /// What an ask waits when the record of the start says nothing, given when the desk is made.
@@ -58,8 +62,6 @@ struct AskWait(Duration);
 /// The asks of one run that this process holds.
 pub struct Desk {
     client: RunClient,
-    root: Uuid,
-    run: String,
     /// What tells the run that an ask is overdue, until the store takes it.
     facts: Arc<Facts>,
     clock: Arc<dyn Clock>,
@@ -82,8 +84,6 @@ impl Desk {
     ) -> Desk {
         Desk {
             client,
-            root: Uuid::from_bytes(worker_rules::run_root(facts.run())),
-            run: facts.run().to_owned(),
             facts,
             clock,
             wait: AskWait(wait),
@@ -97,19 +97,29 @@ impl Desk {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// How many calls wait for the end of their ask now: a call that has its answer is let go.
+    pub fn open_calls(&self) -> usize {
+        self.waiting().len()
+    }
+
+    /// The call has its answer, or gives up: it is let go of. The run's record holds what it was told, for a repeat of the call.
+    fn release(&self, call: &str) {
+        self.waiting().remove(call);
+    }
+
     /// The id of the command that `what` of the ask of `call` is: the same call, the same id, so that a repeat decides once.
     fn command_id(&self, what: &str, call: &str) -> Uuid {
         Uuid::from_bytes(
             *uuid::Uuid::new_v5(
                 &uuid::Uuid::NAMESPACE_OID,
-                format!("{}/{what}/{call}", self.run).as_bytes(),
+                format!("{}/{what}/{call}", self.facts.run()).as_bytes(),
             )
             .as_bytes(),
         )
     }
 
     fn root(&self) -> RunRoot {
-        RunRoot::of(self.root.clone())
+        RunRoot::of(Uuid::from_bytes(worker_rules::run_root(self.facts.run())))
     }
 
     fn channel(&self, call: &str) -> watch::Receiver<Option<Settled>> {
@@ -121,11 +131,10 @@ impl Desk {
 
     /// The run recorded that the ask of `call` ended. Told by the reactor, once for each ask; the first end stands.
     pub fn settle(&self, call: &str, how: AskHow, option: &str) {
-        let sender = self
-            .waiting()
-            .entry(call.to_owned())
-            .or_insert_with(|| watch::channel(None).0)
-            .clone();
+        // A call that does not wait has nothing to be told: the run's record has the end, for a call that comes again.
+        let Some(sender) = self.waiting().get(call).cloned() else {
+            return;
+        };
         sender.send_if_modified(|settled| {
             settled
                 .is_none()
@@ -169,14 +178,20 @@ impl Desk {
         match recorded {
             Answer::Refused(_) => return Err(Unasked::RunOver),
             Answer::Accepted(accepted) => {
-                let first = accepted.events().is_ok_and(|events| !events.is_empty());
-                if first {
+                // The same call again, after its ask has ended (a repeat of a command is answered with what it recorded first): the
+                // record has the answer, and the desk holds nothing of it.
+                if let Some(settled) = self.times.of_the_end(call).await {
+                    self.release(call);
+                    return Ok(settled);
+                }
+                if accepted.events().is_ok_and(|events| !events.is_empty()) {
                     self.arm(call, until, told.clone());
                 }
             }
         }
         loop {
             if let Some(settled) = told.borrow_and_update().clone() {
+                self.release(call);
                 return Ok(settled);
             }
             if told.changed().await.is_err() {

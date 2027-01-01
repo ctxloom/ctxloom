@@ -634,6 +634,20 @@ pub(super) struct RecordedAskTime {
 }
 
 impl run_app::AskTime for RecordedAskTime {
+    fn of_the_end(&self, call: &str) -> BoxFuture<'_, Option<run_app::Settled>> {
+        let call = call.to_owned();
+        Box::pin(async move {
+            let events = self.opened.events(&self.run).await.ok()?;
+            events.into_iter().find_map(|e| match e {
+                RunEvent::AskEnded(a) if a.call == call => Some(run_app::Settled {
+                    how: a.how,
+                    option: a.option,
+                }),
+                _ => None,
+            })
+        })
+    }
+
     fn of_the_start(&self) -> BoxFuture<'_, Option<Duration>> {
         Box::pin(async move {
             let events = self.opened.events(&self.run).await.ok()?;

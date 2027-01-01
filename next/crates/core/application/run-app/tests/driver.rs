@@ -189,6 +189,29 @@ struct ReadsTheStart {
 }
 
 impl run_app::AskTime for ReadsTheStart {
+    fn of_the_end(&self, call: &str) -> futures::future::BoxFuture<'_, Option<run_app::Settled>> {
+        let call = call.to_owned();
+        Box::pin(async move {
+            let cover = Cover {
+                aggregate: "run".to_owned(),
+                root: Some(Uuid::from_bytes(worker_rules::run_root(RUN))),
+                edition: None,
+            };
+            let pages = self.app.events(&cover).await.ok()?;
+            pages
+                .iter()
+                .filter_map(angzarr_embedded::angzarr_router::page_event)
+                .filter_map(|any| RunEvent::from_any(any).ok())
+                .find_map(|e| match e {
+                    RunEvent::AskEnded(a) if a.call == call => Some(run_app::Settled {
+                        how: a.how,
+                        option: a.option,
+                    }),
+                    _ => None,
+                })
+        })
+    }
+
     fn of_the_start(&self) -> futures::future::BoxFuture<'_, Option<Duration>> {
         Box::pin(async move {
             let cover = Cover {
@@ -669,6 +692,39 @@ async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_the_en
     };
     assert_eq!(ended.how, Ending::AskUnanswered, "{events:?}");
     assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
+}
+
+/// A call that has its answer is let go of, and the same call again (the client tries twice with one call id) gets the same answer from
+/// the run's record.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_that_has_its_answer_is_let_go_of_and_the_same_call_again_gets_the_same_answer() {
+    let rig = started_and_given_by("driver-ask-let-go", false).await;
+    let desk = Arc::clone(&rig.driving.desk);
+    let first = Arc::clone(&desk);
+    let asking = tokio::spawn(async move {
+        first
+            .ask("call-9", "Bash", b"ls".to_vec(), vec!["allow".to_owned()])
+            .await
+    });
+    rig.until(|events| count(events, "AskRaised") == 1).await;
+    assert_eq!(desk.open_calls(), 1);
+    rig.clock.now.send_modify(|now| *now += ASK_WAIT);
+    let settled = tokio::time::timeout(BACKSTOP, asking)
+        .await
+        .expect("answered")
+        .expect("joined")
+        .expect("settled");
+    assert_eq!(settled.how, AskHow::Declined);
+    assert_eq!(desk.open_calls(), 0, "the desk holds an ask that is over");
+    let again = tokio::time::timeout(
+        BACKSTOP,
+        desk.ask("call-9", "Bash", b"ls".to_vec(), vec!["allow".to_owned()]),
+    )
+    .await
+    .expect("a repeat of the call is answered, not left waiting")
+    .expect("settled");
+    assert_eq!(again, settled);
+    assert_eq!(desk.open_calls(), 0);
 }
 
 /// The record cannot be written when the time of the ask is over: the call that waits (a person's own worker's agent) is told that nobody

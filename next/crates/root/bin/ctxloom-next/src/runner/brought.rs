@@ -24,7 +24,7 @@ pub(super) struct Brought {
     pub(super) expects: bool,
     /// What the daemon judged and ordered of what can run or forbid, by what stands for it: its kind, bundle and name, and the id of its
     /// content (empty where the order has none).
-    ordered: Vec<Judged>,
+    ordered: Vec<ComparedItem>,
     /// The commands, skills, hooks and denied tools of the start, whole.
     pieces: Option<Pieces>,
 }
@@ -39,7 +39,7 @@ struct Pieces {
 
 /// An item of the order that the launch is compared with: a server, a hook, or the denial of tools, given.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Judged {
+struct ComparedItem {
     kind: String,
     bundle: String,
     name: String,
@@ -50,7 +50,7 @@ struct Judged {
 const COMPARED: [&str; 3] = ["server", "hook", "denial"];
 
 /// Whether two items are the same one: by kind and name, and by bundle where both say it (a launch of the new core names none).
-fn same_item(a: &Judged, b: &Judged) -> bool {
+fn same_item(a: &ComparedItem, b: &ComparedItem) -> bool {
     a.kind == b.kind
         && a.name == b.name
         && (a.bundle == b.bundle || a.bundle.is_empty() || b.bundle.is_empty())
@@ -72,7 +72,7 @@ impl Brought {
         let ordered = launch
             .servers
             .iter()
-            .map(|s| Judged {
+            .map(|s| ComparedItem {
                 kind: "server".to_owned(),
                 bundle: String::new(),
                 name: s.name.clone(),
@@ -111,7 +111,7 @@ impl Brought {
             self.trusted,
             (&self.held.asked, &self.held.leave_out),
         )?;
-        let mut now: Vec<Judged> = items
+        let mut now: Vec<ComparedItem> = items
             .iter()
             // What the companions of an old order brought is the runner's own addition: the daemon judged none of it, and it is not
             // compared. A start of the new core holds the servers of its companions by name and content id, and they are compared.
@@ -123,7 +123,7 @@ impl Brought {
                         None => COMPARED.contains(&i.kind.word()),
                     }
             })
-            .map(|i| Judged {
+            .map(|i| ComparedItem {
                 kind: i.kind.word().to_owned(),
                 bundle: i.bundle.clone(),
                 name: i.name.clone(),
@@ -133,7 +133,7 @@ impl Brought {
         let mut then = self.ordered.clone();
         now.sort();
         then.sort();
-        let label = |j: &Judged| format!("{} {}", j.kind, j.name);
+        let label = |j: &ComparedItem| format!("{} {}", j.kind, j.name);
         let mut changes: Vec<String> = Vec::new();
         for ordered in &then {
             match now.iter().find(|n| same_item(n, ordered)) {

@@ -244,6 +244,15 @@ fn the_scenarios_name_the_moments_of_a_worker_as_the_program_does() {
     }
 }
 
+/// The moment that holds the policy which tells a worker of a damaged record is named as the program names it.
+#[test]
+fn the_scenarios_name_the_moment_of_the_damage_told_as_the_program_does() {
+    assert_eq!(
+        super::layout::moments::damage_told(),
+        worker_ports::Moment::new("session-told-worker-damage").name()
+    );
+}
+
 #[test]
 fn a_program_that_a_test_gives_a_role_of_agents_is_passed_on_by_the_claude_of_the_path_by_the_model_of_the_role(
 ) {

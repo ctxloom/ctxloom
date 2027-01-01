@@ -120,6 +120,11 @@ pub const WORKTREE_MAKING: worker_ports::Moment =
     worker_ports::Moment::new("new-core-worktree-making");
 pub const WORKTREE_MADE: worker_ports::Moment = worker_ports::Moment::new("new-core-worktree-made");
 
+/// Reached before the policy that tells a worker that the record of its run cannot be read sends its fact: a scenario holds it here, so
+/// that the session has the damage and the worker has not heard.
+pub const DAMAGE_TOLD: worker_ports::Moment =
+    worker_ports::Moment::new("session-told-worker-damage");
+
 /// How long a command of the person's door is waited for.
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -915,9 +920,10 @@ async fn registry_of(
     registry.with(worker_alarms_v2::adapters::WorkerAlarmsV2(
         worker_alarms_v2::default_worker_alarms_v2::DefaultWorkerAlarmsV2,
     ))?;
-    registry.with(session_app::adapters::ToWorker(
-        session_app::default_to_worker::DefaultToWorker,
-    ))?;
+    registry.with(session_app::adapters::ToWorker(ToWorkerAt {
+        inner: session_app::default_to_worker::DefaultToWorker,
+        moments: Arc::clone(&moments),
+    }))?;
     registry.with(session_alarms::adapters::Alarms(
         session_alarms::default_alarms::DefaultAlarms,
     ))?;
@@ -957,6 +963,79 @@ async fn registry_of(
         .limit(LIMIT),
     )?;
     Ok((registry, alarms))
+}
+
+/// The policy that tells the worker of what its session records, with [`DAMAGE_TOLD`] reached before it tells of a damaged record. It
+/// decides nothing of its own: each event goes to the policy itself.
+struct ToWorkerAt {
+    inner: session_app::default_to_worker::DefaultToWorker,
+    moments: Arc<dyn worker_ports::Moments>,
+}
+
+type ToldWorker = Result<
+    session_app::domain::Outputs<session_app::domain::ToWorkerSends>,
+    session_app::domain::Bug,
+>;
+
+impl session_app::domain::ToWorker for ToWorkerAt {
+    fn start_made(
+        &self,
+        e: &session::domain::StartMade,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.start_made(e, c)
+    }
+    fn model_chosen(
+        &self,
+        e: &session::domain::ModelChosen,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.model_chosen(e, c)
+    }
+    fn run_ended(
+        &self,
+        e: &session::domain::RunEnded,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        if e.store_damaged {
+            self.moments.reached(DAMAGE_TOLD);
+        }
+        self.inner.run_ended(e, c)
+    }
+    fn start_refused(
+        &self,
+        e: &session::domain::StartRefused,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.start_refused(e, c)
+    }
+    fn session_given_up(
+        &self,
+        e: &session::domain::SessionGivenUp,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.session_given_up(e, c)
+    }
+    fn session_ended(
+        &self,
+        e: &session::domain::SessionEnded,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.session_ended(e, c)
+    }
+    fn run_taken_over(
+        &self,
+        e: &session::domain::RunTakenOver,
+        c: &session_app::domain::PolicyContext,
+    ) -> ToldWorker {
+        self.inner.run_taken_over(e, c)
+    }
+    fn stream_deleted(&self, c: &session_app::domain::PolicyContext) -> ToldWorker {
+        self.inner.stream_deleted(c)
+    }
+    fn stream_ended(&self, c: &session_app::domain::PolicyContext) -> ToldWorker {
+        self.inner.stream_ended(c)
+    }
 }
 
 /// The reading of the start-maker: the moment is reached before it reads, which is not when the person's door judges the role.

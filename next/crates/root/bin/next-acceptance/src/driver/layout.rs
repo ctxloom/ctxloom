@@ -199,6 +199,11 @@ pub mod moments {
     pub fn ask_declined(worker: &str) -> String {
         format!("runner-{worker}-ask-declined")
     }
+    /// The policy that tells a worker that the record of its run cannot be read is held before it sends: the session has the damage,
+    /// and the worker has not heard.
+    pub fn damage_told() -> &'static str {
+        "session-told-worker-damage"
+    }
     /// The start of a worker's agent is held before the agent is launched.
     pub fn before_launch(worker: &str) -> String {
         format!("runner-{worker}-before-launch")

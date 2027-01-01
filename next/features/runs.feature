@@ -1871,6 +1871,23 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | worker                                 | name              | the worker would go on                            |
         | a child "brisk-copper-moth"            | brisk-copper-moth | its orchestrator sends "brisk-copper-moth" a wake |
 
+    Scenario: A resume that comes before the worker has heard of the damage starts nothing, and Alice is told to set the record aside
+      # new: the policy that tells the worker is held, so that only the session has the damage; the session refuses a start by its own record.
+      Given Alice's own worker "amber-quiet-heron" whose agent and runner were killed, and whose run record is damaged
+      And the worker "amber-quiet-heron" is held from hearing that its run record is damaged
+      When Alice resumes "amber-quiet-heron"
+      Then no agent of "amber-quiet-heron" is running
+      And her command says that the run record of "amber-quiet-heron" cannot be opened
+      When Alice resumes "amber-quiet-heron"
+      Then no agent of "amber-quiet-heron" is running
+      And her command says that the run record of "amber-quiet-heron" cannot be opened
+      And the damaged record is unchanged and in its place
+      When the worker "amber-quiet-heron" is let hear that its run record is damaged
+      And Alice has the run record of "amber-quiet-heron" set aside, and resumes "amber-quiet-heron"
+      Then a new agent of "amber-quiet-heron" was started
+      And its run is on record in a new record
+      And the damaged record is unchanged, and Alice was told where it is
+
   @DAEMON-STOP
   Rule: Stopping the daemon stops no agent and says how many are still running; one option stops them all as well.
 

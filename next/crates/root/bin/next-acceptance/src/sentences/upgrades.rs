@@ -291,6 +291,60 @@ fn records(t: &mut Vec<Sentence>) {
 fn set_aside(t: &mut Vec<Sentence>) {
     sentence(
         t,
+        r#"the worker @Q is held from hearing that its run record is damaged"#,
+        |w, a| {
+            w.cur = a.get(1).to_owned();
+            let moment = crate::driver::layout::moments::damage_told().to_owned();
+            w.d.moments
+                .hold(&moment)
+                .map_err(|e| wrong(e.to_string()))?;
+            w.armed.push(moment);
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"the worker @Q is let hear that its run record is damaged"#,
+        |w, _| {
+            let moment = crate::driver::layout::moments::damage_told().to_owned();
+            w.d.moments
+                .release(&moment)
+                .map_err(|e| wrong(e.to_string()))?;
+            // The worker has heard once its notice is in her inbox: what she does next finds the worker holding the damage itself.
+            let worker = w.cur.clone();
+            let until = std::time::Instant::now() + w.list_wait;
+            loop {
+                let told = w
+                    .inbox_of(KIND_NOTICE, &worker)?
+                    .iter()
+                    .any(|e| e.what.contains("cannot be opened"));
+                if told || std::time::Instant::now() >= until {
+                    return expect(told, || {
+                        format!("the worker {worker} has not heard of the damage")
+                    });
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        },
+    );
+    sentence(
+        t,
+        r#"her command says that the run record of @Q cannot be opened"#,
+        |w, a| {
+            let worker = a.get(1);
+            let screen = w
+                .workers
+                .get(worker)
+                .and_then(|s| s.terminal.as_ref())
+                .map(crate::driver::Terminal::screen)
+                .unwrap_or_default();
+            expect(screen.contains("cannot be opened"), || {
+                format!("her command does not say that the record cannot be opened: {screen}")
+            })
+        },
+    );
+    sentence(
+        t,
         r#"the damaged record is unchanged and in its place"#,
         |w, _| {
             let worker = w.cur.clone();

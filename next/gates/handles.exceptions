@@ -1,22 +1,6 @@
 # The exceptions of the check `handles` (next-gates, src/handles.rs): one line for each finding that is let through, `key | reason`. This list
 # only shrinks (`count` is the number of entries); a finding that is mended has its line removed. What stands here is named, with its reason,
-# because the reactor and its body were made in one go (`reactor-without-ledger`, unit 4) and these two things are left:
-# - GUIDANCE through a hook (`BodyHooks`, `Guidance`, `Had`, and the reading of the library behind them) is unit 4b: it goes to the run's fold.
-# - TWO COURSES THAT NEED MEMORY AFTER ALL, each stopped and shown to the owner in the report of unit 4: `Desk` keeps the time that an ask waits
-#   from the launch; the reader keeps what it read of the library at the start of the run for the start that follows.
-count: 15
-DefaultAgentDriver: holds AtomicBool in State | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds AtomicUsize in State | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds Fn in BodyHooks | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds Notify in State | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds Vec in Asked | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds VecDeque in Had | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds bool in Admitted | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds bool in DistilledForm | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds bool in Had | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds bool in Role | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds bool in Seen | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds bool in WholeFile | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds str in Seen | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds u8 in State | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
-DefaultAgentDriver: holds u8 in WholeFile | 4b: guidance through a hook (`Guidance` with its `Had` and the reading of the library behind it) keeps its state until the run decides it (section 11 of the design); the one exception that the check may name
+# (the reactor and its body were made in one go, `reactor-without-ledger`, unit 4):
+# Nothing is let through any more: the guidance that changes is the run's (unit 4b), the time that an ask waits is read from the run's own
+# record at each ask, and what the start read of the library goes with the order.
+count: 0

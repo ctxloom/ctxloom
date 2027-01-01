@@ -462,8 +462,11 @@ struct Reader {
     home: Option<WorkerHome>,
     at: crate::asked::Where,
     /// What the person was told already of the start.
-    noted: Vec<String>,
+    noted: Noted,
 }
+
+/// What the person was told already of the start, as it was given when the reader was made: it never changes.
+struct Noted(Vec<String>);
 
 impl Reader {
     fn compare(brought: &Brought) -> Vec<String> {
@@ -481,7 +484,7 @@ impl Reading for Reader {
     fn begun(&self, launch: &Launch) {
         // What the start says is missing, and the person was not told when the session was opened (what the companions could not bring):
         // said here, on the standard error that the person's process shares.
-        for note in launch.missing.iter().filter(|n| !self.noted.contains(n)) {
+        for note in launch.missing.iter().filter(|n| !self.noted.0.contains(n)) {
             eprintln!("{}", worker_cli::plain::line(note));
         }
     }
@@ -1049,7 +1052,7 @@ async fn assemble(
             .worker_home(&params.worker())
             .ok()
             .map(WorkerHome),
-        noted: params.noted.clone(),
+        noted: Noted(params.noted.clone()),
     };
     let _ = hooks.set(Arc::new(super::body_hooks::BodyHooks(
         Arc::clone(&body),

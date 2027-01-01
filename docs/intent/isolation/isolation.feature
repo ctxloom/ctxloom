@@ -250,6 +250,71 @@ Feature: What an agent in a container can reach
         | docker without administrator's rights                   | the child runs in a container of docker's            |
         | docker with administrator's rights                      | it is refused, naming these rights as the reason     |
 
+  @ISO-WALL-006 @pending
+  Rule: An agent in a container can make only the system calls on Docker's list, whichever runtime makes the container and whatever that runtime's own configuration says.
+
+    The machine's kernel is shared, and a call that is refused cannot reach a
+    fault in it. A browser's own sandbox and containers do not run inside for it,
+    which is accepted.
+
+    @probe @every-container-runtime
+    Scenario Outline: What the list refuses does not succeed inside
+      # new: the kinds of call that podman's own list lets through and Docker's does not, and ordinary work as the other side.
+      Given the container runtime's own configuration names a list that allows every call
+      And a child "brisk-copper-moth" whose agent runs in a container
+      When its agent <makes a call>
+      Then it <succeeds or not>
+
+      Examples:
+        | makes a call                                  | succeeds or not  |
+        | makes a namespace for users                   | does not succeed |
+        | mounts a directory                            | does not succeed |
+        | opens a socket to the kernel's encryption     | does not succeed |
+        | starts a program that writes a file and exits | succeeds         |
+
+  @ISO-WALL-007 @pending
+  Rule: An agent's container has half of the machine's memory, or what the user's own settings say; a program inside that wants more is ended.
+
+    One build must not bring down the machine. A project's files and a role cannot
+    change the limit.
+
+    @probe @every-container-runtime
+    Scenario Outline: How much there is
+      # new: the value that holds unless one is set, one of Alice's own, and one that a project sets.
+      Given a machine with 32 GiB of memory
+      And <a setting>
+      When Alice makes a one-off request whose agent runs in a container
+      Then that container may use <so much> of memory
+
+      Examples:
+        | a setting                                    | so much |
+        | no setting for it                            | 16 GiB  |
+        | Alice's own settings say 6 GiB               | 6 GiB   |
+        | the settings of a trusted project say 30 GiB | 16 GiB  |
+
+    @probe @every-container-runtime
+    Scenario: A program that wants more is ended, and nothing outside is touched
+      # new: at the limit.
+      Given Alice's own settings give a container 1 GiB of memory
+      And a child "brisk-copper-moth" whose agent runs in a container
+      When its agent starts a program that fills 2 GiB of memory
+      Then that program is ended
+      And the daemon and the agents of other workers run on
+
+  @ISO-WALL-008 @pending
+  Rule: The temporary directories of an agent's container are empty at its start, whatever its image has there.
+
+    Copying from the image is a way out of the container when the runtime has a
+    fault. Who puts files there in the project's image has to put them elsewhere.
+
+    @probe @every-container-runtime
+    Scenario: What the image has in a temporary directory is not there
+      # new: a directory of the image that is not a temporary one is the other side.
+      Given the project's image has a file "seed.txt" in "/tmp", in "/var/tmp" and in "/opt"
+      When Alice makes a one-off request whose agent runs in a container of that image
+      Then its agent finds "seed.txt" in "/opt", and in neither "/tmp" nor "/var/tmp"
+      And its agent can write a file in "/tmp"
+
   @ISO-WALL-005 @pending
   Rule: A companion that the user registered says at each start which directories and variables it needs in a container, and gets them; ctxloom's own directory, what lies in it and what lies above it is refused by name, and the start goes on without. Each start lists what was mounted.
 
@@ -892,6 +957,26 @@ Feature: What an agent in a container can reach
         | a hook                                                  |
         | a file watcher in its configuration                     |
         | a link to a directory of Alice's in place of its "logs" |
+
+  @ISO-PROJECT-005 @pending
+  Rule: When the project's version control settings hold a password, each start in a container warns that the agent can read it and names the remote, never the password.
+
+    The agent needs these settings, so they are not hidden. That it can read them is
+    accepted; Alice can keep the password elsewhere.
+
+    @probe @every-container-runtime
+    Scenario Outline: A password in the address of a remote is named by its remote
+      # new: a remote with a password, and one without.
+      Given the project has a remote "mirror" whose address is <an address>
+      When Alice makes a one-off request whose agent runs in a container
+      Then her terminal <warns>
+      And "made-up" stands nowhere in what her terminal says, nor in any record or log of ctxloom's
+      And the request is answered
+
+      Examples:
+        | an address                                   | warns                                           |
+        | "https://alice:made-up@git.example/beta.git" | warns of a password, naming the remote "mirror" |
+        | "https://git.example/beta.git"               | warns of no password                            |
 
   @ISO-WORK-001 @pending
   Rule: What an agent in a container has committed comes onto its branch in the project at the end of each turn, before a message of its leaves, before a child of its starts, and when its run ends, after a crash too; whoever reads its word finds the commits there.

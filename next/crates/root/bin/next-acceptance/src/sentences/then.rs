@@ -210,6 +210,11 @@ fn received(t: &mut Vec<Sentence>) {
         words_received(w, a.get(1), &run, a.get(2))
     });
     sentence(t, r#"its agent received (.*)"#, |w, a| {
+        // A prompt that her own hook blocked leaves the turn that the run believes in until the program says that it is idle: the minute
+        // it waits for that passes on the clock, and the wake that waited is given.
+        if std::mem::take(&mut w.idle_due) {
+            w.pass(std::time::Duration::from_secs(60))?;
+        }
         let run = which(w, &w.cur.clone(), "the last run")?;
         let worker = w.cur.clone();
         words_received(w, &worker, &run, a.get(1))

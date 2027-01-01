@@ -57,6 +57,9 @@ pub struct World {
     pub started: Vec<Started>,
     /// Moments the scenario armed (held or to kill at), so "all that was held is let go" can let them go.
     pub armed: Vec<String>,
+    /// A prompt of her terminal was blocked by a hook of her own, and the program has yet to say that it is idle: the minute that it waits at
+    /// its prompt passes on ctxloom's clock before the next thing is looked for.
+    pub idle_due: bool,
     /// Tags of the scenario, as the runner gave them.
     pub tags: Vec<String>,
     /// The worker the last sentence spoke of: what "its agent" and "the child" mean.
@@ -143,6 +146,7 @@ impl World {
             last_read: std::cell::Cell::new(true),
             started: Vec::new(),
             armed: Vec::new(),
+            idle_due: false,
             tags: Vec::new(),
             cur: String::new(),
             extra_terminals: Vec::new(),

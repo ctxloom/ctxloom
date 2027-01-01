@@ -343,7 +343,11 @@ pub fn add(t: &mut Vec<Sentence>) {
             order(w, &name, json!({"op":"block","on":true}))?;
             send(w, &name, "wake", a.get(2))?;
             w.wait_event(&name, "prompt-blocked", 1)?;
-            order(w, &name, json!({"op":"block","on":false}))
+            order(w, &name, json!({"op":"block","on":false}))?;
+            // The run holds the turn of the blocked prompt until the program says that it is idle, about a minute on.
+            w.cur = name;
+            w.idle_due = true;
+            Ok(())
         },
     );
     sentence(t, r#"@Q was given to it (\d+) times? in all"#, |w, a| {

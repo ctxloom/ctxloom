@@ -1015,6 +1015,52 @@ fn esc_at_a_terminal_ends_the_turn_by_the_interrupt_hook_of_its_prompt_and_no_st
     assert_eq!(idle[0]["prompt_id"], submits[1]["prompt_id"]);
 }
 
+/// Measured: a prompt that a hook of the person's own blocks leaves the program at its prompt, and after about a minute there it says so
+/// with the hook `Notification` (`idle_prompt`). The stand-in waits that minute on the shared clock: no real minute is waited for.
+#[test]
+fn a_prompt_that_a_hook_blocks_is_followed_by_the_idle_word_when_a_minute_has_passed_on_the_shared_clock(
+) {
+    let home = TestDir::new("hooks-blocked");
+    let log = home.path().join("hooks.log");
+    let settings = home.path().join("settings.json");
+    std::fs::write(
+        &settings,
+        json!({"hooks": {"Notification": [{"hooks": [{"type":"command",
+            "command": format!("cat >> {}; echo >> {}", log.display(), log.display())}]}]}})
+        .to_string(),
+    )
+    .expect("settings");
+    let (agent, mut stream) = start_terminal_with(
+        "m7",
+        &json!({"held": true, "blocks_prompts": true}),
+        &["--settings", settings.to_str().expect("utf8")],
+    );
+    let clock = worker_test_support::SharedClock::open(&agent.home).expect("clock");
+    post(&mut stream, "check the tests", "later");
+    agent.handle.wait_for("prompt-blocked", 1).expect("blocked");
+    clock
+        .wait_for_sleepers(1)
+        .expect("the program waits at its prompt, on the clock");
+    assert!(
+        agent
+            .handle
+            .events_of("hook")
+            .iter()
+            .all(|e| e["event"] != "Notification"),
+        "the idle word before the minute"
+    );
+    clock.advance(Duration::from_secs(60)).expect("moves");
+    agent
+        .handle
+        .wait("the idle hook", |e| {
+            e.iter().any(|x| x["event"] == "Notification")
+        })
+        .expect("the idle word");
+    assert!(std::fs::read_to_string(&log)
+        .expect("the log")
+        .contains("idle_prompt"));
+}
+
 /// Measured (3 of 3): a typed clear with a message in the agent's queue leaves the queue: the message begins a turn in the new conversation.
 #[test]
 fn the_queue_of_a_terminal_agent_survives_a_typed_clear_and_the_message_begins_a_turn_in_the_new_conversation(

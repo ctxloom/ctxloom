@@ -909,8 +909,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Why a program leaves a message lying is its own affair. The agent has it
     in its conversation and sees it with the next one.
 
-    # pending: a steer is given as a wake: the run lowers each way to what its launch lists, and the launch lists only the wake (the session's `compose`), so the steer waits for the turn's end and is not read in it; and a prompt that her own hook blocks leaves the run with a turn that it believes runs, until the program says that it is idle (the design accepts that hold), where this rule has the next wake given at once.
-    @pending
     Scenario Outline: One message lies, and the next one comes
       # new: one row for each way in which a message is left lying.
       Given <a message lies>
@@ -920,8 +918,13 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | a message lies                                                                                                                                      | name              |
-        | Alice's own worker "amber-quiet-heron", whose agent was given the steer "check the tests" in a turn, and whose program never said that it took it   | amber-quiet-heron |
         | Alice's own worker "amber-quiet-heron", whose agent was given "check the tests", which a hook of Alice's own did not let through                    | amber-quiet-heron |
+
+      # pending: a steer is given as a wake: the run lowers each way to what its launch lists, and the launch lists only the wake (the session's `compose`), so the steer waits for the turn's end and is not read in it.
+      @pending
+      Examples:
+        | a message lies                                                                                                                                      | name              |
+        | Alice's own worker "amber-quiet-heron", whose agent was given the steer "check the tests" in a turn, and whose program never said that it took it   | amber-quiet-heron |
 
       # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
       @pending

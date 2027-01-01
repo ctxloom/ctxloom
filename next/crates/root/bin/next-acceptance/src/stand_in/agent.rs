@@ -57,6 +57,8 @@ enum Input {
     },
     /// The time named at a usage limit has come.
     LimitLifted,
+    /// A minute has passed at the prompt since the prompt that this names (the number of prompts then) was blocked.
+    IdleFor(u64),
 }
 
 struct Turn {
@@ -395,6 +397,13 @@ impl Agent {
                 self.command_ended(&name);
                 None
             }
+            // Only if no prompt has come since and no turn runs: it is the program's word about the prompt that it has waited at.
+            Input::IdleFor(prompts) => {
+                if prompts == self.prompts && self.turn.is_none() {
+                    self.idle_prompt();
+                }
+                None
+            }
             Input::LimitLifted => {
                 self.event(json!({"ev":"limit-lifted"}));
                 if self.turn.as_ref().is_some_and(|t| t.limit_waiting) {
@@ -592,6 +601,7 @@ impl Agent {
                 "UserPromptSubmit operation blocked by hook:\nblocked by a hook",
                 &[],
             ));
+            self.idle_after_a_minute();
             return;
         }
         let ids: Vec<String> = msgs.iter().filter_map(|m| m.id.clone()).collect();
@@ -1100,6 +1110,23 @@ impl Agent {
             self.kill_command(&name);
         }
         self.end_turn(Ending::Escaped);
+    }
+
+    /// Left at its prompt by a blocked one, the program says after about a minute that it has waited for input (measured). The minute is the
+    /// shared clock's, in the test home: the test moves it, and none is waited for. Nowhere but in a test home, nothing is said.
+    fn idle_after_a_minute(&self) {
+        use worker_ports::Clock as _;
+        let Ok(clock) = worker_test_support::SharedClock::open(&self.test_home) else {
+            return;
+        };
+        let (tx, prompts) = (self.tx.clone(), self.prompts);
+        let to = clock.now().checked_add(std::time::Duration::from_secs(60));
+        thread::spawn(move || {
+            if let Some(to) = to {
+                futures::executor::block_on(clock.sleep_until(to));
+                let _ = tx.send(Input::IdleFor(prompts));
+            }
+        });
     }
 
     /// The program's own word, after about a minute at its prompt, that it has waited for input (the test orders it: no minute is

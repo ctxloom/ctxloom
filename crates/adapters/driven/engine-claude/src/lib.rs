@@ -57,8 +57,8 @@ pub use drive::{
 };
 pub use engine_ports::TurnWord;
 pub use held::{
-    conversation_holds, go_on_variables, guidance_held, last_turn_open, system_prompt_of,
-    transcript_file, MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, guidance_held, last_turn_open, servers_of_home,
+    system_prompt_of, transcript_file, MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
 pub use program::ClaudeCode;

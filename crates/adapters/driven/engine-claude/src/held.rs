@@ -213,7 +213,27 @@ pub fn guidance_held(
     Some(engine_ports::HeldGuidance {
         prompt: prompt?,
         hooks,
+        servers: Vec::new(),
     })
+}
+
+/// The servers that the last start of the program in `home` was given, by name: the entries of the MCP config that the start wrote, less
+/// ctxloom's own. None where the file is not there or cannot be read.
+pub fn servers_of_home(fs: &dyn Fs, home: &Path) -> Vec<String> {
+    let Ok(text) = fs.read_to_string(&home.join(crate::MCP_CONFIG_FILE)) else {
+        return Vec::new();
+    };
+    let Some(Json::Object(servers)) = Json::parse(&text)
+        .ok()
+        .and_then(|doc| doc.get("mcpServers").cloned())
+    else {
+        return Vec::new();
+    };
+    servers
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name != surface_ports::CTXLOOM_SERVER)
+        .collect()
 }
 
 /// The text that a hook's own output (JSON) gives the conversation, if it is such an output.

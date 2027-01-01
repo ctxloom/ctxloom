@@ -91,3 +91,26 @@ fn a_conversation_that_the_lent_check_refuses_is_not_read() {
     assert_eq!(looked.holding[0], Holding::Lacks);
     assert!(!ClaudeConversations::new(fs(), refusing).is_there(&at(&home)));
 }
+
+/// The servers of the worker's last start are in its home: they are told with what the conversation holds, so that a resumed agent that has
+/// lost one of them is told. ctxloom's own entry is not a server of the role.
+#[test]
+fn the_guidance_held_names_the_servers_of_the_last_start_of_the_home_and_not_ctxloom_own() {
+    let dir = TestDir::new("conversation-servers");
+    let home = dir.path().join("home");
+    write(
+        &crate::transcript_file(&home, FOLDER, SESSION).unwrap(),
+        &(r#"{"type":"attachment","attachment":{"type":"prompt_snapshot","systemPrompt":["p"]}}"#
+            .to_owned()
+            + "\n"),
+    );
+    write(
+        &home.join(crate::MCP_CONFIG_FILE),
+        r#"{"mcpServers":{"search":{"command":"s"},"ctxloom":{"command":"c"}}}"#,
+    );
+    let held = ClaudeConversations::new(fs(), lent())
+        .guidance_held(&at(&home))
+        .expect("it can be read");
+    assert_eq!(held.prompt, "p");
+    assert_eq!(held.servers, ["search"]);
+}

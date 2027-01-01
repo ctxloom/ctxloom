@@ -1143,10 +1143,18 @@ async fn a_runner_that_waits_for_the_lock_and_wakes_long_after_its_time_waits_it
             asleep(clock.clone()).await.expect("joined").expect("waits");
             // Asleep past its time by ten minutes: it is not over, it begins anew, and waits again.
             clock.advance(Duration::from_secs(600)).expect("moved");
-            asleep(clock.clone())
-                .await
-                .expect("joined")
-                .expect("waits again");
+            // The sleeper that the move woke is still counted until its thread has gone: what is waited for is a moment still ahead, which
+            // only the runner's new time is.
+            let ahead = |clock: SharedClock| {
+                tokio::task::spawn_blocking(move || {
+                    let began = std::time::Instant::now();
+                    while clock.dues().is_empty() {
+                        assert!(began.elapsed() < BACKSTOP, "it does not wait again");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                })
+            };
+            ahead(clock.clone()).await.expect("joined");
             // Its new time, on time: now it leaves.
             clock.advance(Duration::from_secs(60)).expect("moved");
         }

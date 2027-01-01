@@ -3,7 +3,7 @@
 //! id is the same command, and gets the same answer.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
@@ -63,6 +63,8 @@ pub(crate) struct Keeper {
     pub(crate) matter: crate::new_core::Matter,
     /// What a stop or a close gives the run before the daemon ends it: the setting `stop.wait`, as it is when the call is made.
     pub(crate) stop_wait: crate::new_core::StopWait,
+    /// The one clock that ctxloom reads: the times that the door puts into what it sends are its, as the alarms that wait on them are.
+    pub(crate) clock: Arc<dyn worker_ports::Clock>,
 }
 
 /// Reached when a start of her own command has passed the checks and is about to send its resume: a test holds two calls here.
@@ -77,15 +79,6 @@ fn root(name: &str) -> WorkerRoot {
 
 fn command(call: &CallId, what: &str) -> Uuid {
     Uuid::from_bytes(worker_rules::call_command(call.as_str(), what))
-}
-
-fn now() -> Timestamp {
-    let since = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default();
-    Timestamp::UNIX_EPOCH
-        .checked_add(since)
-        .unwrap_or(Timestamp::UNIX_EPOCH)
 }
 
 fn unavailable(why: impl std::fmt::Display) -> WorkerFailure {
@@ -478,6 +471,10 @@ fn urgency(way: &str) -> Urgency {
 }
 
 impl Keeper {
+    fn now(&self) -> Timestamp {
+        crate::new_core::timestamp(self.clock.now())
+    }
+
     fn client(&self) -> WorkerClient {
         WorkerClient::new(Arc::clone(&self.app))
     }
@@ -856,7 +853,7 @@ impl Keeper {
             text,
             urgency: urgency(way),
             from: worker_v2::default_worker::PERSON.to_owned(),
-            accepted: now(),
+            accepted: self.now(),
             may_wake: true,
         };
         match self
@@ -1565,7 +1562,10 @@ impl Keeper {
         let worker = worker.to_owned();
         let call = call.clone();
         let stop_within = (self.stop_wait)();
-        let until = now().checked_add(stop_within).unwrap_or(Timestamp::MAX);
+        let until = self
+            .now()
+            .checked_add(stop_within)
+            .unwrap_or(Timestamp::MAX);
         let had_run = self
             .present_state(&worker)
             .await?
@@ -1637,7 +1637,10 @@ impl Keeper {
         let worker = worker.to_owned();
         let call = call.clone();
         let stop_within = (self.stop_wait)();
-        let until = now().checked_add(stop_within).unwrap_or(Timestamp::MAX);
+        let until = self
+            .now()
+            .checked_add(stop_within)
+            .unwrap_or(Timestamp::MAX);
         match self
             .client()
             .close_worker(root(&worker))

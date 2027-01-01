@@ -62,7 +62,7 @@ ignored `[inferred]`.
 ## How a fragment is given
 Each fragment stands in a block that carries its name: `<fragment name="testing">`, its text, `</fragment>`. The name is the short one where no other
 fragment that is given has it, else the bundle's name stands before it: `house#testing` `[inferred: the form]`. An end mark `</fragment>` in the text
-itself is escaped, so that it ends no block. The name is there to be referred to: by a person, by another fragment, by an agent in a report.
+itself is escaped, so that it ends no block. In one conversation a name that a block has had goes to no other block. The name is there to be referred to: by a person, by another fragment, by an agent in a report.
 
 ## Companions
 A companion is a program that the user has registered by name. `ctxloom-companion-acme` is registered as `acme`; `ltk`, `taskloom` and `reprise` are
@@ -170,7 +170,7 @@ until then, and moves to the role afterwards. The user's setting of which roles 
 settings, which today's program never reads.
 
 ## Relies on
-- **Sessions** for putting a start together by these rules (`start-maker`) and recording it. **Runs** for giving a changed item again. **Agents** for each program's form, and for naming what it cannot carry (AGENT-CARRY-001).
+- **Sessions** for putting a start together by these rules (`start-maker`) and recording it. **Runs** for telling a running agent what changed. **Agents** for each program's form, and for naming what it cannot carry (AGENT-CARRY-001).
 - **Dependencies** for pulled bundles. **Settings and trust** for reading the configuration and holding back what an untrusted project would run.
 - **Isolation** where the agent is in a container: `.ctxloom` is read-only there, and a companion's program is mounted there, with the directories that it asks for if the user registered it herself.
 

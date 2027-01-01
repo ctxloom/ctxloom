@@ -13,8 +13,8 @@ Feature: Sessions: when an agent is started, and when a start is given up
   Rule: A start whose time runs out while the daemon is away or the computer sleeps is not given up for that: its whole time begins anew when the daemon is back or the computer awake.
 
     While the daemon is away or the computer sleeps, an agent can start and
-    nobody hears of it. A stop is another matter: it does not take longer
-    because the daemon was away.
+    nobody hears of it. A stop and a clear are another matter: they do not take
+    longer because the daemon was away.
 
     Scenario Outline: The agent has started, and nobody could hear of it
       # new: from the owner's answer. The time is set to a value that ctxloom does not use itself; the word of the start comes only after the alarm.

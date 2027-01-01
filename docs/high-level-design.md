@@ -169,7 +169,7 @@ The launch is the one event that is large each time: it opens a run, which can k
 started), and a worker that closes joins the closing of its children. A policy that remembered something between two events would be a second record that a crash loses.
 
 **How an agent gets its context:** the session wants a start; a reactor reads the role, its profiles and their items, judges them and puts the text together; the session records it as ready, *with everything the start needs, the text included*; a policy turns that event into the run's first command; the run records it, and a reactor starts
-the agent with it. The runner puts nothing together. It adds one thing that no event may hold: the entries of servers, which can hold secrets and which it reads from the files. Companions are asked by the same reactor, since what they bring is composed like all other items (Library). The text named by an id and kept in a file was the alternative: smaller events, but content that travels
+the agent with it. The runner puts nothing together for a start. It adds one thing that no event may hold: the entries of servers, which can hold secrets and which it reads from the files. Companions are asked by the same reactor, since what they bring is composed like all other items (Library). The text named by an id and kept in a file was the alternative: smaller events, but content that travels
 beside the record, files to be cleaned up, and an event that is worth nothing without its file. Accepted: about 65 KB for each start of a large role.
 
 A worker is one use of a role: three developers at work are one role and three workers. The role is edited; the worker is written to, stopped,
@@ -236,8 +236,7 @@ what a child changes in the `.ctxloom` of its worktree counts only after the mer
 ### A run is given its context at launch, and that is recorded first
 The loadout is recorded before the agent starts, and goes into the agent's system prompt, where a clear
 does not lose it. All fragments of its profiles are given then; none is held back and offered. Each stands in a block that carries its
-name, so that a person, another fragment or the agent can refer to it. When an item the run loaded changes, the run is given that item again, once for that
-change, and never what was said in the session.
+name, so that a person, another fragment or the agent can refer to it. When guidance changes while the agent runs, its runner reads the files at the next prompt, the run decides and records what is due, and the agent is told, once, what no longer holds and what replaces it; never what was said in the session.
 
 ### Nothing is written into the project or the agent's configuration
 Each worker has a home of its own for the agent's files. Writing into the agent's shared configuration was the
@@ -246,7 +245,7 @@ ask for files in the project instead (materialize). The home does not get in the
 are there for every worker, and managing them stays the program's matter.
 
 ### Whatever goes into an agent goes one way: intent, act, confirm, close
-A message, and guidance given while the agent runs, go to it in the order that angzarr has for every act: the intent is recorded, the
+A message goes to it in the order that angzarr has for every act (guidance that changes is recorded first too, and is the answer to a hook of the program's): the intent is recorded, the
 program's adapter hands the text over, the adapter confirms that the program has presented it, and the intent is closed. A repeated call is recognised
 and does nothing, and rebuilding a read model never feeds an agent. The reactor that holds the agent keeps nothing in memory but its handles on the process. If the runner is killed on the way, the next one asks the adapter before
 it gives anything. What the agent's own conversation holds is not given again; everything else is. An adapter that cannot say answers "deliver", and that is the answer of every
@@ -346,11 +345,11 @@ The wall has gates. The agent can change its project, use the internet and the a
 messages to its spawning worker, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
 Every agent in a container, orchestrators and the person's own workers too, works in a worktree of its own, on a branch of its own from the last commit, a child's
 from the commit its spawning worker is on. A spawning worker merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
-anything to it. It sees that worktree and the project's version control, not the directory that the user works in, where there may be secrets that were never
-committed. Version control's own directory is read-only as a whole, but where commits go: inside, a garbage
-collection and adding a worktree fail. Giving the agent a separate clone was the alternative; it stands in the way of the work. Accepted: the person's open
-editor shows no change until the merge, and unsaved work in it is not in the worktree; a misled agent can still move a branch, remove its name, drop a stash or damage what version
-control keeps, and what was never pushed anywhere else is then lost.
+anything to it. It sees that worktree and can read the project's version control, not the directory that the user works in, where there may be secrets that were never
+committed. It commits into a repository of its own, which borrows the project's history; the project's version control is read-only as a whole. ctxloom brings its work in, checked by git in a place apart: at the end of a
+turn, before a message of its leaves, before a child of its starts, and at its end or after a crash. What does not pass stays outside the project and is named. Sharing the project's version control was the
+alternative; then git outside reads what an agent may have planted there, which git itself advises against. Accepted: commits are in the project only when they are brought in; the person's open
+editor shows no change until the merge, and unsaved work in it is not in the worktree; tidying up the project with `git gc --prune=now` can take what an agent still uses.
 
 A one-off request in a container has such a worktree too. It goes at the end, with its branch, if nothing changed in it and nothing was committed; else both stay, and the command names them. A worker's
 conversation and memory stay from run to run, and the rest of the home goes.
@@ -368,8 +367,7 @@ Accepted: programs that know no proxy have no network inside, an agent can send 
 like such a site unless the user names it.
 
 The same holds for the project's other files that make a program run something: the assistants' settings and version control's own
-configuration and hooks are read-only too, and a change is asked for in the same way. So git commands that write its configuration
-fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text, and show in the diff. So do the files of hook managers such as lefthook,
+configuration and hooks are read-only too, and a change is asked for in the same way. Instruction files such as `CLAUDE.md` stay writable; they are text, and show in the diff. So do the files of hook managers such as lefthook,
 husky and pre-commit: not protected, which is accepted and documented. ctxloom's own calls of version control run no hook, file watcher or filter that a
 project brings; what the person runs in a repository that an agent made is an accepted cost, also documented.
 

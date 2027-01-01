@@ -1689,3 +1689,53 @@ fn the_persons_commits_on_the_agents_branch_are_kept_and_the_agents_work_comes_i
         1
     );
 }
+
+/// A shallow project (depth 1), from the making of the repository to the bring-in: the quarantine knows the project's shallow list, so
+/// that the check does not look for history that the project never had.
+#[test]
+fn a_shallow_project_has_its_agents_commits_brought_in() {
+    let w = world();
+    let whole = w.project(&[]);
+    let project = w.root.path().join("shallow-proj");
+    w.run(
+        w.root.path(),
+        &[
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            &format!("file://{}", whole.display()),
+            project.to_str().unwrap(),
+        ],
+    );
+    let tree = w.make(&project);
+    let fake = Arc::new(FakeRuntime::new(Runtime::Podman));
+    host_second_box(&fake, w.root.path().join("scratch"), Arc::default());
+    w.put(&tree.folder().join("c.txt"), "c");
+    w.inside(&tree, &["add", "c.txt"]);
+    w.inside(&tree, &["commit", "-q", "-m", "inside"]);
+    let site = w.site(&project);
+    let brought = Bring {
+        fs: &w.fs,
+        git: &w.git,
+        runtime: &*fake,
+        image: "sha256:image",
+        owner: "o1",
+        site: &site,
+        repository: tree.repository(),
+        folder: tree.folder(),
+        branch: tree.branch(),
+        base: tree.base(),
+        limits: Limits::default(),
+    }
+    .run();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        w.run(
+            &project,
+            &["log", "-1", "--format=%s", "ctxloom/swift-otter"]
+        ),
+        "inside"
+    );
+    assert_eq!(w.run(&project, &["fsck", "--no-dangling"]), "");
+}

@@ -527,6 +527,22 @@ impl Bring<'_> {
             project,
             &["for-each-ref", "--format=%(objectname) %(refname)"],
         )?;
+        // The project's list of commits whose parents it does not have: without it the check looks for history that it never had.
+        let shallow = self.git_text(
+            project,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "shallow",
+            ],
+        )?;
+        if let Ok(bytes) = self.fs.read(Path::new(&shallow)) {
+            let to = dir.join("shallow");
+            self.fs
+                .write_atomic(&to, &bytes, Perms::Exact(Mode::FILE))
+                .map_err(|e| files(&to, e))?;
+        }
         let packed = dir.join("packed-refs");
         self.fs
             .write_atomic(

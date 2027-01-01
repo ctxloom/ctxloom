@@ -1,7 +1,8 @@
 //! A companion's loadout document (Go's `bundles.ParseLoadout`): what a
 //! binary on the `PATH` prints for `<bin> loadout --format yaml`. One document
-//! with two sections of different lifecycles: `run:`, a bundle consumed every
-//! session, and `init:`, typed fields consumed once at setup.
+//! with sections of different lifecycles: `run:`, a bundle consumed every
+//! session, `init:`, typed fields consumed once at setup, and `container:`, what
+//! the companion needs inside a container at each start there.
 //!
 //! Tolerant of keys, strict of structure (owner ruling 2026-11-28): a key
 //! the document does not model is skipped at every level and reported in
@@ -21,7 +22,9 @@ use crate::profile::{HOOKS_CONFIG_KEYS, PROFILE_KEYS};
 use crate::yamlx::{self, key_line, nearest};
 
 /// The sections a loadout may declare.
-pub(crate) const TOP_KEYS: [&str; 2] = ["init", "run"];
+pub(crate) const TOP_KEYS: [&str; 3] = ["container", "init", "run"];
+pub(crate) const CONTAINER_KEYS: [&str; 2] = ["directories", "variables"];
+pub(crate) const DIRECTORY_KEYS: [&str; 2] = ["path", "writable"];
 pub(crate) const INIT_KEYS: [&str; 4] =
     ["legacy_context", "questions", "setup_guidance", "tooling"];
 pub(crate) const QUESTION_KEYS: [&str; 2] = ["id", "prompt"];
@@ -33,6 +36,8 @@ pub struct Loadout {
     pub run: Bundle,
     /// The `init:` section; zero where the document declares none.
     pub init: InitLoadout,
+    /// The `container:` section; zero where the document declares none.
+    pub container: ContainerLoadout,
     /// The keys the document has that this ctxloom does not know, skipped,
     /// section by section (a section's own keys before its items').
     pub ignored: Vec<IgnoredKey>,
@@ -75,6 +80,32 @@ impl InitLoadout {
     }
 }
 
+/// What a companion needs inside a container, as it works it out for the project at hand: finished paths and values, with no place left
+/// to fill in. Whether a path is absolute, exists or may be given is for whoever starts the container to say.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct ContainerLoadout {
+    /// The directories, in the order the document has them.
+    pub directories: Vec<ContainerDirectory>,
+    /// The variables and their values.
+    pub variables: std::collections::BTreeMap<String, String>,
+}
+
+impl ContainerLoadout {
+    /// Whether the section asks for nothing at all.
+    pub fn is_zero(&self) -> bool {
+        self.directories.is_empty() && self.variables.is_empty()
+    }
+}
+
+/// A directory that a companion needs in a container.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ContainerDirectory {
+    /// The path as written.
+    pub path: String,
+    /// It may be changed; read-only where the document leaves it out.
+    pub writable: bool,
+}
+
 /// One question a companion asks init to put to the human.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct InitQuestion {
@@ -107,9 +138,13 @@ pub fn parse_loadout(text: &str) -> Result<Loadout, BundleError> {
         Some(value) => init_of(value, &known, &mut ignored)?,
         None => InitLoadout::default(),
     };
+    let container = match root.get("container") {
+        Some(value) => container_of(value, &known, &mut ignored)?,
+        None => ContainerLoadout::default(),
+    };
     let run = root.get("run").filter(|value| **value != Value::Null);
     let Some(run) = run else {
-        if init.is_zero() {
+        if init.is_zero() && container.is_zero() {
             return Err(BundleError::LoadoutEmpty {
                 bytes: text.len() as u64,
             });
@@ -117,6 +152,7 @@ pub fn parse_loadout(text: &str) -> Result<Loadout, BundleError> {
         return Ok(Loadout {
             run: Bundle::default(),
             init,
+            container,
             ignored,
         });
     };
@@ -124,7 +160,12 @@ pub fn parse_loadout(text: &str) -> Result<Loadout, BundleError> {
     // keys it does not know are taken out.
     let run = known.prune_run(run, &mut ignored);
     let run = parse_document(&angzarr_yaml::write(&run, usize::MAX))?;
-    Ok(Loadout { run, init, ignored })
+    Ok(Loadout {
+        run,
+        init,
+        container,
+        ignored,
+    })
 }
 
 /// The document's text, to place the keys it skips.
@@ -350,6 +391,84 @@ fn init_of(
             None => Vec::new(),
         },
     })
+}
+
+fn container_of(
+    value: &Value,
+    known: &Known<'_>,
+    ignored: &mut Vec<IgnoredKey>,
+) -> Result<ContainerLoadout, BundleError> {
+    match value {
+        Value::Null => return Ok(ContainerLoadout::default()),
+        Value::Map(_) => {}
+        other => {
+            return Err(bad(
+                "container",
+                format!("expected a mapping, found {}", yamlx::kind(other)),
+            ))
+        }
+    }
+    let value = &known.keep(value, &["container"], "container", &CONTAINER_KEYS, ignored);
+    let variables = match value.get("variables") {
+        Some(v) => yamlx::string_map(v).map_err(|detail| bad("container.variables", detail))?,
+        None => Default::default(),
+    };
+    let directories = match value.get("directories") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Seq(items)) => items
+            .iter()
+            .map(|item| directory_of(item, known, ignored))
+            .collect::<Result<_, _>>()?,
+        Some(other) => {
+            return Err(bad(
+                "container.directories",
+                format!("expected a list, found {}", yamlx::kind(other)),
+            ))
+        }
+    };
+    Ok(ContainerLoadout {
+        directories,
+        variables,
+    })
+}
+
+fn directory_of(
+    item: &Value,
+    known: &Known<'_>,
+    ignored: &mut Vec<IgnoredKey>,
+) -> Result<ContainerDirectory, BundleError> {
+    if !matches!(item, Value::Map(_)) {
+        return Err(bad(
+            "container.directories[]",
+            format!("expected a mapping, found {}", yamlx::kind(item)),
+        ));
+    }
+    let item = &known.keep(
+        item,
+        &["container", "directories", "[]"],
+        "container.directories[]",
+        &DIRECTORY_KEYS,
+        ignored,
+    );
+    let path = match item.get("path") {
+        Some(v) => {
+            yamlx::string(v).map_err(|detail| bad("container.directories[].path", detail))?
+        }
+        None => String::new(),
+    };
+    if path.is_empty() {
+        return Err(bad(
+            "container.directories[].path",
+            "a directory has a path, and it is not empty",
+        ));
+    }
+    let writable = match item.get("writable") {
+        Some(v) => {
+            yamlx::boolean(v).map_err(|detail| bad("container.directories[].writable", detail))?
+        }
+        None => false,
+    };
+    Ok(ContainerDirectory { path, writable })
 }
 
 fn questions_of(

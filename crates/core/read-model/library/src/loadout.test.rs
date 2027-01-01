@@ -276,6 +276,94 @@ fn values_of_the_wrong_shape_are_refused() {
     }
 }
 
+/// The `container:` section holds the directories a companion needs in a container, each as a path and writable or not (read-only
+/// where `writable` is left out), and variables with their values. The paths are kept as written: whether one is absolute is for the
+/// start to say.
+#[test]
+fn a_container_section_holds_directories_and_variables() {
+    let lo = parse(
+        "run:\n  version: 1.0.0\ncontainer:\n  directories:\n    - path: /finished/path\n      writable: true\n    - path: /other\n    - path: relative/here\n      writable: false\n  variables:\n    NAME: value\n    COUNT: 3\n",
+    );
+    assert_eq!(
+        lo.container.directories,
+        [
+            ContainerDirectory {
+                path: "/finished/path".to_string(),
+                writable: true
+            },
+            ContainerDirectory {
+                path: "/other".to_string(),
+                writable: false
+            },
+            ContainerDirectory {
+                path: "relative/here".to_string(),
+                writable: false
+            },
+        ]
+    );
+    assert_eq!(lo.container.variables["NAME"], "value");
+    assert_eq!(lo.container.variables["COUNT"], "3");
+    assert!(lo.ignored.is_empty());
+    // No section: nothing asked for.
+    assert!(parse("run:\n  version: 1.0.0\n").container.is_zero());
+}
+
+/// A document with a `container:` section alone is a loadout: what it asks for is something.
+#[test]
+fn a_container_section_alone_is_a_loadout() {
+    let lo = parse("container:\n  variables:\n    A: b\n");
+    assert_eq!(lo.run, Bundle::default());
+    assert_eq!(lo.container.variables["A"], "b");
+    assert!(matches!(
+        refused("container: {}\n"),
+        BundleError::LoadoutEmpty { .. }
+    ));
+}
+
+/// A key the section does not know is skipped and said, at each level, as everywhere in the document.
+#[test]
+fn unknown_keys_of_the_container_section_are_skipped_and_said() {
+    let lo = parse(
+        "container:\n  memory: 1\n  directories:\n    - path: /a\n      owner: me\n  variables:\n    A: b\n",
+    );
+    let said: Vec<(&str, &str)> = lo
+        .ignored
+        .iter()
+        .map(|k| (k.key.as_str(), k.site.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("memory", "container"),
+            ("owner", "container.directories[]")
+        ]
+    );
+    assert_eq!(lo.container.directories.len(), 1);
+}
+
+/// A value of the wrong shape in the section is refused, with the place where it stands.
+#[test]
+fn a_container_section_of_the_wrong_shape_is_refused() {
+    for text in [
+        "container: text\n",
+        "container:\n  directories: /a\n",
+        "container:\n  directories:\n    - /a\n",
+        "container:\n  directories:\n    - writable: true\n",
+        "container:\n  directories:\n    - path: \"\"\n",
+        "container:\n  directories:\n    - path: [a]\n",
+        "container:\n  directories:\n    - path: /a\n      writable: maybe\n",
+        "container:\n  variables: [a]\n",
+        "container:\n  variables:\n    A: [b]\n",
+    ] {
+        match refused(&format!("run:\n  version: 1.0.0\n{text}")) {
+            BundleError::BadValue { path, .. } => {
+                assert!(path.starts_with("container"), "{text:?}: {path}")
+            }
+            other => panic!("{text:?}: {}", other.english()),
+        }
+    }
+}
+
 /// Text the YAML reader cannot parse is a syntax error.
 #[test]
 fn text_the_yaml_reader_refuses_is_a_syntax_error() {
@@ -321,8 +409,10 @@ fn sorted(keys: &[&str]) -> Vec<String> {
 #[test]
 fn the_spec_lists_exactly_the_keys_the_parser_accepts() {
     use crate::{document, loadout, profile};
-    let held: [(&str, &[&str]); 13] = [
+    let held: [(&str, &[&str]); 15] = [
         ("top", &loadout::TOP_KEYS),
+        ("container", &loadout::CONTAINER_KEYS),
+        ("container-directory", &loadout::DIRECTORY_KEYS),
         ("init", &loadout::INIT_KEYS),
         ("question", &loadout::QUESTION_KEYS),
         ("run", &document::TOP_KEYS),
@@ -351,7 +441,7 @@ fn the_spec_lists_exactly_the_keys_the_parser_accepts() {
 fn every_spec_table_is_held_to_the_parser() {
     let marked = SPEC.matches("<!-- keys: ").count();
     assert_eq!(
-        marked, 13,
+        marked, 15,
         "a table was added to the spec and not held here"
     );
 }

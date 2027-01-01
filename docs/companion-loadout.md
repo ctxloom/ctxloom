@@ -30,9 +30,10 @@ One YAML mapping. A bare bundle at the top level is not a loadout.
 |---|---|---|
 | `run` | mapping, a bundle | consumed by every session; see "The `run:` section" |
 | `init` | mapping | consumed once, at setup; see "The `init:` section" |
+| `container` | mapping | consumed at each start in a container; see "The `container:` section" |
 
-An empty document, or one with neither section, is refused (cause
-`library-bundle-loadout-empty`). A `run:` or `init:` that is empty (null) counts as not
+An empty document, or one with none of the sections, is refused (cause
+`library-bundle-loadout-empty`). A `run:`, `init:` or `container:` that is empty (null) counts as not
 given. A top-level value that is not a mapping is refused.
 
 ## The `run:` section
@@ -269,3 +270,34 @@ error), and to show the person the change before writing it.
 A loadout that is refused contributes nothing; the command that asked for it
 still runs, with one warning. A loadout with skipped keys contributes all it
 knows, with one warning for each key.
+
+## The `container:` section
+
+What the companion needs inside a container, worked out by the companion itself for the project where it is asked, at each start
+there: ctxloom fills nothing in (no `~`, no places) and knows nothing special of any companion. Which of it is given is the page
+Isolation's (ISO-WALL-005): directories only for a companion that the person registered in her own settings, never ctxloom's own
+directory, what lies in it or above it, never what the box is made of.
+
+```yaml
+container:
+  directories:
+    - path: /finished/path     # absolute; one that is not is not mounted, and named
+      writable: true           # left out: false
+  variables:
+    NAME: value
+```
+
+<!-- keys: container -->
+| key | type | what ctxloom does with it |
+|---|---|---|
+| `directories` | list of mappings | mounted at the same path inside, read-only or writable as each says |
+| `variables` | mapping, name to text | set in the container under the name |
+
+<!-- keys: container-directory -->
+| key | type | what ctxloom does with it |
+|---|---|---|
+| `path` | string, not empty | the directory as a finished, absolute path; the same path inside |
+| `writable` | boolean | whether the agent may change it; false where left out |
+
+A `container:` of the wrong shape (not a mapping, a directory that is no mapping or has no path, a value of a variable that is no text)
+is refused as any value of the wrong shape is. Keys it does not know are skipped and said.

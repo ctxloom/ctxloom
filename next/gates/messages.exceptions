@@ -1,10 +1,9 @@
 # The exceptions of the check `messages`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 18
+count: 17
 runs: event ThinksFinished: not in the protos | the page has it, the descriptors do not
 runs: fact RecordFinished: not in the protos | the page has it, the descriptors do not
 runs: fact RecordThinksFinished: not in the protos | the page has it, the descriptors do not
-runs: fact RecordTurnStarted: records | the page records [] more, the descriptors [CutAsked] more
 sessions: command EndSession: records | the page records [Finished] more, the descriptors [] more
 sessions: command StopSession: records | the page records [] more, the descriptors [RunnerEndWanted] more
 sessions: event Finished: not in the protos | the page has it, the descriptors do not

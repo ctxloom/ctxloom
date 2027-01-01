@@ -194,8 +194,7 @@ impl OneOffBox {
     fn before_making(&self) -> Result<(), String> {
         crate::tell::line(&self.header());
         // The agent reads the project's version control settings: a password that stands in them is said, by the remote and never by value.
-        let common = self.site.orchestrator_dir.join(".git");
-        for line in super::passwords::warnings(&self.git, &self.site.orchestrator_dir, &common) {
+        for line in super::passwords::warnings(&self.git, &self.site.orchestrator_dir) {
             crate::tell::line(&self.told(&line));
         }
         // What an earlier request left, and whose owner is gone, goes first; never what a living request made.

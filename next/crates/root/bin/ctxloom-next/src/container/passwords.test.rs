@@ -15,8 +15,7 @@ fn set(w: &crate::container::test_world::World, project: &Path, args: &[&str]) {
 }
 
 fn warn(w: &crate::container::test_world::World, project: &Path) -> Vec<String> {
-    let common = w.fs.canonicalize(&project.join(".git")).unwrap();
-    warnings(&w.git, project, &common)
+    warnings(&w.git, project)
 }
 
 /// A password in the address of a remote is warned of, by the remote's name; an address without one is not; the value is nowhere.
@@ -162,4 +161,168 @@ fn a_remote_named_with_a_character_that_turns_text_is_shown_as_its_code() {
         said[0].contains("\\u{202e}") && !said[0].contains('\u{202e}'),
         "{said:?}"
     );
+}
+
+fn said_of(w: &crate::container::test_world::World, project: &Path) -> String {
+    warn(w, project).join("\n")
+}
+
+/// The settings that the agent can read in a linked worktree's project: the common directory holds them, not `.git` of the project.
+#[test]
+fn a_project_that_is_a_linked_worktree_is_read_through_its_common_directory() {
+    let w = world();
+    let main = w.project(&[]);
+    set(
+        &w,
+        &main,
+        &[
+            "remote",
+            "add",
+            "mirror",
+            "https://alice:made-up@git.example/b.git",
+        ],
+    );
+    let linked = w.root.path().join("linked");
+    w.run(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            linked.to_str().unwrap(),
+            "-b",
+            "linked",
+        ],
+    );
+    let text = said_of(&w, &linked);
+    assert!(text.contains("\"mirror\""), "{text}");
+    assert!(!text.contains("made-up"), "{text}");
+}
+
+/// What else carries a login: an address rewritten by `insteadOf` (the rewritten-to part is in the key), a proxy, a credential helper
+/// that holds the password in its line, and headers that carry a token by their name; none of the values is said.
+#[test]
+fn an_address_rewrite_a_proxy_a_helper_and_a_header_with_a_token_are_warned_of_and_no_value_is_said(
+) {
+    let w = world();
+    let project = w.project(&[]);
+    set(
+        &w,
+        &project,
+        &[
+            "config",
+            "url.https://alice:made-up@git.example/.insteadOf",
+            "example:",
+        ],
+    );
+    set(
+        &w,
+        &project,
+        &[
+            "config",
+            "url.https://bob:made-up@git.example/.pushInsteadOf",
+            "pex:",
+        ],
+    );
+    set(
+        &w,
+        &project,
+        &[
+            "config",
+            "http.proxy",
+            "http://carol:made-up@proxy.example:3128",
+        ],
+    );
+    set(
+        &w,
+        &project,
+        &[
+            "config",
+            "http.https://x.example/.proxy",
+            "http://dave:made-up@proxy.example:3128",
+        ],
+    );
+    set(
+        &w,
+        &project,
+        &[
+            "config",
+            "credential.helper",
+            "!f() { echo password=made-up; }; f",
+        ],
+    );
+    set(
+        &w,
+        &project,
+        &["config", "http.extraHeader", "PRIVATE-TOKEN: made-up"],
+    );
+    set(
+        &w,
+        &project,
+        &[
+            "config",
+            "http.https://y.example/.extraHeader",
+            "X-Api-Key: made-up",
+        ],
+    );
+    set(
+        &w,
+        &project,
+        &[
+            "config",
+            "http.https://z.example/.extraHeader",
+            "Accept: text/plain",
+        ],
+    );
+    let said = warn(&w, &project);
+    let text = said.join("\n");
+    assert!(!text.contains("made-up"), "{text}");
+    for (what, word) in [
+        ("insteadOf", "insteadOf"),
+        ("pushInsteadOf", "pushInsteadOf"),
+        ("http.proxy", "proxy"),
+        ("credential helper", "credential helper"),
+        ("header", "header"),
+    ] {
+        assert!(text.contains(word), "{what}: {text}");
+    }
+    assert_eq!(
+        said.iter().filter(|l| l.contains("header")).count(),
+        2,
+        "the token header and the key header, and not the plain one: {text}"
+    );
+}
+
+/// A password that holds a slash is still a password; a remote whose own name is an address with a login is not shown by that name.
+#[test]
+fn a_password_with_a_slash_is_one_and_a_name_that_holds_a_login_is_not_shown() {
+    let w = world();
+    let project = w.project(&[]);
+    set(
+        &w,
+        &project,
+        &[
+            "remote",
+            "add",
+            "slashed",
+            "https://alice:made/up@git.example/b.git",
+        ],
+    );
+    set(
+        &w,
+        &project,
+        &[
+            "config",
+            "remote.https://eve:made-up@git.example/x.url",
+            "https://eve:made-up@git.example/x",
+        ],
+    );
+    let said = warn(&w, &project);
+    let text = said.join("\n");
+    assert!(
+        text.contains("\"slashed\"") && text.contains("a password"),
+        "{text}"
+    );
+    assert!(!text.contains("made") && !text.contains("eve"), "{text}");
+    assert!(text.contains("not shown"), "{text}");
 }

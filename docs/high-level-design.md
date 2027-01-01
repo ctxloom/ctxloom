@@ -169,7 +169,7 @@ The launch is the one event that is large each time: it opens a run, which can k
 started), and a worker that closes joins the closing of its children. A policy that remembered something between two events would be a second record that a crash loses.
 
 **How an agent gets its context:** the session wants a start; a reactor reads the role, its profiles and their items, judges them and puts the text together; the session records it as ready, *with everything the start needs, the text included*; a policy turns that event into the run's first command; the run records it, and a reactor starts
-the agent with it. The runner puts nothing together. It adds one thing that no event may hold: the entries of servers, which can hold secrets and which it reads from the files. Companions are asked by the same reactor, since what they bring is composed like all other items (Library). The text named by an id and kept in a file was the alternative: smaller events, but content that travels
+the agent with it. The runner puts nothing together for a start. It adds one thing that no event may hold: the entries of servers, which can hold secrets and which it reads from the files. Companions are asked by the same reactor, since what they bring is composed like all other items (Library). The text named by an id and kept in a file was the alternative: smaller events, but content that travels
 beside the record, files to be cleaned up, and an event that is worth nothing without its file. Accepted: about 65 KB for each start of a large role.
 
 A worker is one use of a role: three developers at work are one role and three workers. The role is edited; the worker is written to, stopped,
@@ -236,8 +236,7 @@ what a child changes in the `.ctxloom` of its worktree counts only after the mer
 ### A run is given its context at launch, and that is recorded first
 The loadout is recorded before the agent starts, and goes into the agent's system prompt, where a clear
 does not lose it. All fragments of its profiles are given then; none is held back and offered. Each stands in a block that carries its
-name, so that a person, another fragment or the agent can refer to it. When an item the run loaded changes, the run is given that item again, once for that
-change, and never what was said in the session.
+name, so that a person, another fragment or the agent can refer to it. When guidance changes while the agent runs, its runner reads the files at the next prompt, the run decides and records what is due, and the agent is told, once, what no longer holds and what replaces it; never what was said in the session.
 
 ### Nothing is written into the project or the agent's configuration
 Each worker has a home of its own for the agent's files. Writing into the agent's shared configuration was the
@@ -246,7 +245,7 @@ ask for files in the project instead (materialize). The home does not get in the
 are there for every worker, and managing them stays the program's matter.
 
 ### Whatever goes into an agent goes one way: intent, act, confirm, close
-A message, and guidance given while the agent runs, go to it in the order that angzarr has for every act: the intent is recorded, the
+A message goes to it in the order that angzarr has for every act (guidance that changes is recorded first too, and is the answer to a hook of the program's): the intent is recorded, the
 program's adapter hands the text over, the adapter confirms that the program has presented it, and the intent is closed. A repeated call is recognised
 and does nothing, and rebuilding a read model never feeds an agent. The reactor that holds the agent keeps nothing in memory but its handles on the process. If the runner is killed on the way, the next one asks the adapter before
 it gives anything. What the agent's own conversation holds is not given again; everything else is. An adapter that cannot say answers "deliver", and that is the answer of every

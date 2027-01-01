@@ -188,8 +188,9 @@ message RecordRunTakenOver {
   }
   string run = 1;
   string conversation = 2;
-  // The guidance that the run holds, by content id.
-  repeated string guidance = 3;
+  // 3 was the guidance that the run holds, by content id: guidance is asked for by the runner's door, and no reactor of the daemon gives it.
+  reserved 3;
+  reserved "guidance";
   // What a session opens with, if it is not open.
   ctxloom.next.words.v2.Opening opening = 4;
   ctxloom.next.words.v2.Setup setup = 5;
@@ -362,9 +363,8 @@ message RunTakenOver {
   string conversation = 2;
   // For the reactor.
   ctxloom.next.words.v2.Opening opening = 3;
-  repeated string guidance = 4;
-  reserved 5;
-  reserved "owed";
+  reserved 4, 5;
+  reserved "guidance", "owed";
 }
 
 message RunStarted {

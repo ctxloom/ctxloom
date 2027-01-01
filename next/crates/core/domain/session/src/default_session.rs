@@ -914,7 +914,6 @@ impl DefaultSession {
             run: fact.run.clone(),
             conversation: fact.conversation.clone(),
             opening: tx.state.opening.clone().unwrap_or_else(empty_opening),
-            guidance: fact.guidance.clone(),
         });
         tx.done()
     }

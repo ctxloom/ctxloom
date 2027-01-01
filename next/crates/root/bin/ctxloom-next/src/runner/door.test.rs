@@ -278,14 +278,18 @@ async fn a_hook_is_answered_by_the_runner_and_a_permission_is_denied() {
 /// there is a sink is heard by nobody, and is answered all the same.
 #[tokio::test]
 async fn a_hooks_report_goes_to_the_sink_once_there_is_one() {
-    struct Sink(std::sync::Mutex<Vec<(String, Vec<u8>)>>);
+    struct Sink(std::sync::Mutex<Vec<(String, String, Vec<u8>)>>);
     impl HookSink for Sink {
         fn heard(
             &self,
+            call: CallId,
             event: String,
             payload: Vec<u8>,
         ) -> futures::future::BoxFuture<'static, Vec<u8>> {
-            self.0.lock().unwrap().push((event, payload));
+            self.0
+                .lock()
+                .unwrap()
+                .push((call.to_string(), event, payload));
             Box::pin(std::future::ready(Vec::new()))
         }
     }
@@ -309,8 +313,12 @@ async fn a_hooks_report_goes_to_the_sink_once_there_is_one() {
     assert_eq!(
         heard,
         [
-            ("SessionStart".to_owned(), b"SessionStart".to_vec()),
-            ("Stop".to_owned(), b"Stop".to_vec())
+            (
+                "h1".to_owned(),
+                "SessionStart".to_owned(),
+                b"SessionStart".to_vec()
+            ),
+            ("h2".to_owned(), "Stop".to_owned(), b"Stop".to_vec())
         ]
     );
 }

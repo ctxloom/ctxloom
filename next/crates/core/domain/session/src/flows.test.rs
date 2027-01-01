@@ -720,26 +720,17 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
                 }),
             ]
         }
-        // The policy `ToWorker`: the run alone, for a run that goes on after a typed clear. The reactor `start-maker`: the guidance that the
-        // run lacks, sent straight to it, and always with an answer: here none.
+        // The policy `ToWorker`: the run alone, for a run that goes on after a typed clear. Guidance is asked for by the runner's door, and
+        // no reactor of the daemon gives it.
         E::RunTakenOver(t) => {
             let run = t.run.clone();
-            vec![
-                wk(&q("ToWorker"), move |d, _| {
-                    d.worker_set_up(&w::RecordWorkerSetUp {
-                        run: run.clone(),
-                        setup: x::Setup::default(),
-                        image: String::new(),
-                    })
-                }),
-                ru(&q("start-maker"), &t.run, |d| {
-                    d.post(&r::PostMessage {
-                        items: vec![],
-                        run: String::new(),
-                    })
-                    .unwrap_or_default()
-                }),
-            ]
+            vec![wk(&q("ToWorker"), move |d, _| {
+                d.worker_set_up(&w::RecordWorkerSetUp {
+                    run: run.clone(),
+                    setup: x::Setup::default(),
+                    image: String::new(),
+                })
+            })]
         }
         E::ClearAsked(c) if !c.run.is_empty() => {
             vec![ru(&q("ToRun"), &c.run, |d| {
@@ -850,6 +841,10 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                 d.prepared(&r::RecordPrepared {
                     servers: vec![],
                     differs: vec![],
+                    from_conversation: false,
+                    from_start: vec![],
+                    by_hooks: vec![],
+                    gone: vec![],
                 })
             }),
         )],
@@ -860,7 +855,6 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                 d.run_taken_over(&s::RecordRunTakenOver {
                     run: run.clone(),
                     conversation: b.took_over.conversation.clone(),
-                    guidance: b.launch.guidance.iter().map(|g| g.id.clone()).collect(),
                     opening: b.launch.opening.clone(),
                     setup: x::Setup {
                         program: b.launch.program.clone(),
@@ -1882,7 +1876,6 @@ fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_s
             d.run_taken_over(&s::RecordRunTakenOver {
                 run: run_name(2, 1),
                 conversation: "c2".into(),
-                guidance: vec![],
                 opening: opening.clone(),
                 setup: x::Setup::default(),
             })

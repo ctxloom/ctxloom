@@ -57,7 +57,7 @@ impl AgentDriver for DefaultAgentDriver {
     }
 
     /// What is needed to start is read: the servers are those that were judged `[inferred]`, and the program's own record holds no
-    /// conversation of a run that has none.
+    /// conversation of a run that has none; a conversation that is gone on with tells what it holds of the guidance.
     async fn run_begun(&self, event: &RunBegun, _: &ReactorContext) -> Said {
         let Some(driving) = self.active() else {
             return Ok(nothing());
@@ -71,9 +71,15 @@ impl AgentDriver for DefaultAgentDriver {
         );
         drop(driving.runtime.spawn(async move {
             let servers = launch.servers.clone();
-            // A panic of the reading ends no run: the start reads again.
-            let _ = tokio::task::spawn_blocking(move || reading.begun(&launch)).await;
-            facts.prepared(servers, Vec::new()).await
+            // A panic of the reading ends no run: the start reads again. What the conversation holds is read once, here, and is told to the
+            // run by the fact that prepares it: the run keeps it, this keeps nothing.
+            let holds = tokio::task::spawn_blocking(move || {
+                reading.begun(&launch);
+                reading.holds_of(&launch)
+            })
+            .await
+            .unwrap_or_default();
+            facts.prepared(servers, Vec::new(), holds).await
         }));
         Ok(nothing())
     }
@@ -142,10 +148,8 @@ impl AgentDriver for DefaultAgentDriver {
             return Ok(nothing());
         };
         let item = &event.item;
-        // [inferred] Guidance is given with the launch (the program's own start carries it), so it is given once it is handed over.
+        // Guidance is no message: the runner's door gives it as the answer to the hook that asked, so the reactor passes it over.
         if item.guidance {
-            let (facts, id) = (Arc::clone(&driving.facts), item.id.clone());
-            drop(driving.runtime.spawn(async move { facts.given(&id).await }));
             return Ok(nothing());
         }
         let message = MessageId::from(item.id.as_str());

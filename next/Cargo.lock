@@ -3544,6 +3544,7 @@ version = "0.2.0"
 dependencies = [
  "angzarr-build",
  "angzarr-embedded",
+ "loadout",
  "prost",
  "prost-types",
  "words-v2",

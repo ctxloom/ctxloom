@@ -18,8 +18,14 @@ use crate::{Desk, Facts};
 /// What the runner reads of the launch before the program is started: the entries of servers, which are not in the event since one can hold
 /// a secret, compared with those that were judged by the content id. What is read is read again by the start: nothing of it is kept.
 pub trait Reading: Send + Sync {
-    /// What the run began with is noted where the person is told (what the start says is missing) and what hears the agent's hooks is made.
+    /// What the run began with is noted where the person is told (what the start says is missing).
     fn begun(&self, _launch: &Launch) {}
+    /// What the launch's conversation holds of the guidance, read from the program's own file before the start, and the servers that its
+    /// earlier start had and this has not. Nothing of the conversation (none, or it cannot be read): the launch's guidance is what the agent
+    /// has.
+    fn holds_of(&self, _launch: &Launch) -> Holds {
+        Holds::default()
+    }
     /// Reads the library once for the start and compares it with what was judged, in the same step: the names of the servers whose entry
     /// is not the one that was judged (none if all are, and also where there is no server), and what was read, which the start uses.
     fn read(&self, launch: &Launch) -> Readout;
@@ -38,6 +44,18 @@ pub trait Reading: Send + Sync {
     fn last_turn_open(&self, _launch: &Launch) -> bool {
         false
     }
+}
+
+/// What the conversation that a run goes on with holds of the guidance, by name and content id, and what it has lost since its start.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Holds {
+    /// The conversation's file could be read: the two lists are its own, and not the launch's.
+    pub from_conversation: bool,
+    /// What its system prompt says, and what hooks gave it since its last compaction; an empty id: told that it no longer holds.
+    pub from_start: Vec<(String, String)>,
+    pub by_hooks: Vec<(String, String)>,
+    /// Servers that the earlier start had and this has not.
+    pub gone: Vec<String>,
 }
 
 /// What a reading of the library for a start came to.

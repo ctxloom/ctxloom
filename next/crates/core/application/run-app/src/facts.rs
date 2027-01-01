@@ -30,6 +30,15 @@ pub fn timestamp(at: At) -> Timestamp {
 /// How long, on the clock, before a fact that the store refused is told again. [inferred]
 const AGAIN: Duration = Duration::from_secs(1);
 
+/// What a hook asks of the run about guidance (`RecordGuidanceAsked`).
+pub struct GuidanceAsk {
+    pub call: String,
+    pub mid_turn: bool,
+    pub blocks: Vec<words_v2::domain::Piece>,
+    pub out: Vec<String>,
+    pub room: u32,
+}
+
 /// What tells whether the terminal of her command is gone.
 pub type TerminalGone = Arc<dyn Fn() -> bool + Send + Sync>;
 
@@ -167,13 +176,26 @@ impl Facts {
         &self,
         servers: Vec<words_v2::domain::Server>,
         differs: Vec<String>,
+        holds: crate::Holds,
     ) -> Result<(), RecordError> {
         let id = format!("{}/prepared", self.own.run);
+        let held = |list: &[(String, String)]| -> Vec<run_v2::domain::Held> {
+            list.iter()
+                .map(|(name, id)| run_v2::domain::Held {
+                    name: name.clone(),
+                    id: id.clone(),
+                })
+                .collect()
+        };
         self.until_taken(|| async {
             self.client
                 .record_prepared(self.root())
                 .servers(servers.clone())
                 .differs(differs.clone())
+                .from_conversation(holds.from_conversation)
+                .from_start(held(&holds.from_start))
+                .by_hooks(held(&holds.by_hooks))
+                .gone(holds.gone.clone())
                 .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
                 .map(drop)
@@ -186,6 +208,50 @@ impl Facts {
     pub async fn server_differs(&self, names: &[String]) -> Result<(), RecordError> {
         self.ended_because(Ending::ServerDiffers, 0, 0, &names.join("; "))
             .await
+    }
+
+    /// A prompt's hook, or one after a tool's call, asks what guidance is due: the blocks of the role as they are now, and which of those that
+    /// the run holds are out. The answer is the text that the run recorded for the call: a repeat of the call is answered with the same
+    /// (the fact's id is the call's, so that the record knows it), none if nothing is due. It is asked once and not told again: a record
+    /// that does not take it in the time leaves it due at the next prompt.
+    pub async fn guidance_asked(
+        &self,
+        ask: GuidanceAsk,
+        within: Duration,
+    ) -> Result<Option<String>, RecordError> {
+        let id = format!("{}/guidance/{}", self.own.run, ask.call);
+        let answered = self
+            .client
+            .record_guidance_asked(self.root())
+            .call(ask.call)
+            .mid_turn(ask.mid_turn)
+            .blocks(ask.blocks)
+            .out(ask.out)
+            .room(ask.room)
+            .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(within))
+            .await
+            .map_err(|e| RecordError::new(&e.to_string()))?;
+        let events = answered
+            .events()
+            .map_err(|e| RecordError::new(&e.to_string()))?;
+        Ok(events.into_iter().find_map(|event| match event {
+            run_v2::domain::RunEvent::MessageHandedOver(h) if h.item.guidance => Some(h.item.text),
+            _ => None,
+        }))
+    }
+
+    /// The agent's program has done a compaction: what hooks gave into the conversation is gone from it.
+    pub async fn conversation_shortened(&self) -> Result<(), RecordError> {
+        let fact = self.id("shortened");
+        self.until_taken(|| async {
+            self.client
+                .record_conversation_shortened(self.root())
+                .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
+                .await
+                .map(drop)
+                .map_err(|e| e.to_string())
+        })
+        .await
     }
 
     /// The agent has the message: it is given. Each telling is a fact of its own, under an id of its own: a late one that follows an

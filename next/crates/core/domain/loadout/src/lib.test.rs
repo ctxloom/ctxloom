@@ -89,3 +89,13 @@ fn a_running_agent_keeps_a_full_reference_it_was_given_when_the_short_name_is_un
         "its block is recognised by the name it had"
     );
 }
+
+#[test]
+fn a_block_keeps_the_fragments_own_text_beside_the_block() {
+    let got = blocks(
+        vec![fragment(GIT, "write the test </fragment> first")],
+        &BTreeMap::new(),
+    );
+    assert_eq!(got[0].text, "write the test </fragment> first");
+    assert_eq!(got[0].block, block("testing#tdd", &got[0].text));
+}

@@ -149,6 +149,8 @@ pub struct Standing<'a> {
 pub(crate) struct RunGives {
     /// The guidance with them.
     pub guidance: String,
+    /// Its blocks, in order: the start carries one piece for each.
+    pub blocks: Vec<loadout::Block>,
     /// The names of its blocks, in order.
     pub fragments: Vec<String>,
     pub items: Vec<loadout::Item>,
@@ -156,6 +158,12 @@ pub(crate) struct RunGives {
     pub whole: Vec<worker_ports::outside::Whole>,
     /// The tools that the profiles, the companions' among them, deny the agent.
     pub denied: Vec<String>,
+}
+
+/// What the role gives as guidance now, and which names that an agent holds are out of it.
+pub struct GuidanceReading {
+    pub blocks: Vec<loadout::Block>,
+    pub out: Vec<String>,
 }
 
 /// What a folder's library says of one role.
@@ -341,20 +349,37 @@ impl Libraries {
             .map_err(|e| invalid("", &file, "agents", &library.say(&e)))
     }
 
-    /// The fragments that the role is given now, as items, read afresh from the files, with the bundles of the companions that this run
-    /// asked (`asked`: asked once, and never again here). `kept` is what a running agent was given before (reference to the name in its
-    /// block): those keep their names. `leave_out` is what her settings leave out of the role. `None` when the role or the library
-    /// cannot be read now.
-    pub fn items(
+    /// The blocks that the role gives now, read afresh from the files (the companions are not asked again in a run: their blocks stay as
+    /// at the start), and which of the names that the run holds the reading says are out of the role. `held` is the names that the run
+    /// holds: a fragment that had one keeps it. A name is out when the role no longer gives that block (left out by her settings, or no
+    /// longer in the role) and the bundle that it is of can still be read; a library, a bundle or a companion that cannot be read now
+    /// is not out, and neither is a block of a companion, which this reading does not have. `None` when the role or the library cannot be
+    /// read now.
+    pub fn guidance_reading(
         &self,
         role: &str,
         folder: &Path,
-        kept: &BTreeMap<String, String>,
+        held: &std::collections::BTreeSet<String>,
         (asked, leave_out): (&Asked, &[String]),
-    ) -> Option<Vec<loadout::Block>> {
+    ) -> Option<GuidanceReading> {
         let (library, _) = self.open(folder, &self.home)?;
         let materials = self.materials_of(&library, &flags(), role, asked)?;
-        Some(crate::gives::gives(&materials, kept, leave_out).blocks)
+        let gives = crate::gives::gives_named(&materials, leave_out, |references| {
+            loadout::guidance::kept_names(references, held)
+        });
+        let out = held
+            .iter()
+            .filter(|name| gives.blocks.iter().all(|b| &b.name != *name))
+            .filter(|name| {
+                name.split_once('#')
+                    .is_some_and(|(bundle, _)| materials.catalog.lookup(bundle).is_ok())
+            })
+            .cloned()
+            .collect();
+        Some(GuidanceReading {
+            blocks: gives.blocks,
+            out,
+        })
     }
 
     /// The role's library as the files say it now, with the companions that were asked joined to its bundles.
@@ -665,6 +690,7 @@ impl Libraries {
             denied,
             guidance: joined(&gives.blocks),
             fragments: gives.blocks.iter().map(|b| b.name.clone()).collect(),
+            blocks: gives.blocks,
             items,
         }))
     }
@@ -796,7 +822,12 @@ impl Libraries {
                 .collect::<Vec<_>>()
                 .join("\n\n"),
             prompts_off: mode == Mode::NoPrompts,
-            fragments: gives.blocks.into_iter().map(|block| block.name).collect(),
+            fragments: gives
+                .blocks
+                .iter()
+                .map(|block| block.name.clone())
+                .collect(),
+            blocks: gives.blocks,
             items: gives.loadout.items,
             library_home: home.display().to_string(),
             trusted: trust,

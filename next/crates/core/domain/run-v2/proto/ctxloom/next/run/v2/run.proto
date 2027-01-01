@@ -23,7 +23,7 @@ message Run {
     RecordAgentStarted record_agent_started = 21;
     RecordMessageGiven record_message_given = 22;
     RecordMessageNotTaken record_message_not_taken = 23;
-    RecordReadyForHandOver record_ready_for_hand_over = 24;
+    RecordGuidanceAsked record_guidance_asked = 24;
     RecordTurnStarted record_turn_started = 25;
     RecordTurnEnded record_turn_ended = 26;
     RecordConversationShortened record_conversation_shortened = 27;
@@ -64,7 +64,7 @@ message PostMessage {
   message Refuses {
     RunIsOver run_is_over = 1;
   }
-  // A message, or guidance: items with content ids, or none after a typed clear.
+  // Messages. Guidance is no message: the door asks for it with RecordGuidanceAsked.
   repeated ctxloom.next.words.v2.Item items = 1;
   // For the policy that sees a refusal: the run's name, which it needs to say whom the message was refused by.
   string run = 2;
@@ -142,6 +142,19 @@ message RecordPrepared {
   // 5 was the launch: the run's fold keeps it from RunBegun until RunPrepared, and what a later event carries, an earlier fold has kept.
   reserved 5;
   reserved "launch";
+  // If the run goes on with a conversation whose file could be read: what that conversation holds of the guidance, by name and content id,
+  // from its system prompt and from hooks since its last compaction. Else the launch's guidance is what the agent has.
+  bool from_conversation = 6;
+  repeated Held from_start = 7;
+  repeated Held by_hooks = 8;
+  // Servers that the earlier start of the conversation had and this one has not: the agent is told.
+  repeated string gone = 9;
+}
+
+// A block of guidance by its name and the content id of its text. Where a list says "no longer holds", the id is empty.
+message Held {
+  string name = 1;
+  string id = 2;
 }
 
 message RecordAgentStarted {
@@ -181,14 +194,22 @@ message RecordMessageNotTaken {
   NotTaken why = 2;
 }
 
-message RecordReadyForHandOver {
+message RecordGuidanceAsked {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     MessageHandedOver message_handed_over = 1;
-    EndBegun end_begun = 2;
   }
-  // The hook's call, if it is one.
+  // The hook's call: a repeat of it records nothing, and is answered with what the first was.
   string call = 1;
+  // The hook comes after a tool's call in the middle of a turn: only what a compaction took is due.
+  bool mid_turn = 2;
+  // The blocks that the role has now, each with its name, its content id and the fragment's text.
+  repeated ctxloom.next.words.v2.Piece blocks = 3;
+  // The names among those that the run holds which the reading says are out of the role now: left out, or no longer in the role, or its
+  // companion no longer registered or trusted. What could not be read is not here.
+  repeated string out = 4;
+  // How many characters the program takes from one answer of this hook.
+  uint32 room = 5;
 }
 
 message RecordTurnStarted {
@@ -233,10 +254,10 @@ message RecordConversationShortened {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     ConversationShortened conversation_shortened = 1;
-    MessageHandedOver message_handed_over = 2;
   }
-  // From the engine's adapter: the guidance that the conversation holds no more, by content id.
-  repeated string lost = 2;
+  // 2 was `lost`, the content ids of what the conversation holds no more: a compaction takes all that hooks gave.
+  reserved 2;
+  reserved "lost";
 }
 
 message RecordTitle {
@@ -328,6 +349,13 @@ message RunPrepared {
   string run = 4;
   // For the reactor, which has no fold: the launch, whole, as RunBegun has it.
   ctxloom.next.words.v2.Launch launch = 5;
+  // If it goes on with a conversation that could be read: what that holds of the guidance. The fold takes these two lists in place of the
+  // launch's.
+  bool from_conversation = 6;
+  repeated Held from_start = 7;
+  repeated Held by_hooks = 8;
+  // The servers that the conversation's earlier start had and this has not: the fold keeps them until the agent is told.
+  repeated string gone = 9;
 }
 
 message AgentStarted {
@@ -342,8 +370,9 @@ message AgentStarted {
 
 message MessagePosted {
   ctxloom.next.words.v2.Item item = 1;
-  // No item: after a typed clear the present guidance is complete, and the messages need not wait for it any more.
-  bool complete = 2;
+  // 2 was `complete`: after a typed clear the messages no longer wait for guidance, which is no message.
+  reserved 2;
+  reserved "complete";
 }
 
 // The intent, before the agent is given anything. `way` is the urgency lowered to what the program has.
@@ -357,6 +386,20 @@ message MessageHandedOver {
   repeated string look = 4;
   // For the reactor, with `look`: the folder the agent works in, where those conversations are found.
   string directory = 5;
+  // Guidance (the item is guidance: its text is what the agent reads, and it is never on its way): the blocks that the agent holds as told
+  // with it, by name and content id, none for a block that no longer holds; the block whose parts are begun; the servers that it was told are
+  // gone. The fold keeps them. The door answers the hook of `call` with the text.
+  repeated Held told = 6;
+  Parts parts = 7;
+  repeated string servers_told = 8;
+}
+
+// How far the parts of one long text have come.
+message Parts {
+  string name = 1;
+  string id = 2;
+  uint32 given = 3;
+  uint32 of = 4;
 }
 
 message MessageGiven {
@@ -403,8 +446,10 @@ message TurnEnded {
   string prompt = 9;
 }
 
+// What hooks gave into the conversation is gone from it. The fold knows what that was.
 message ConversationShortened {
-  repeated string lost = 1;
+  reserved 1;
+  reserved "lost";
 }
 
 message TitleMade {

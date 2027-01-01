@@ -43,6 +43,8 @@ pub struct Block {
     pub reference: String,
     /// The whole block, as the agent is given it.
     pub block: String,
+    /// The fragment's text, without the tags of the block.
+    pub text: String,
 }
 
 /// The short name of a reference: `bundle#fragment`. `ctxloom+local:project#fragments/tone` is `project#tone`, and
@@ -111,6 +113,7 @@ pub fn blocks(fragments: Vec<Fragment>, kept: &BTreeMap<String, String>) -> Vec<
                 block: block(&name, &fragment.text),
                 name,
                 reference: fragment.reference.clone(),
+                text: fragment.text.clone(),
             }
         })
         .collect()

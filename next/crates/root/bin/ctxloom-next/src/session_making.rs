@@ -74,7 +74,7 @@ impl ConfigMaking {
     }
 }
 
-fn id_of(text: &str) -> String {
+pub(crate) fn id_of(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -222,16 +222,18 @@ fn admission(
 ) -> Result<Admission, Refused> {
     let times = config.times().map_err(refused)?;
     let seconds = |d: std::time::Duration| u32::try_from(d.as_secs()).unwrap_or(u32::MAX);
-    let guidance = if admitted.guidance.is_empty() {
-        vec![]
-    } else {
-        vec![Piece {
-            name: admitted.role.name.clone(),
-            id: id_of(&admitted.guidance),
-            text: admitted.guidance.clone(),
+    // One piece for each block, so that a run can say which block changed: its name, the content id of the block as the agent reads it,
+    // and the block whole.
+    let guidance: Vec<Piece> = admitted
+        .blocks
+        .iter()
+        .map(|block| Piece {
+            name: block.name.clone(),
+            id: id_of(&block.block),
+            text: block.block.clone(),
             files: vec![],
-        }]
-    };
+        })
+        .collect();
     // As every start says it: a role whose permission prompts are off runs so on the host only because the setting allows it.
     let mut notes = admitted.notes.clone();
     if admitted.prompts_off {
@@ -341,6 +343,7 @@ impl ConfigMaking {
         if let Some(given) = gathered.given {
             admitted.guidance = given.guidance;
             admitted.fragments = given.fragments;
+            admitted.blocks = given.blocks;
             admitted.items = given.items;
             admitted.whole = given.whole;
             admitted.denied = given.denied;

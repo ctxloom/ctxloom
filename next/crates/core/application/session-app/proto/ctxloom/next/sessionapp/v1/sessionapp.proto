@@ -51,12 +51,10 @@ message StartMaker {
   };
   message Follows {
     ctxloom.next.session.v1.StartWanted start_wanted = 1;
-    ctxloom.next.session.v1.RunTakenOver run_taken_over = 2;
   }
   message Sends {
     ctxloom.next.session.v1.RecordStartMade record_start_made = 1;
     ctxloom.next.session.v1.RecordStartRefused record_start_refused = 2;
-    ctxloom.next.run.v2.PostMessage post_message = 3;
   }
 }
 

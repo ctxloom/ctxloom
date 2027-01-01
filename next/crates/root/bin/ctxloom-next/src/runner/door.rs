@@ -20,9 +20,10 @@ use super::say::say;
 
 /// Where the runner takes what a hook reports. The program's adapter reads the report; what it says of the agent is the body's.
 pub trait HookSink: Send + Sync {
-    /// The hook `event` was called with `payload`. Done when the run has the news, so that hooks are told in the order they came.
-    /// The answer is what the hook prints: empty, or a text that the program takes into its conversation.
-    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, Vec<u8>>;
+    /// The hook `event` was called with `payload`, as the call `call`: a hook that repeats its call is the same call. Done when the run has
+    /// the news, so that hooks are told in the order they came. The answer is what the hook prints: empty, or a text that the program takes
+    /// into its conversation.
+    fn heard(&self, call: CallId, event: String, payload: Vec<u8>) -> BoxFuture<'static, Vec<u8>>;
 }
 
 /// The sink of a door, filled once the agent's body is there: the door is served before the agent starts (the agent is told where
@@ -106,13 +107,13 @@ impl DoorKeeper for RunnerDoor {
     /// A hook's report goes to the sink, if there is one, and the sink's answer is the hook's: empty when it has nothing to add.
     fn report(
         &self,
-        _: CallId,
+        call: CallId,
         event: String,
         payload: Vec<u8>,
     ) -> BoxFuture<'_, Result<Vec<u8>, DoorError>> {
         Box::pin(async move {
             match self.hooks.get() {
-                Some(sink) => Ok(sink.heard(event, payload).await),
+                Some(sink) => Ok(sink.heard(call, event, payload).await),
                 None => Ok(Vec::new()),
             }
         })

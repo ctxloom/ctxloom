@@ -106,7 +106,6 @@ fn a_run_that_took_over_tells_its_session_what_it_holds() {
     let fact = taken_over(&event).expect("a take-over is told");
     assert_eq!(fact.run, "wren.2.1");
     assert_eq!(fact.conversation, "c2");
-    assert_eq!(fact.guidance, vec!["g1".to_owned()]);
     assert_eq!(fact.opening.name, "wren.2");
     assert_eq!(
         (

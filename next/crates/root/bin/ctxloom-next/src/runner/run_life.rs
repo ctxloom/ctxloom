@@ -46,6 +46,7 @@ use crate::entropy::os_entropy;
 use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
 use super::brought::{Brought, Check};
+use super::guide::{Guide, Guides};
 use super::host::{leftovers, make_body, signal_heard, Host};
 use super::record::RunLog;
 use super::run_door::RunDoor;
@@ -460,46 +461,11 @@ struct Reader {
     worker: WorkerName,
     home: Option<WorkerHome>,
     at: crate::asked::Where,
-    /// The agent's body, which hears what the agent's hooks report, and the cell where the door finds what hears them.
-    hooks: Option<(Arc<worker_runner::RunnerBody>, super::door::HookCell)>,
     /// What the person was told already of the start.
     noted: Vec<String>,
 }
 
 impl Reader {
-    /// The hooks of the agent: what they report goes to the body, and the guidance that the library gained since the start is given by
-    /// them, as it was for every run. What the agent was launched with is the start's own text: what it holds of the library's blocks
-    /// is not given again. [inferred] A request has no later run to read what hooks gave, so nothing of it is recorded.
-    fn hear_hooks(&self, launch: &Launch) {
-        use std::path::Path;
-        let Some((body, cell)) = &self.hooks else {
-            return;
-        };
-        let config = crate::real::FileConfig::new(Arc::clone(&self.at.fs), self.at.root.clone())
-            .with_libraries(self.at.libraries(&launch.library_home));
-        let (role, folder) = (&launch.opening.role, &launch.opening.directory);
-        let names = std::collections::BTreeMap::new();
-        let items: Vec<String> = config
-            .guidance_items(role, Path::new(folder), &names)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|i| i.block)
-            .collect();
-        let text = launch
-            .guidance
-            .iter()
-            .map(|g| g.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let launched = super::guidance::held_in(&text, &items);
-        let guidance = super::body_hooks::Guidance::new(config, role, folder, names, launched);
-        let _ = cell.set(Arc::new(super::body_hooks::BodyHooks(
-            Arc::clone(body),
-            Arc::new(guidance),
-            Arc::new(|_| {}),
-        )));
-    }
-
     fn compare(brought: &Brought) -> Vec<String> {
         match brought.check() {
             Some(Check::Same) => Vec::new(),
@@ -518,7 +484,49 @@ impl Reading for Reader {
         for note in launch.missing.iter().filter(|n| !self.noted.contains(n)) {
             eprintln!("{}", worker_cli::plain::line(note));
         }
-        self.hear_hooks(launch);
+    }
+
+    /// What the conversation that the run goes on with holds of the guidance: its own file's word, by name and content id, the system prompt
+    /// that it began with and what hooks gave it since its last compaction. What the conversation's earlier start had of servers and this has
+    /// not is told with it. A run with no conversation, or one that cannot be read, holds nothing: the launch's guidance is what the agent has.
+    fn holds_of(&self, launch: &Launch) -> run_app::Holds {
+        let (Some(home), false) = (&self.home, launch.conversation.is_empty()) else {
+            return run_app::Holds::default();
+        };
+        let at = engine_ports::ConversationAt {
+            worker: self.worker.to_string(),
+            home: home.0.clone(),
+            directory: PathBuf::from(&launch.opening.directory),
+            conversation: launch.conversation.clone(),
+        };
+        let program = crate::programs::chosen();
+        if !program.conversation_is_there(Arc::clone(&self.fs), crate::programs::lent(), &at) {
+            return run_app::Holds::default();
+        }
+        let Some(held) = program
+            .conversations(Arc::clone(&self.fs), crate::programs::lent())
+            .guidance_held(&at)
+        else {
+            return run_app::Holds::default();
+        };
+        let id = |block: &str| crate::session_making::id_of(block);
+        let now: Vec<&str> = launch.servers.iter().map(|s| s.name.as_str()).collect();
+        run_app::Holds {
+            from_conversation: true,
+            from_start: loadout::guidance::blocks_in(&held.prompt)
+                .into_iter()
+                .map(|(name, block)| (name, id(&block)))
+                .collect(),
+            by_hooks: loadout::guidance::held_by_hooks(&held.hooks)
+                .into_iter()
+                .map(|(name, block)| (name, block.map(|b| id(&b)).unwrap_or_default()))
+                .collect(),
+            gone: held
+                .servers
+                .into_iter()
+                .filter(|name| !now.contains(&name.as_str()))
+                .collect(),
+        }
     }
 
     fn read(&self, launch: &Launch) -> Readout {
@@ -991,6 +999,11 @@ async fn assemble(
     let keeper = Arc::new(RunDoor::new(asks_door, Arc::clone(&desk)));
     let hooks = keeper.hooks();
     let door_keeper = Arc::clone(&keeper);
+    let guides = Arc::new(Guides::new(Arc::new(Guide::new(
+        Arc::clone(opened),
+        Arc::clone(facts),
+        crate::asked::Where::of(&fs, host.env, host.places.root()),
+    ))));
     let entropy = os_entropy(Arc::clone(&fs))().map_err(|e| failed("the door's key", e))?;
     let door = door_grpc::open(
         keeper,
@@ -1017,7 +1030,10 @@ async fn assemble(
     if params.terminal {
         let (current, handover, runtime) =
             (Arc::clone(&current), Arc::clone(&handover), runtime.clone());
+        let guides = Arc::clone(&guides);
         body.when_cleared(Arc::new(move |conversation, process| {
+            // What the first prompt of the new conversation asks waits for the run that goes on.
+            guides.hold();
             if let Some(old) = current.hold() {
                 handover.clear(&runtime, &old);
             }
@@ -1026,7 +1042,6 @@ async fn assemble(
     }
     let reader = Reader {
         at: crate::asked::Where::of(&fs, host.env, host.places.root()),
-        hooks: Some((Arc::clone(&body), hooks)),
         fs,
         worker: params.worker(),
         home: host
@@ -1036,6 +1051,10 @@ async fn assemble(
             .map(WorkerHome),
         noted: params.noted.clone(),
     };
+    let _ = hooks.set(Arc::new(super::body_hooks::BodyHooks(
+        Arc::clone(&body),
+        Arc::clone(&guides),
+    )));
     let driving = Arc::new(
         Driving::new(
             body as Arc<dyn worker_ports::AgentBody>,
@@ -1061,6 +1080,7 @@ async fn assemble(
     Ok(Assembled {
         driving,
         door,
+        guides,
         keeper: door_keeper,
         current,
         handover,
@@ -1072,6 +1092,8 @@ async fn assemble(
 struct Assembled {
     driving: Arc<Driving>,
     door: Arc<door_grpc::RunningDoor>,
+    /// What answers the hooks that ask for guidance, for the run that is the agent's now.
+    guides: Arc<Guides>,
     keeper: Arc<RunDoor>,
     current: Arc<Current>,
     handover: Arc<Handover>,
@@ -1365,6 +1387,7 @@ async fn between(
     let Assembled {
         driving,
         door,
+        guides,
         keeper,
         current,
         handover,
@@ -1389,6 +1412,7 @@ async fn between(
         current,
         handover,
         door: keeper,
+        guides,
         target: Arc::clone(&target),
         signalled: Arc::clone(&signalled),
     };

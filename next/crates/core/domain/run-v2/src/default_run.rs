@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use loadout::guidance::{self as words, Due, Now};
+
 use words_v2::domain::{Ending, Item, Kind, TurnHow, Urgency};
 use worker_rules::MESSAGE_LIMIT;
 
@@ -81,13 +83,23 @@ pub struct DefaultRun {
     /// The run is a one-off request's: the end of its turn is the request's end.
     one_off: bool,
     ways: Vec<Urgency>,
-    /// The call of the hook that asked last: a repeat of it records nothing.
-    hook: String,
+    /// The calls of the hooks that were given guidance: a repeat of one records nothing, and the door answers it from the event.
+    calls: BTreeSet<String>,
     seq: u64,
     /// Waiting: the agent has not been given it.
     waiting: Vec<Waiting>,
-    /// The guidance of the start, whole, and whether the conversation holds it.
-    guidance: Vec<(Item, bool)>,
+    /// What the agent has of the role's guidance from the start, in its system prompt: each block by name, with the content id of its text.
+    /// No text is kept.
+    from_start: BTreeMap<String, String>,
+    /// What it was told by hooks, by name and content id; an empty id: told that the block no longer holds. What a hook gave counts before
+    /// what the start gave.
+    by_hooks: BTreeMap<String, String>,
+    /// The blocks that a compaction took of by_hooks, until a hook gives them again: the only guidance that is due in the middle of a turn.
+    taken: BTreeSet<String>,
+    /// How far the parts of a long text have come.
+    parts: Option<Parts>,
+    /// The servers that the conversation's earlier start had and this has not, until the agent is told.
+    gone: Vec<String>,
     /// On its way: handed over, and no report yet.
     on_way: Option<Waiting>,
     /// Given: the program has it and will take it up by itself.
@@ -108,8 +120,6 @@ pub struct DefaultRun {
     seen: BTreeSet<String>,
     /// Refused ones, offered again after the next turn's end.
     refused: BTreeSet<String>,
-    /// After a typed clear the messages wait until the conversation's guidance has been looked at.
-    awaiting_shortened: bool,
     /// An interrupt was asked for this turn, whose end then counts as cut on purpose.
     cut_asked: bool,
     /// The last turn met a usage limit: what waits is held until the next turn has ended.
@@ -146,21 +156,30 @@ fn rank(urgency: Urgency) -> u8 {
     }
 }
 
+/// What of the room that the program gives one answer is kept back for what the program itself adds.
+const ROOM_KEPT: usize = 200;
+
+/// A list of held blocks as a map: name to content id.
+fn held_map(list: &[Held]) -> BTreeMap<String, String> {
+    list.iter()
+        .map(|h| (h.name.clone(), h.id.clone()))
+        .collect()
+}
+
 words_v2::tx!(DefaultRun, RunEvent);
 
 impl Tx {
     /// Hands over what goes next, if anything can go; if an interrupt is all that waits and a turn runs, asks for the cut.
-    fn hand_over(&mut self, call: &str) {
+    fn hand_over(&mut self) {
         if let Some(item) = self.state.pick() {
-            self.hand(item, call);
+            self.hand(item);
         }
     }
 
     /// Records the hand-over of `item`: the way it is given in and, if the program may hold it already, where to look first.
-    fn hand(&mut self, mut item: Item, call: &str) {
+    fn hand(&mut self, mut item: Item) {
         let way = self.state.lowered(item.urgency);
-        let look = if !item.guidance && (item.passed_before || self.state.looks.contains(&item.id))
-        {
+        let look = if item.passed_before || self.state.looks.contains(&item.id) {
             self.state.conversations.clone()
         } else {
             Vec::new()
@@ -177,9 +196,12 @@ impl Tx {
         self.push(MessageHandedOver {
             item,
             way,
-            call: call.to_owned(),
+            call: String::new(),
             look,
             directory,
+            told: Vec::new(),
+            parts: Parts::default(),
+            servers_told: Vec::new(),
         });
     }
 
@@ -321,48 +343,68 @@ impl DefaultRun {
         }
     }
 
-    /// Posted: it waits; guidance, or no item at all, ends the wait of the messages for the present guidance.
+    /// Posted: it waits.
     fn fold_posted(&mut self, e: &MessagePosted) {
-        if e.complete {
-            self.awaiting_shortened = false;
-            return;
-        }
-        if e.item.guidance {
-            self.awaiting_shortened = false;
-        }
         self.accept(&e.item);
     }
 
-    fn fold_prepared(&mut self, _: &RunPrepared) {
+    fn fold_prepared(&mut self, e: &RunPrepared) {
         self.prepared = true;
         self.launch = None;
+        // A conversation that is gone on with has the system prompt it began with, and what hooks gave it: its file says so. Else the
+        // agent has the launch's guidance.
+        if e.from_conversation {
+            self.from_start = held_map(&e.from_start);
+            self.by_hooks = held_map(&e.by_hooks);
+            self.parts = None;
+        }
+        self.gone.clone_from(&e.gone);
     }
 
     fn fold_handed_over(&mut self, e: &MessageHandedOver) {
-        self.seen.insert(e.item.id.clone());
-        if !e.item.guidance {
-            self.begin
-                .insert(e.item.id.clone(), beginning(&e.item.text));
+        // Guidance is no message: it is not on its way, holds nothing up, is in no turn and answers nothing. The agent has it as the answer
+        // to the hook whose call this is.
+        if e.item.guidance {
+            self.fold_guidance_told(e);
+            return;
         }
+        self.seen.insert(e.item.id.clone());
+        self.begin
+            .insert(e.item.id.clone(), beginning(&e.item.text));
         let at = self.waiting.iter().position(|w| w.item.id == e.item.id);
         let waiting = match at {
             Some(at) => self.waiting.remove(at),
             None => self.next_waiting(e.item.clone()),
         };
         self.on_way = Some(waiting);
-        if !e.call.is_empty() {
-            self.hook = e.call.clone();
-        }
     }
 
-    /// The one on its way is had by the agent: guidance is held by the conversation. A message is *given*; if the conversation held it
-    /// already it is *known*, and if it had answered it too, it is off.
+    /// What the agent was told with a hook's answer: each block by its name and content id (none: it no longer holds), how far the parts of
+    /// a long text have come, and the servers that it was told are gone.
+    fn fold_guidance_told(&mut self, e: &MessageHandedOver) {
+        for held in &e.told {
+            self.by_hooks.insert(held.name.clone(), held.id.clone());
+            self.taken.remove(&held.name);
+        }
+        if !e.parts.name.is_empty() {
+            self.parts = Some(e.parts.clone());
+        } else if self
+            .parts
+            .as_ref()
+            .is_some_and(|p| e.told.iter().any(|t| t.name == p.name))
+        {
+            self.parts = None;
+        }
+        self.gone.retain(|g| !e.servers_told.contains(g));
+        self.calls.insert(e.call.clone());
+    }
+
+    /// The one on its way is had by the agent. A message is *given*; if the conversation held it already it is *known*, and if it had
+    /// answered it too, it is off.
     fn fold_given(&mut self, e: &MessageGiven) {
         let Some(w) = self.on_way.take() else { return };
         self.looks.remove(&w.item.id);
-        if w.item.guidance {
-            self.hold_guidance(w.item);
-        } else if e.held && e.answered {
+        if e.held && e.answered {
             // Held and answered: off at once, and the worker is told.
         } else if e.held {
             self.known.push(w.item.id);
@@ -371,14 +413,6 @@ impl DefaultRun {
                 steer: w.item.urgency == Urgency::Steer,
                 id: w.item.id,
             });
-        }
-    }
-
-    /// The conversation holds this guidance now; a correction that came during the run is among what a compaction can lose.
-    fn hold_guidance(&mut self, item: Item) {
-        match self.guidance.iter_mut().find(|(g, _)| g.id == item.id) {
-            Some((_, held)) => *held = true,
-            None => self.guidance.push((item, true)),
         }
     }
 
@@ -397,28 +431,16 @@ impl DefaultRun {
     /// Takes `id` into the turn `at`, wherever it stood: waiting, on its way, given, known; or nowhere yet, then the run remembers it.
     fn name(&mut self, id: &str, at: usize) {
         self.seen.insert(id.to_owned());
-        let mut guidance = None;
         if let Some(at) = self.waiting.iter().position(|w| w.item.id == id) {
-            let w = self.waiting.remove(at);
-            if w.item.guidance {
-                guidance = Some(w.item);
-            }
+            self.waiting.remove(at);
         }
         if self.on_way.as_ref().is_some_and(|w| w.item.id == id) {
-            if let Some(w) = self.on_way.take() {
-                if w.item.guidance {
-                    guidance = Some(w.item);
-                }
-            }
+            self.on_way = None;
         }
         self.given.retain(|g| g.id != id);
         self.passed_over.remove(id);
         self.known.retain(|k| k != id);
         self.looks.remove(id);
-        if let Some(item) = guidance {
-            self.hold_guidance(item);
-            return;
-        }
         if let Some(turn) = self.running.get_mut(at) {
             if !turn.took.iter().any(|t| t == id) {
                 turn.took.push(id.to_owned());
@@ -521,20 +543,12 @@ impl DefaultRun {
         }
     }
 
-    fn fold_shortened(&mut self, e: &ConversationShortened) {
-        let lost: Vec<Item> = self
-            .guidance
-            .iter_mut()
-            .filter(|(g, held)| *held && e.lost.contains(&g.id))
-            .map(|(g, held)| {
-                *held = false;
-                g.clone()
-            })
-            .collect();
-        for item in lost {
-            self.waiting.retain(|w| w.item.id != item.id);
-            self.accept(&item);
-        }
+    /// A compaction took what hooks gave: what the agent has is the system prompt with its old text, so the replacements and the removals
+    /// are due again, and those alone are given again in the middle of a turn. The parts of a long text begin anew.
+    fn fold_shortened(&mut self, _: &ConversationShortened) {
+        self.taken
+            .extend(std::mem::take(&mut self.by_hooks).into_keys());
+        self.parts = None;
     }
 
     fn fold_begun(&mut self, e: &RunBegun) {
@@ -567,25 +581,17 @@ impl DefaultRun {
                 passed_before: false,
             });
         }
-        for piece in &e.launch.guidance {
-            self.seen.insert(piece.id.clone());
-            self.guidance.push((
-                Item {
-                    id: piece.id.clone(),
-                    text: piece.text.clone(),
-                    urgency: Urgency::Wake,
-                    guidance: true,
-                    from: String::new(),
-                    accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
-                    passed_before: false,
-                },
-                true,
-            ));
-        }
+        // What the agent has from the start is what the launch carries, one piece for each block. After a typed clear it is what the running
+        // process was started with, and nothing was given by hooks yet.
+        self.from_start = e
+            .launch
+            .guidance
+            .iter()
+            .map(|piece| (piece.name.clone(), piece.id.clone()))
+            .collect();
         if e.took_over != TookOver::default() {
             self.prepared = true;
             self.agent_ready = true;
-            self.awaiting_shortened = true;
             self.fresh_conversation = true;
             self.in_conversation(&e.took_over.old_conversation);
             self.in_conversation(&e.took_over.conversation);
@@ -602,9 +608,7 @@ impl DefaultRun {
 
     fn accept(&mut self, item: &Item) {
         self.seen.insert(item.id.clone());
-        if !item.guidance {
-            self.begin.insert(item.id.clone(), beginning(&item.text));
-        }
+        self.begin.insert(item.id.clone(), beginning(&item.text));
         let w = self.next_waiting(item.clone());
         self.waiting.push(w);
     }
@@ -628,15 +632,14 @@ impl DefaultRun {
             && !self.limit_held
     }
 
-    /// What may be offered now, apart from whether a turn runs: not what was refused, not a message before the guidance is complete.
+    /// What may be offered now, apart from whether a turn runs: not what was refused.
     fn offered(&self) -> impl Iterator<Item = &Waiting> {
         self.waiting
             .iter()
             .filter(|w| !self.refused.contains(&w.item.id))
-            .filter(|w| w.item.guidance || !self.awaiting_shortened)
     }
 
-    /// What goes next: guidance first, then the more urgent, then the oldest. While a turn runs only what joins it goes: a steer, and an
+    /// What goes next: the more urgent, then the oldest. While a turn runs only what joins it goes: a steer, and an
     /// urgent message, which is one write. A wake waits for the turn's end; an interrupt asks for the cut.
     fn pick(&self) -> Option<Item> {
         if !self.can_give() {
@@ -645,15 +648,13 @@ impl DefaultRun {
         self.offered()
             .filter(|w| {
                 !self.turn_runs()
-                    || !w.item.guidance
-                        && matches!(
-                            self.lowered(w.item.urgency),
-                            Urgency::Steer | Urgency::Urgent
-                        )
+                    || matches!(
+                        self.lowered(w.item.urgency),
+                        Urgency::Steer | Urgency::Urgent
+                    )
             })
             .min_by_key(|w| {
                 (
-                    !w.item.guidance,
                     std::cmp::Reverse(rank(w.item.urgency)),
                     w.item.accepted,
                     w.seq,
@@ -669,7 +670,7 @@ impl DefaultRun {
             && !self.cut_asked
             && self
                 .offered()
-                .any(|w| !w.item.guidance && self.lowered(w.item.urgency) == Urgency::Interrupt)
+                .any(|w| self.lowered(w.item.urgency) == Urgency::Interrupt)
     }
 
     /// Like `can_give`, but not held by a message on its way: the cut is asked for as soon as the interrupt waits.
@@ -684,8 +685,8 @@ impl DefaultRun {
 
     /// Whether something is left: a message that the run was passed and that is neither answered nor cut on purpose.
     fn owes(&self) -> bool {
-        self.waiting.iter().any(|w| !w.item.guidance)
-            || self.on_way.as_ref().is_some_and(|w| !w.item.guidance)
+        !self.waiting.is_empty()
+            || self.on_way.is_some()
             || !self.given.is_empty()
             || !self.known.is_empty()
             || self.running.iter().any(|r| !r.took.is_empty())
@@ -785,7 +786,6 @@ impl DefaultRun {
         let mut at: Vec<&Waiting> = self.waiting.iter().collect();
         at.sort_by_key(|w| {
             (
-                !w.item.guidance,
                 std::cmp::Reverse(rank(w.item.urgency)),
                 w.item.accepted,
                 w.seq,
@@ -830,8 +830,9 @@ impl DefaultRun {
         }
         let mut tx = Tx::new(self);
         for item in &cmd.items {
-            // A message whose id the run knows, also because a turn has named it, records nothing.
-            if tx.state.knows(&item.id) {
+            // Guidance is no message, and is not posted: the door asks for it. A message whose id the run knows, also because a turn has
+            // named it, records nothing.
+            if item.guidance || tx.state.knows(&item.id) {
                 continue;
             }
             // Would it go at once? Ask a copy in which it waits.
@@ -840,35 +841,12 @@ impl DefaultRun {
             let goes_now = probe.pick().is_some_and(|p| p.id == item.id);
             if goes_now {
                 tx.state.seen.insert(item.id.clone());
-                tx.hand(item.clone(), "");
+                tx.hand(item.clone());
             } else {
-                tx.push(MessagePosted {
-                    item: item.clone(),
-                    complete: false,
-                });
+                tx.push(MessagePosted { item: item.clone() });
                 // An interrupt that waits for the turn that runs asks for the cut.
                 tx.cut_if_needed();
             }
-        }
-        // Guidance that came ends the wait of messages that are posted already.
-        if cmd.items.iter().any(|i| i.guidance) {
-            tx.hand_over("");
-        }
-        // None after a typed clear: the present guidance is complete, and what waited for it may go.
-        if cmd.items.is_empty() && tx.state.awaiting_shortened {
-            tx.push(MessagePosted {
-                item: Item {
-                    id: String::new(),
-                    text: String::new(),
-                    urgency: Urgency::Wake,
-                    guidance: false,
-                    from: String::new(),
-                    accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
-                    passed_before: false,
-                },
-                complete: true,
-            });
-            tx.hand_over("");
         }
         Ok(tx.done())
     }
@@ -987,6 +965,10 @@ impl DefaultRun {
                 run: self.name.clone(),
                 servers: fact.servers.clone(),
                 launch,
+                from_conversation: fact.from_conversation,
+                from_start: fact.from_start.clone(),
+                by_hooks: fact.by_hooks.clone(),
+                gone: fact.gone.clone(),
             });
         } else {
             let ended =
@@ -1010,7 +992,7 @@ impl DefaultRun {
             process_started: fact.process_started.clone(),
             empty: fact.empty,
         });
-        tx.hand_over("");
+        tx.hand_over();
         tx.done()
     }
 
@@ -1034,7 +1016,7 @@ impl DefaultRun {
                 String::new()
             },
         });
-        tx.hand_over("");
+        tx.hand_over();
         tx.done()
     }
 
@@ -1048,22 +1030,125 @@ impl DefaultRun {
             id: fact.id.clone(),
             why: fact.why,
         });
-        tx.hand_over("");
+        tx.hand_over();
         tx.begin_end_if_due();
         tx.done()
     }
 
-    /// RecordReadyForHandOver. A repeated call gets the same answer, and records nothing.
-    pub fn ready_for_hand_over(&self, fact: &RecordReadyForHandOver) -> Vec<RunEvent> {
-        if !self.live() || (!fact.call.is_empty() && fact.call == self.hook) {
+    /// The names of the guidance blocks that the run has told or holds, also those that it was told no longer hold: a name once used never
+    /// goes to another block.
+    pub fn guidance_names(&self) -> BTreeSet<String> {
+        self.from_start
+            .keys()
+            .chain(self.by_hooks.keys())
+            .cloned()
+            .collect()
+    }
+
+    /// The names of the blocks that the agent holds now, in order.
+    pub fn guidance_held_names(&self) -> Vec<String> {
+        self.guidance_names()
+            .into_iter()
+            .filter(|name| self.holds(name).is_some())
+            .collect()
+    }
+
+    /// What the agent holds of the block `name`: the content id of its text, none if it holds none.
+    fn holds(&self, name: &str) -> Option<&str> {
+        match self.by_hooks.get(name) {
+            Some(id) if id.is_empty() => None,
+            Some(id) => Some(id),
+            None => self.from_start.get(name).map(String::as_str),
+        }
+    }
+
+    /// What is due to the agent from a hook's ask: the difference between the role as it is now and what the agent has. A block that the
+    /// agent holds none of is new, one whose text is not the one it holds is changed (also one that is back at its first text, after a
+    /// change), and one that the reading says is out, and that it holds, is removed. In the middle of a turn only what a compaction took.
+    fn guidance_due(&self, ask: &RecordGuidanceAsked) -> Vec<Due> {
+        let mut due = Vec::new();
+        if !ask.mid_turn {
+            due.extend(self.gone.iter().cloned().map(Due::ServerGone));
+        }
+        let wanted = |name: &str| !ask.mid_turn || self.taken.contains(name);
+        for name in &ask.out {
+            if self.holds(name).is_some() && wanted(name) {
+                due.push(Due::Removed(name.clone()));
+            }
+        }
+        for block in &ask.blocks {
+            if !wanted(&block.name) {
+                continue;
+            }
+            let now = Now {
+                name: block.name.clone(),
+                id: block.id.clone(),
+                text: block.text.clone(),
+            };
+            match self.holds(&block.name) {
+                None => due.push(Due::New(now)),
+                Some(id) if id != block.id => due.push(Due::Changed(now)),
+                Some(_) => {}
+            }
+        }
+        due
+    }
+
+    /// RecordGuidanceAsked: a prompt's hook, or one after a tool's call, asks what guidance is due. A repeat of a call that was given
+    /// something records nothing, and a hook that finds nothing due records nothing. Guidance is no message: it is not on its way, holds
+    /// nothing up, is in no turn and answers nothing.
+    pub fn guidance_asked(&self, ask: &RecordGuidanceAsked) -> Vec<RunEvent> {
+        if !self.live() || ask.call.is_empty() || self.calls.contains(&ask.call) {
             return Vec::new();
         }
-        let mut tx = Tx::new(self);
-        // The agent takes a prompt: what it refused is offered again.
-        tx.state.refused.clear();
-        tx.hand_over(&fact.call);
-        tx.begin_end_if_due();
-        tx.done()
+        let room = match usize::try_from(ask.room) {
+            Ok(0) | Err(_) => words::ROOM,
+            Ok(room) => room.saturating_sub(ROOM_KEPT).min(words::ROOM),
+        };
+        let begun = self.parts.as_ref().map(|p| words::Partial {
+            name: p.name.clone(),
+            id: p.id.clone(),
+            given: p.given,
+            of: p.of,
+        });
+        let composed = words::compose(&self.guidance_due(ask), begun.as_ref(), room);
+        if composed.text.is_empty() {
+            return Vec::new();
+        }
+        vec![MessageHandedOver {
+            item: Item {
+                id: format!("guidance/{}", ask.call),
+                text: composed.text,
+                urgency: Urgency::Wake,
+                guidance: true,
+                from: String::new(),
+                accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                passed_before: false,
+            },
+            way: Urgency::Wake,
+            call: ask.call.clone(),
+            look: Vec::new(),
+            directory: String::new(),
+            told: composed
+                .told
+                .into_iter()
+                .map(|t| Held {
+                    name: t.name,
+                    id: t.id,
+                })
+                .collect(),
+            parts: composed
+                .partial
+                .map(|p| Parts {
+                    name: p.name,
+                    id: p.id,
+                    given: p.given,
+                    of: p.of,
+                })
+                .unwrap_or_default(),
+            servers_told: composed.servers,
+        }
+        .into()]
     }
 
     /// RecordTurnStarted.
@@ -1166,7 +1251,7 @@ impl DefaultRun {
             // After a turn's end the next message goes, also after a failed one; not after a limit (the fold holds it), and not after a
             // cut that nobody asked for, which is the death of the program: its exit ends the run.
             if how != TurnHow::Cut || self.cut_asked {
-                tx.hand_over("");
+                tx.hand_over();
             }
         }
         tx.done()
@@ -1226,21 +1311,12 @@ impl DefaultRun {
         event
     }
 
-    /// RecordConversationShortened.
-    pub fn conversation_shortened(&self, fact: &RecordConversationShortened) -> Vec<RunEvent> {
-        if !self.live() {
+    /// RecordConversationShortened: a compaction is done, and took what hooks gave. Nothing happens where hooks gave nothing.
+    pub fn conversation_shortened(&self, _: &RecordConversationShortened) -> Vec<RunEvent> {
+        if !self.live() || (self.by_hooks.is_empty() && self.parts.is_none()) {
             return Vec::new();
         }
-        let lost = fact
-            .lost
-            .iter()
-            .filter(|id| self.guidance.iter().any(|(g, held)| *held && &g.id == *id))
-            .cloned()
-            .collect();
-        let mut tx = Tx::new(self);
-        tx.push(ConversationShortened { lost });
-        tx.hand_over("");
-        tx.done()
+        vec![ConversationShortened {}.into()]
     }
 
     /// RecordTitle.
@@ -1440,17 +1516,12 @@ impl Run for DefaultRun {
             EndBegun
         )(self.message_not_taken(f))
     }
-    fn record_ready_for_hand_over(
+    fn record_guidance_asked(
         &self,
-        f: &RecordReadyForHandOver,
+        f: &RecordGuidanceAsked,
         _: &Context,
-    ) -> Result<RecordReadyForHandOverEmits, Bug> {
-        emits!(
-            RunEvent,
-            RecordReadyForHandOverEmits,
-            MessageHandedOver,
-            EndBegun
-        )(self.ready_for_hand_over(f))
+    ) -> Result<RecordGuidanceAskedEmits, Bug> {
+        emits!(RunEvent, RecordGuidanceAskedEmits, MessageHandedOver)(self.guidance_asked(f))
     }
     fn record_turn_started(
         &self,
@@ -1482,8 +1553,7 @@ impl Run for DefaultRun {
         emits!(
             RunEvent,
             RecordConversationShortenedEmits,
-            ConversationShortened,
-            MessageHandedOver
+            ConversationShortened
         )(self.conversation_shortened(f))
     }
     fn record_title(&self, f: &RecordTitle, _: &Context) -> Result<RecordTitleEmits, Bug> {

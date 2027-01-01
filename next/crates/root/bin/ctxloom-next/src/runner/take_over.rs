@@ -199,6 +199,8 @@ pub(super) struct Shared {
     pub(super) current: Arc<Current>,
     pub(super) handover: Arc<Handover>,
     pub(super) door: Arc<RunDoor>,
+    /// What answers the hooks that ask for guidance: the run that goes on has its own.
+    pub(super) guides: Arc<super::guide::Guides>,
     pub(super) target: Arc<Mutex<Target>>,
     /// The signal that was heard, if one was: a stop that came before the run that goes on had begun was meant for it too.
     pub(super) signalled: Arc<Mutex<Option<i32>>>,
@@ -416,6 +418,11 @@ pub(super) async fn take_over(
         launch,
     } = driving_of(host, from, &params, &opened, (&hold, &act), &conversation).await?;
     shared.door.switch(desk);
+    shared.guides.switch(Arc::new(super::guide::Guide::new(
+        Arc::clone(&opened),
+        Arc::clone(&facts),
+        crate::asked::Where::of(&host.fs, host.env, host.places.root()),
+    )));
     *shared.target.lock().unwrap_or_else(PoisonError::into_inner) = Target {
         app: Arc::clone(&opened.app),
         run: run.clone(),

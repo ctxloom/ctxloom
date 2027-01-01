@@ -4,7 +4,7 @@ mod aside;
 mod body_hooks;
 mod brought;
 mod door;
-mod guidance;
+mod guide;
 mod host;
 pub mod one_off_end;
 pub mod own_end;

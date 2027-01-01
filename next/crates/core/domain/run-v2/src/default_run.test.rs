@@ -22,18 +22,6 @@ fn item(id: &str, urgency: Urgency) -> Item {
     }
 }
 
-fn guide(id: &str) -> Item {
-    Item {
-        from: String::new(),
-        accepted: ts(0),
-        id: id.to_owned(),
-        text: format!("rule {id}"),
-        urgency: Urgency::Wake,
-        guidance: true,
-        passed_before: false,
-    }
-}
-
 const ALL: [Urgency; 4] = [
     Urgency::Wake,
     Urgency::Steer,
@@ -119,7 +107,14 @@ fn over_ev() -> RunEvent {
 }
 
 fn prepared_fact(servers: Vec<Server>, differs: Vec<String>) -> RecordPrepared {
-    RecordPrepared { servers, differs }
+    RecordPrepared {
+        servers,
+        differs,
+        from_conversation: false,
+        from_start: vec![],
+        by_hooks: vec![],
+        gone: vec![],
+    }
 }
 
 fn begun(l: Launch) -> RunEvent {
@@ -157,6 +152,10 @@ fn prepared() -> RunEvent {
         servers: vec![],
         run: RUN.to_owned(),
         launch: launch(),
+        from_conversation: false,
+        from_start: vec![],
+        by_hooks: vec![],
+        gone: vec![],
     }
     .into()
 }
@@ -193,6 +192,9 @@ fn handed(i: Item, way: Urgency) -> RunEvent {
         call: String::new(),
         look: vec![],
         directory: String::new(),
+        told: vec![],
+        parts: Parts::default(),
+        servers_told: vec![],
     }
     .into()
 }
@@ -207,11 +209,7 @@ fn given_ev() -> MessageGiven {
 }
 
 fn posted(i: Item) -> RunEvent {
-    MessagePosted {
-        item: i,
-        complete: false,
-    }
-    .into()
+    MessagePosted { item: i }.into()
 }
 
 fn post(items: Vec<Item>) -> PostMessage {
@@ -403,34 +401,14 @@ fn what_is_found_prepared_after_a_stop_ends_the_run_as_stopped_and_starts_no_pro
 }
 
 #[test]
-fn begin_after_a_typed_clear_has_the_agent_there_and_messages_wait_for_the_guidance() {
+fn begin_after_a_typed_clear_has_the_agent_there_and_a_message_goes_at_once() {
     let r = run(vec![typed_clear_begun()]);
-    // The agent is there: a message would go, but it waits until the conversation's guidance has been looked at.
+    // The agent is there, and guidance is no message: nothing waits for it. The first prompt brings what changed.
     let events = r.post(&post(vec![item("m1", Urgency::Wake)])).unwrap();
-    assert_eq!(events, vec![posted(item("m1", Urgency::Wake))]);
-}
-
-#[test]
-fn after_a_typed_clear_lost_guidance_goes_first_and_then_the_messages() {
-    let r = run(vec![typed_clear_begun(), posted(item("m1", Urgency::Wake))]);
-    let events = r.conversation_shortened(&RecordConversationShortened {
-        lost: vec!["g1".into()],
-    });
-    assert_eq!(
-        events,
-        vec![
-            ConversationShortened {
-                lost: vec!["g1".into()]
-            }
-            .into(),
-            handed(guide("g1"), Urgency::Wake)
-        ]
+    assert!(
+        matches!(&events[..], [RunEvent::MessageHandedOver(h)] if h.item.id == "m1"),
+        "{events:?}"
     );
-    let after = run(then(
-        vec![typed_clear_begun(), posted(item("m1", Urgency::Wake))],
-        events,
-    ));
-    assert_eq!(after.waiting(), vec!["m1"]);
 }
 
 #[test]
@@ -618,18 +596,17 @@ fn the_way_is_lowered_to_what_the_program_has_and_never_below_a_wake() {
 }
 
 #[test]
-fn what_is_more_urgent_goes_first_then_the_oldest_and_guidance_before_all() {
+fn what_is_more_urgent_goes_first_then_the_oldest() {
     let r = run(vec![begun(launch()), prepared()]);
     let events = r
         .post(&post(vec![
             item("old", Urgency::Wake),
             item("new", Urgency::Wake),
             item("hot", Urgency::Urgent),
-            guide("g"),
         ]))
         .unwrap();
     let after = run(then(vec![begun(launch()), prepared()], events));
-    assert_eq!(after.waiting(), vec!["g", "hot", "old", "new"]);
+    assert_eq!(after.waiting(), vec!["hot", "old", "new"]);
 }
 
 #[test]
@@ -929,6 +906,10 @@ fn prepared_records_only_what_was_added_and_takes_nothing_off_what_waits() {
                 id: "x".into()
             }],
             launch: launch(),
+            from_conversation: false,
+            from_start: vec![],
+            by_hooks: vec![],
+            gone: vec![],
         }
         .into()]
     );
@@ -1074,18 +1055,19 @@ fn a_message_not_taken_goes_back_and_another_that_can_go_is_given() {
             handed(item("b", Urgency::Wake), Urgency::Wake)
         ]
     );
-    // It is offered again at the next prompt, not before.
+    // It is offered again when the agent next ends a turn, not before.
     let after = then(given, events);
-    let r = run(after.clone());
-    assert!(r.waiting().contains(&"a".to_owned()));
-    let mut at_prompt = after;
-    at_prompt.push(given_ev().into());
-    at_prompt.push(turn_started(1, &["b"]));
-    at_prompt.push(turn_ended(1, TurnHow::Completed, &["b"]));
-    let r = run(at_prompt);
+    assert!(run(after.clone()).waiting().contains(&"a".to_owned()));
+    let mut in_a_turn = after;
+    in_a_turn.push(given_ev().into());
+    in_a_turn.push(turn_started(1, &["b"]));
+    let ended = run(in_a_turn).turn_ended(&ended_naming(TurnHow::Completed, &["b"]));
     assert_eq!(
-        r.ready_for_hand_over(&RecordReadyForHandOver::default()),
-        vec![handed(item("a", Urgency::Wake), Urgency::Wake)]
+        ended,
+        vec![
+            turn_ended(1, TurnHow::Completed, &["b"]),
+            handed(item("a", Urgency::Wake), Urgency::Wake)
+        ]
     );
 }
 
@@ -1109,81 +1091,6 @@ fn a_not_taken_with_nothing_else_to_give_is_alone() {
             why: NotTaken::Refused
         }),
         vec![]
-    );
-}
-
-// ---- RecordReadyForHandOver
-
-#[test]
-fn a_hook_that_is_ready_is_given_what_waits_and_a_repeat_of_its_call_records_nothing() {
-    let given = then(
-        idle(),
-        vec![
-            turn_started(1, &[]),
-            posted(item("m", Urgency::Wake)),
-            turn_ended(1, TurnHow::Interrupted, &[]),
-        ],
-    );
-    // The turn ended and its hand-over was not taken yet: the hook asks.
-    let r = run(given.clone());
-    let fact = RecordReadyForHandOver { call: "h1".into() };
-    let events = r.ready_for_hand_over(&fact);
-    assert_eq!(
-        events,
-        vec![MessageHandedOver {
-            item: item("m", Urgency::Wake),
-            way: Urgency::Wake,
-            call: "h1".into(),
-            look: vec![],
-            directory: String::new()
-        }
-        .into()]
-    );
-    let after = run(then(given, events));
-    assert_eq!(after.ready_for_hand_over(&fact), vec![]);
-}
-
-#[test]
-fn a_hook_with_nothing_waiting_records_nothing() {
-    assert_eq!(
-        run(idle()).ready_for_hand_over(&RecordReadyForHandOver { call: "h".into() }),
-        vec![]
-    );
-}
-
-#[test]
-fn a_hook_that_is_ready_with_an_end_waited_for_and_no_turn_begins_the_end() {
-    let given = then(
-        idle(),
-        vec![
-            turn_started(1, &[]),
-            EndAsked {
-                why: Ending::Upgrade,
-                until: ts(0),
-            }
-            .into(),
-        ],
-    );
-    let r = run(given);
-    // A turn that runs is still a turn: nothing begins.
-    assert_eq!(
-        r.ready_for_hand_over(&RecordReadyForHandOver::default()),
-        vec![]
-    );
-    let r = run(then(
-        idle(),
-        vec![EndAsked {
-            why: Ending::Upgrade,
-            until: ts(0),
-        }
-        .into()],
-    ));
-    assert_eq!(
-        r.ready_for_hand_over(&RecordReadyForHandOver::default()),
-        vec![EndBegun {
-            why: Ending::Upgrade
-        }
-        .into()]
     );
 }
 
@@ -1450,85 +1357,7 @@ fn nothing_is_handed_over_after_a_turn_when_an_end_waits_and_the_end_begins() {
     );
 }
 
-// ---- RecordConversationShortened
-
-fn with_guidance() -> Vec<RunEvent> {
-    let l = Launch {
-        guidance: vec![
-            Piece {
-                name: "g".into(),
-                id: "g1".into(),
-                text: "rule g1".into(),
-                files: vec![],
-            },
-            Piece {
-                name: "h".into(),
-                id: "h1".into(),
-                text: "rule h1".into(),
-                files: vec![],
-            },
-        ],
-        ..launch()
-    };
-    vec![begun(l), prepared(), started()]
-}
-
-#[test]
-fn a_compaction_gives_the_lost_guidance_again_and_only_that() {
-    let r = run(with_guidance());
-    let events = r.conversation_shortened(&RecordConversationShortened {
-        lost: vec!["g1".into(), "unknown".into()],
-    });
-    assert_eq!(
-        events,
-        vec![
-            ConversationShortened {
-                lost: vec!["g1".into()]
-            }
-            .into(),
-            handed(guide("g1"), Urgency::Wake)
-        ]
-    );
-}
-
-#[test]
-fn a_compaction_that_lost_nothing_is_recorded_alone() {
-    let events =
-        run(with_guidance()).conversation_shortened(&RecordConversationShortened { lost: vec![] });
-    assert_eq!(events, vec![ConversationShortened { lost: vec![] }.into()]);
-    assert_eq!(
-        run(idle())
-            .conversation_shortened(&RecordConversationShortened { lost: vec![] })
-            .len(),
-        1
-    );
-}
-
-#[test]
-fn guidance_that_the_conversation_got_again_can_be_lost_again() {
-    let mut given = with_guidance();
-    given.push(
-        ConversationShortened {
-            lost: vec!["g1".into()],
-        }
-        .into(),
-    );
-    given.push(handed(guide("g1"), Urgency::Wake));
-    given.push(given_ev().into());
-    let events = run(given).conversation_shortened(&RecordConversationShortened {
-        lost: vec!["g1".into()],
-    });
-    assert_eq!(events.len(), 2);
-}
-
-#[test]
-fn a_shortening_after_the_end_records_nothing() {
-    let r = run(then(idle(), vec![over_ev()]));
-    assert_eq!(
-        r.conversation_shortened(&RecordConversationShortened { lost: vec![] }),
-        vec![]
-    );
-}
+// ---- RecordConversationShortened: see the guidance section below.
 
 // ---- RecordTitle, RecordModelChosen, RecordLimitReached
 
@@ -1759,16 +1588,12 @@ fn what_is_left_is_what_the_run_was_passed_and_neither_answered_nor_cut_on_purpo
             given_ev().into()
         ]
     )));
-    // Answered: not left. A run whose guidance is held is not left by that.
+    // Answered: not left.
     let answered = then(
         working(&["a"]),
         vec![turn_ended(1, TurnHow::Completed, &["a"])],
     );
     assert!(!ended(answered));
-    assert!(!ended(then(
-        idle(),
-        vec![handed(guide("g1"), Urgency::Wake), given_ev().into()]
-    )));
 }
 
 #[test]
@@ -1856,66 +1681,25 @@ fn finding_10_what_is_handed_over_says_who_wrote_it() {
 }
 
 #[test]
-fn finding_11_guidance_that_came_during_the_run_is_given_again_after_a_compaction() {
-    let r = run(idle());
-    let given = r.post(&post(vec![guide("g2")])).unwrap();
-    let after = then(idle(), then(given, vec![given_ev().into()]));
-    let events = run(after).conversation_shortened(&RecordConversationShortened {
-        lost: vec!["g2".into()],
-    });
+fn finding_15_a_message_that_the_agent_refused_is_offered_when_it_next_ends_a_turn() {
+    let given = then(
+        on_its_way(&["a"]),
+        vec![
+            MessageNotTaken {
+                id: "a".into(),
+                why: NotTaken::Refused,
+            }
+            .into(),
+            turn_started(1, &[]),
+        ],
+    );
+    let events = run(given).turn_ended(&fact_turn_ended(TurnHow::Completed));
     assert_eq!(
         events,
         vec![
-            ConversationShortened {
-                lost: vec!["g2".into()]
-            }
-            .into(),
-            handed(guide("g2"), Urgency::Wake)
+            turn_ended(1, TurnHow::Completed, &[]),
+            handed(item("a", Urgency::Wake), Urgency::Wake)
         ]
-    );
-}
-
-#[test]
-fn finding_12_after_a_typed_clear_the_messages_wait_for_the_guidance_to_be_complete_and_not_for_a_compaction(
-) {
-    let r = run(vec![typed_clear_begun()]);
-    let posted_ev = r.post(&post(vec![item("m1", Urgency::Wake)])).unwrap();
-    let waiting = then(vec![typed_clear_begun()], posted_ev);
-    // A shortening does not end the wait.
-    let events =
-        run(waiting.clone()).conversation_shortened(&RecordConversationShortened { lost: vec![] });
-    assert_eq!(events.len(), 1);
-    // PostMessage with no item does: MessagePosted without an item, then the message goes.
-    let events = run(waiting.clone()).post(&post(vec![])).unwrap();
-    assert!(matches!(&events[0], RunEvent::MessagePosted(p) if p.complete));
-    assert!(matches!(&events[1], RunEvent::MessageHandedOver(h) if h.item.id == "m1"));
-    assert_eq!(
-        run(then(waiting.clone(), events.clone()))
-            .post(&post(vec![]))
-            .unwrap(),
-        vec![],
-        "told again: nothing"
-    );
-    // Guidance that comes ends it, too, and goes first.
-    let events = run(waiting).post(&post(vec![guide("g9")])).unwrap();
-    assert!(matches!(&events[0], RunEvent::MessageHandedOver(h) if h.item.id == "g9"));
-}
-
-#[test]
-fn finding_15_a_message_that_the_agent_refused_is_offered_when_it_next_takes_a_prompt_by_a_hook_too(
-) {
-    let given = then(
-        on_its_way(&["a"]),
-        vec![MessageNotTaken {
-            id: "a".into(),
-            why: NotTaken::Refused,
-        }
-        .into()],
-    );
-    let r = run(given);
-    assert_eq!(
-        r.ready_for_hand_over(&RecordReadyForHandOver::default()),
-        vec![handed(item("a", Urgency::Wake), Urgency::Wake)]
     );
 }
 
@@ -2608,35 +2392,7 @@ fn a_message_that_comes_first_after_a_typed_clear_is_looked_for_in_the_old_and_t
 ) {
     let mut passed = item("m1", Urgency::Wake);
     passed.passed_before = true;
-    let e = vec![
-        typed_clear_begun(),
-        MessagePosted {
-            item: Item {
-                accepted: ts(0),
-                ..guide("g1")
-            },
-            complete: false,
-        }
-        .into(),
-    ];
-    let r = run(e);
-    let events = r.post(&post(vec![passed])).unwrap();
-    let look = events.iter().find_map(|x| match x {
-        RunEvent::MessageHandedOver(h) => Some(h.look.clone()),
-        _ => None,
-    });
-    assert_eq!(look, None, "it waits behind the guidance");
-    // The guidance goes over; the message after it carries both conversations.
-    let r = run(then(
-        vec![typed_clear_begun()],
-        vec![MessagePosted {
-            item: item("x", Urgency::Wake),
-            complete: true,
-        }
-        .into()],
-    ));
-    let mut passed = item("m1", Urgency::Wake);
-    passed.passed_before = true;
+    let r = run(vec![typed_clear_begun()]);
     let events = r.post(&post(vec![passed])).unwrap();
     assert!(
         matches!(&events[..], [RunEvent::MessageHandedOver(h)] if h.look == ["c0", "c2"]),
@@ -3025,4 +2781,496 @@ fn what_the_program_said_of_why_it_went_is_in_the_end_of_the_run() {
     };
     let ended = run(idle()).run_over(&fact);
     assert!(matches!(&ended[..], [.., RunEvent::RunEnded(e)] if e.reason == "no such program"));
+}
+
+// ---- guidance that changes during a run (RUN-FEED-016 to -019, RUN-LIFE-001): each case as it goes in time
+
+mod guidance {
+    use super::*;
+    use loadout::guidance as words;
+
+    fn piece(name: &str, id: &str, text: &str) -> Piece {
+        Piece {
+            name: name.into(),
+            id: id.into(),
+            text: text.into(),
+            files: vec![],
+        }
+    }
+
+    /// A run whose agent is up and idle, started with these blocks (name, content id).
+    fn started_with(blocks: &[(&str, &str)]) -> Vec<RunEvent> {
+        let l = Launch {
+            guidance: blocks
+                .iter()
+                .map(|(n, i)| piece(n, i, "in the start"))
+                .collect(),
+            ..launch()
+        };
+        vec![begun(l), prepared(), started()]
+    }
+
+    /// What a hook asks at a prompt, with the role as it is now: blocks (name, id, text) and what the reading says is out.
+    fn ask(call: &str, now: &[(&str, &str, &str)], out: &[&str]) -> RecordGuidanceAsked {
+        RecordGuidanceAsked {
+            call: call.into(),
+            mid_turn: false,
+            blocks: now.iter().map(|(n, i, t)| piece(n, i, t)).collect(),
+            out: out.iter().map(|s| (*s).to_owned()).collect(),
+            room: 10_000,
+        }
+    }
+
+    fn mid_turn(mut a: RecordGuidanceAsked) -> RecordGuidanceAsked {
+        a.mid_turn = true;
+        a
+    }
+
+    /// The guidance that a hook's ask was answered with: its text, or none.
+    fn answer(events: &[RunEvent]) -> Option<String> {
+        match events {
+            [] => None,
+            [RunEvent::MessageHandedOver(h)] if h.item.guidance => Some(h.item.text.clone()),
+            other => panic!("not one guidance: {other:?}"),
+        }
+    }
+
+    fn changed(name: &str, text: &str) -> String {
+        format!(
+            "{}\n{}",
+            words::changed_words(name),
+            loadout::block(name, text)
+        )
+    }
+
+    /// The events of the ask, recorded on the run: the run that follows.
+    fn after(
+        mut events: Vec<RunEvent>,
+        a: &RecordGuidanceAsked,
+    ) -> (Vec<RunEvent>, Option<String>) {
+        let got = run(events.clone()).guidance_asked(a);
+        let said = answer(&got);
+        events.extend(got);
+        (events, said)
+    }
+
+    #[test]
+    fn what_has_not_changed_is_told_nothing() {
+        let given = started_with(&[("naming", "n1"), ("errors", "e1")]);
+        let now = [("naming", "n1", "N"), ("errors", "e1", "E")];
+        assert_eq!(run(given).guidance_asked(&ask("c1", &now, &[])), vec![]);
+    }
+
+    #[test]
+    fn a_changed_block_is_told_once_with_the_words_that_the_earlier_text_no_longer_holds() {
+        let given = started_with(&[("naming", "n1"), ("errors", "e1")]);
+        let now = [("naming", "n2", "N two"), ("errors", "e1", "E")];
+        let (events, said) = after(given, &ask("c1", &now, &[]));
+        assert_eq!(said, Some(changed("naming", "N two")));
+        // The next prompt: nothing more, it was told once.
+        assert_eq!(run(events).guidance_asked(&ask("c2", &now, &[])), vec![]);
+    }
+
+    #[test]
+    fn a_change_that_is_taken_back_before_the_agent_was_told_is_no_change() {
+        let given = started_with(&[("naming", "n1")]);
+        // Two edits between two prompts, the second back to the first text: the reading at the prompt shows the first.
+        let now = [("naming", "n1", "N")];
+        assert_eq!(run(given).guidance_asked(&ask("c1", &now, &[])), vec![]);
+    }
+
+    #[test]
+    fn a_change_that_is_taken_back_after_the_agent_was_told_of_it_is_due_again() {
+        let given = started_with(&[("naming", "n1")]);
+        let (events, _) = after(given, &ask("c1", &[("naming", "n2", "two")], &[]));
+        let (_, said) = after(events, &ask("c2", &[("naming", "n1", "one")], &[]));
+        assert_eq!(said, Some(changed("naming", "one")));
+    }
+
+    #[test]
+    fn a_block_that_is_new_to_the_role_is_told_as_new_and_one_that_is_out_as_no_longer_holding() {
+        let given = started_with(&[("errors", "e1")]);
+        let now = [("tests", "t1", "T")];
+        let (events, said) = after(given, &ask("c1", &now, &["errors"]));
+        assert_eq!(
+            said,
+            Some(format!(
+                "{}\n\n{}\n{}",
+                words::removed_words("errors"),
+                words::new_words(),
+                loadout::block("tests", "T")
+            ))
+        );
+        // Told, so neither is told again; and a block that returns is new again.
+        assert_eq!(
+            run(events.clone()).guidance_asked(&ask("c2", &now, &["errors"])),
+            vec![]
+        );
+        let (_, back) = after(
+            events,
+            &ask("c3", &[("errors", "e1", "E"), ("tests", "t1", "T")], &[]),
+        );
+        assert_eq!(
+            back,
+            Some(format!(
+                "{}\n{}",
+                words::new_words(),
+                loadout::block("errors", "E")
+            ))
+        );
+    }
+
+    #[test]
+    fn what_cannot_be_read_now_is_not_removed() {
+        // The reading names nothing as out, and shows no block of "errors": a bundle that cannot be read, or a companion.
+        let given = started_with(&[("errors", "e1"), ("acme#tasks", "a1")]);
+        let now = [("naming", "n1", "N")];
+        let (_, said) = after(given, &ask("c1", &now, &[]));
+        assert_eq!(
+            said,
+            Some(format!(
+                "{}\n{}",
+                words::new_words(),
+                loadout::block("naming", "N")
+            )),
+            "only the new block is told"
+        );
+    }
+
+    #[test]
+    fn a_hook_that_comes_again_with_the_same_call_records_nothing() {
+        let given = started_with(&[("naming", "n1")]);
+        let a = ask("c1", &[("naming", "n2", "two")], &[]);
+        let (events, said) = after(given, &a);
+        assert!(said.is_some());
+        assert_eq!(
+            run(events).guidance_asked(&a),
+            vec![],
+            "a repeat counts once"
+        );
+    }
+
+    #[test]
+    fn two_hooks_at_once_are_decided_one_after_the_other_and_the_second_finds_nothing_due() {
+        let given = started_with(&[("naming", "n1")]);
+        let now = [("naming", "n2", "two")];
+        let (events, first) = after(given, &ask("c1", &now, &[]));
+        let (_, second) = after(events, &ask("c2", &now, &[]));
+        assert!(first.is_some());
+        assert_eq!(second, None);
+    }
+
+    #[test]
+    fn the_run_that_was_killed_between_the_record_and_the_answer_has_the_text_on_record_under_the_call(
+    ) {
+        let given = started_with(&[("naming", "n1")]);
+        let a = ask("c1", &[("naming", "n2", "two")], &[]);
+        let (events, said) = after(given, &a);
+        // The next runner reads the run's own record: the event of the call holds the words that the hook is to answer with.
+        let recorded = events.iter().find_map(|e| match e {
+            RunEvent::MessageHandedOver(h) if h.call == "c1" => Some(h.item.text.clone()),
+            _ => None,
+        });
+        assert_eq!(recorded, said);
+    }
+
+    #[test]
+    fn guidance_is_no_message_it_is_not_on_its_way_holds_nothing_up_and_answers_nothing() {
+        let given = then(
+            started_with(&[("naming", "n1")]),
+            vec![turn_started(1, &[])],
+        );
+        let (events, said) = after(given, &ask("c1", &[("naming", "n2", "two")], &[]));
+        assert!(said.is_some(), "a turn that runs does not hold it");
+        let r = run(events.clone());
+        assert!(r.unanswered().is_empty() && r.waiting().is_empty());
+        // A message that is posted right after it goes at once: nothing is on its way.
+        let at_end = then(events, vec![turn_ended(1, TurnHow::Completed, &[])]);
+        let posted = run(at_end)
+            .post(&post(vec![item("m1", Urgency::Wake)]))
+            .unwrap();
+        assert!(matches!(&posted[..], [RunEvent::MessageHandedOver(h)] if h.item.id == "m1"));
+    }
+
+    // ---- a compaction (RUN-FEED-017)
+
+    fn compacted() -> RunEvent {
+        ConversationShortened {}.into()
+    }
+
+    #[test]
+    fn a_compaction_that_took_nothing_records_nothing_and_one_that_took_what_hooks_gave_is_recorded(
+    ) {
+        let given = started_with(&[("naming", "n1")]);
+        let fact = RecordConversationShortened {};
+        assert_eq!(run(given.clone()).conversation_shortened(&fact), vec![]);
+        let (events, _) = after(given, &ask("c1", &[("naming", "n2", "two")], &[]));
+        assert_eq!(
+            run(events).conversation_shortened(&fact),
+            vec![ConversationShortened {}.into()]
+        );
+    }
+
+    #[test]
+    fn what_a_compaction_took_is_given_again_after_the_next_tool_call_and_only_that() {
+        let given = started_with(&[("naming", "n1"), ("errors", "e1")]);
+        let (events, _) = after(
+            given,
+            &ask("c1", &[("naming", "n2", "two"), ("errors", "e1", "E")], &[]),
+        );
+        let mut in_a_turn = then(events, vec![turn_started(1, &[]), compacted()]);
+        // "errors" changed since the turn began; the compaction took "naming".
+        let now = [("naming", "n2", "two"), ("errors", "e2", "E two")];
+        // At the first tool call after it: the new text of "naming" once, and nothing of "errors".
+        let (events, said) = after(in_a_turn.clone(), &mid_turn(ask("c2", &now, &[])));
+        assert_eq!(said, Some(changed("naming", "two")));
+        // The second tool call: nothing.
+        let (events, again) = after(events, &mid_turn(ask("c3", &now, &[])));
+        assert_eq!(again, None);
+        // The turn has ended, and the next prompt gives "errors" and not "naming".
+        in_a_turn = then(events, vec![turn_ended(1, TurnHow::Completed, &[])]);
+        let (_, at_prompt) = after(in_a_turn, &ask("c4", &now, &[]));
+        assert_eq!(at_prompt, Some(changed("errors", "E two")));
+    }
+
+    #[test]
+    fn nothing_is_given_in_the_middle_of_a_turn_that_no_compaction_took() {
+        let given = then(
+            started_with(&[("naming", "n1")]),
+            vec![turn_started(1, &[])],
+        );
+        let a = mid_turn(ask("c1", &[("naming", "n2", "two")], &[]));
+        assert_eq!(run(given).guidance_asked(&a), vec![]);
+    }
+
+    #[test]
+    fn a_removal_that_was_told_and_then_taken_by_a_compaction_is_due_again() {
+        let given = started_with(&[("errors", "e1")]);
+        let (events, _) = after(given, &ask("c1", &[], &["errors"]));
+        let events = then(events, vec![compacted()]);
+        let (_, said) = after(events, &mid_turn(ask("c2", &[], &["errors"])));
+        assert_eq!(said, Some(words::removed_words("errors")));
+    }
+
+    #[test]
+    fn a_compaction_gives_a_block_that_came_by_a_hook_again_as_new() {
+        let given = started_with(&[]);
+        let now = [("tests", "t1", "T")];
+        let (events, _) = after(given, &ask("c1", &now, &[]));
+        let events = then(events, vec![compacted()]);
+        let (_, said) = after(events, &ask("c2", &now, &[]));
+        assert_eq!(
+            said,
+            Some(format!(
+                "{}\n{}",
+                words::new_words(),
+                loadout::block("tests", "T")
+            ))
+        );
+    }
+
+    // ---- a text too long for one answer (RUN-FEED-018)
+
+    #[test]
+    fn a_text_in_three_parts_is_given_a_part_with_each_prompt_and_complete_with_the_last() {
+        let long = "w".repeat(25_000);
+        let given = started_with(&[("naming", "n1")]);
+        let now = [("naming", "n2", long.as_str())];
+        let (events, one) = after(given, &ask("c1", &now, &[]));
+        let (events, two) = after(events, &ask("c2", &now, &[]));
+        let (events, three) = after(events, &ask("c3", &now, &[]));
+        assert!(one.unwrap().starts_with(&words::part_words("naming", 1, 3)));
+        assert!(two.unwrap().starts_with(&words::part_words("naming", 2, 3)));
+        assert!(three
+            .unwrap()
+            .starts_with(&words::last_part_words("naming", 3)));
+        // Only now does the agent hold the new text: the earlier one held until the last part.
+        assert_eq!(run(events).guidance_asked(&ask("c4", &now, &[])), vec![]);
+    }
+
+    #[test]
+    fn the_earlier_text_holds_until_the_last_part_so_a_run_killed_between_parts_gives_them_anew() {
+        let long = "w".repeat(25_000);
+        let given = started_with(&[("naming", "n1")]);
+        let now = [("naming", "n2", long.as_str())];
+        let (_, one) = after(given.clone(), &ask("c1", &now, &[]));
+        assert!(one.is_some());
+        // The next run's fold has no part of it (its record is the run's own, but a compaction or a run before the last part forgets them).
+        let (_, again) = after(given, &ask("c9", &now, &[]));
+        assert!(again
+            .unwrap()
+            .starts_with(&words::part_words("naming", 1, 3)));
+    }
+
+    #[test]
+    fn a_text_that_changes_between_two_parts_is_told_as_a_change_and_the_parts_begin_anew() {
+        let long = "w".repeat(25_000);
+        let given = started_with(&[("naming", "n1")]);
+        let (events, _) = after(given, &ask("c1", &[("naming", "n2", long.as_str())], &[]));
+        // It has another text that fits one answer: every earlier text no longer holds, and the last text is given.
+        let (events, said) = after(events, &ask("c2", &[("naming", "n3", "short")], &[]));
+        assert_eq!(said, Some(changed("naming", "short")));
+        assert_eq!(
+            run(events).guidance_asked(&ask("c3", &[("naming", "n3", "short")], &[])),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn a_compaction_in_the_middle_of_the_parts_begins_them_anew() {
+        let long = "w".repeat(25_000);
+        let given = started_with(&[("naming", "n1")]);
+        let now = [("naming", "n2", long.as_str())];
+        let (events, _) = after(given, &ask("c1", &now, &[]));
+        let (events, _) = after(events, &ask("c2", &now, &[]));
+        // Two of three parts are in the conversation; a compaction takes them.
+        let events = then(events, vec![compacted()]);
+        let (_, said) = after(events, &ask("c3", &now, &[]));
+        assert!(said
+            .unwrap()
+            .starts_with(&words::part_words("naming", 1, 3)));
+    }
+
+    // ---- a typed clear and a resume (RUN-FEED-019, WORKER-GOON-001)
+
+    #[test]
+    fn after_a_typed_clear_the_first_prompt_brings_what_changed_since_the_agent_was_started() {
+        // The process was started with "naming" n1; the library has n2 now. Nothing was given by hooks in the new conversation.
+        let l = Launch {
+            guidance: vec![piece("naming", "n1", "N")],
+            ..launch()
+        };
+        let cleared = RunEvent::from(RunBegun {
+            launch: l,
+            took_over: TookOver {
+                from_run: "x.1.1".into(),
+                pid: 7,
+                process_started: "t".into(),
+                conversation: "c2".into(),
+                old_conversation: "c0".into(),
+            },
+        });
+        let (events, said) = after(vec![cleared], &ask("c1", &[("naming", "n2", "two")], &[]));
+        assert_eq!(said, Some(changed("naming", "two")));
+        assert_eq!(
+            run(events).guidance_asked(&ask("c2", &[("naming", "n2", "two")], &[])),
+            vec![],
+            "once"
+        );
+    }
+
+    fn prepared_from_a_conversation(
+        from_start: &[(&str, &str)],
+        by_hooks: &[(&str, &str)],
+        gone: &[&str],
+    ) -> RunEvent {
+        let held = |l: &[(&str, &str)]| {
+            l.iter()
+                .map(|(n, i)| Held {
+                    name: (*n).into(),
+                    id: (*i).into(),
+                })
+                .collect()
+        };
+        RunPrepared {
+            servers: vec![],
+            run: RUN.to_owned(),
+            launch: launch(),
+            from_conversation: true,
+            from_start: held(from_start),
+            by_hooks: held(by_hooks),
+            gone: gone.iter().map(|s| (*s).to_owned()).collect(),
+        }
+        .into()
+    }
+
+    #[test]
+    fn a_resumed_conversation_has_the_system_prompt_it_began_with_and_what_hooks_gave_and_is_told_the_difference(
+    ) {
+        // The new launch carries n2; the conversation began with n1 and was told e2 by a hook.
+        let l = Launch {
+            guidance: vec![piece("naming", "n2", "N"), piece("errors", "e2", "E")],
+            ..launch()
+        };
+        let given = vec![
+            begun(l),
+            prepared_from_a_conversation(
+                &[("naming", "n1"), ("errors", "e1")],
+                &[("errors", "e2")],
+                &[],
+            ),
+            started(),
+        ];
+        let now = [("naming", "n2", "N two"), ("errors", "e2", "E")];
+        let (events, said) = after(given, &ask("c1", &now, &[]));
+        assert_eq!(
+            said,
+            Some(changed("naming", "N two")),
+            "errors is held already"
+        );
+        assert_eq!(run(events).guidance_asked(&ask("c2", &now, &[])), vec![]);
+    }
+
+    #[test]
+    fn a_resumed_conversation_that_could_not_be_read_has_the_guidance_of_the_launch() {
+        let l = Launch {
+            guidance: vec![piece("naming", "n2", "N")],
+            ..launch()
+        };
+        let given = vec![begun(l), prepared(), started()];
+        assert_eq!(
+            run(given).guidance_asked(&ask("c1", &[("naming", "n2", "N")], &[])),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn a_resumed_agent_is_told_that_a_server_is_gone_in_a_sentence_of_its_own_and_once() {
+        let given = vec![
+            begun(launch()),
+            prepared_from_a_conversation(&[], &[], &["search"]),
+            started(),
+        ];
+        let (events, said) = after(given, &ask("c1", &[], &[]));
+        assert_eq!(
+            said,
+            Some("[ctxloom] The MCP server \"search\" is no longer available.".to_owned())
+        );
+        assert_eq!(run(events).guidance_asked(&ask("c2", &[], &[])), vec![]);
+    }
+
+    #[test]
+    fn a_server_that_is_gone_waits_for_a_prompt_and_is_not_told_in_the_middle_of_a_turn() {
+        let given = vec![
+            begun(launch()),
+            prepared_from_a_conversation(&[], &[], &["search"]),
+            started(),
+            turn_started(1, &[]),
+        ];
+        assert_eq!(
+            run(given).guidance_asked(&mid_turn(ask("c1", &[], &[]))),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn a_run_that_is_over_is_told_nothing_and_records_nothing() {
+        let given = then(started_with(&[("naming", "n1")]), vec![over_ev()]);
+        assert_eq!(
+            run(given).guidance_asked(&ask("c1", &[("naming", "n2", "two")], &[])),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn the_names_that_the_run_holds_are_those_of_both_lists_also_of_a_block_told_gone() {
+        let given = started_with(&[("a", "1"), ("b", "2")]);
+        let (events, _) = after(given, &ask("c1", &[("c", "3", "C")], &["b"]));
+        let r = run(events);
+        assert_eq!(
+            r.guidance_names().into_iter().collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert_eq!(r.guidance_held_names(), ["a", "c"]);
+    }
 }

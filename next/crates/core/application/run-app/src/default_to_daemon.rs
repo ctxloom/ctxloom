@@ -42,7 +42,6 @@ pub fn taken_over(event: &RunBegun) -> Option<RecordRunTakenOver> {
     Some(RecordRunTakenOver {
         run: launch.run.clone(),
         conversation: event.took_over.conversation.clone(),
-        guidance: launch.guidance.iter().map(|g| g.id.clone()).collect(),
         opening: launch.opening.clone(),
         setup: Setup {
             program: launch.program.clone(),

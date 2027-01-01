@@ -375,6 +375,15 @@ pub(crate) fn gives(
     kept: &BTreeMap<String, String>,
     leave_out: &[String],
 ) -> Gives {
+    gives_named(materials, leave_out, |_| kept.clone())
+}
+
+/// As [`gives`], the names that a running agent was given being found from the references of the fragments that the role gives now.
+pub(crate) fn gives_named(
+    materials: &Materials,
+    leave_out: &[String],
+    kept: impl FnOnce(&[String]) -> BTreeMap<String, String>,
+) -> Gives {
     let loadout = loadout_of(materials, leave_out);
     let references: Vec<String> = loadout
         .given()
@@ -390,7 +399,7 @@ pub(crate) fn gives(
         })
         .collect();
     Gives {
-        blocks: loadout::blocks(fragments, kept),
+        blocks: loadout::blocks(fragments, &kept(&references)),
         loadout,
     }
 }

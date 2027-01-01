@@ -965,7 +965,6 @@ fn taken_over_fact() -> RecordRunTakenOver {
     RecordRunTakenOver {
         run: "brisk-copper-moth.3.1".into(),
         conversation: "c9".into(),
-        guidance: vec!["g1".into()],
         opening: opening(Kind::Child),
         setup: setup(),
     }
@@ -2035,7 +2034,6 @@ fn a_stop_that_crosses_a_typed_clear_stops_the_run_in_either_order() {
     let taken = s(vec![]).run_taken_over(&RecordRunTakenOver {
         run: run_name(1),
         conversation: "c".into(),
-        guidance: vec![],
         opening: opening(Kind::Child),
         setup: setup(),
     });
@@ -2185,7 +2183,6 @@ fn finding_1_a_take_over_after_the_opening_with_the_run_is_recorded_and_a_repeat
     let fact = RecordRunTakenOver {
         run: run_name(1),
         conversation: "c2".into(),
-        guidance: vec![],
         opening: opening(Kind::Child),
         setup: setup(),
     };

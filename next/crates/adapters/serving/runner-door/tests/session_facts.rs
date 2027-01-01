@@ -468,7 +468,6 @@ fn taken_over(run: &str) -> RecordRunTakenOver {
     RecordRunTakenOver {
         run: run.to_owned(),
         conversation: "c2".to_owned(),
-        guidance: vec![],
         opening: Opening {
             name: OWN.to_owned(),
             worker: String::new(),

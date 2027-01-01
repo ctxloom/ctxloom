@@ -112,6 +112,17 @@ impl BoxRepository {
         self.dir.join("repository")
     }
 
+    /// The word that the repository is being taken away, and is to be only that from now on: it lies beside the directory of the boxes, not
+    /// in it, so that the taking away does not take it first. It is written when all that the repository held is in the project.
+    pub(crate) fn delete_mark(&self) -> PathBuf {
+        let name = self.dir.file_name().unwrap_or_default().to_os_string();
+        let mut file = name;
+        file.push(".delete-only");
+        self.dir
+            .parent()
+            .map_or_else(|| PathBuf::from(&file), |boxes| boxes.join(&file))
+    }
+
     /// The file that names the repository, which lies over the worktree's `.git` inside the box.
     pub(crate) fn gitfile(&self) -> PathBuf {
         self.dir.join("gitfile")
@@ -212,9 +223,6 @@ impl BoxRepository {
                 "--quiet",
                 "--bare",
                 "--template=",
-                // Files for its refs, whatever the person's own settings ask for: ctxloom writes them (`packed-refs`), and the second box
-                // reads them.
-                "--ref-format=files",
                 &format_arg,
                 &branch_arg,
                 &repository_arg,
@@ -380,10 +388,19 @@ struct Ask<'a> {
     dir: &'a Path,
 }
 
+/// Files for the refs of a repository that ctxloom makes, whatever the person's own settings ask for: ctxloom writes them (`packed-refs`),
+/// and the second box reads them. By the variable, which a git older than 2.45 ignores and which every newer one reads over the settings;
+/// the option `--ref-format` is unknown to the older.
+pub(super) const REFS_AS_FILES: (&str, &str) = ("GIT_DEFAULT_REF_FORMAT", "files");
+
 impl Ask<'_> {
     fn text(&self, args: &[&str], dir: &Path) -> Result<String, String> {
+        let extra = [(REFS_AS_FILES.0.into(), REFS_AS_FILES.1.into())];
         self.git
-            .run(&Invocation::new(Some(dir), args))
+            .run(&Invocation {
+                extra_env: &extra,
+                ..Invocation::new(Some(dir), args)
+            })
             .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
             .map_err(|e| format!("git {}: {e:?}", git_cli::subcommand(args)))
     }

@@ -10,7 +10,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use container_ports::{ContainerRuntime, Cut, StreamBox, LABEL_OWNER};
 use file_system::{Fs, Open, Perms};
@@ -19,7 +19,7 @@ use os::LockKind;
 use os::Mode;
 use tree_ports::WorkerSite;
 
-use super::repository::BoxRepository;
+use super::repository::{BoxRepository, REFS_AS_FILES};
 use crate::tell::visible;
 
 /// How much a second box may write, how long it has, and how long each git step of the bring-in has.
@@ -29,9 +29,13 @@ pub(crate) struct Limits {
     pub second_box: Duration,
     pub git: Duration,
     /// The count of the paths of a tree that is to be spread over the tree outside: how long it has, and how many bytes of paths it may
-    /// list at most.
+    /// list beyond what the request's base tree (the project's own) lists.
     pub tree_within: Duration,
-    pub tree_bytes: usize,
+    pub tree_margin: usize,
+    /// The address space that each git of the bring-in that reads what the box wrote may take. Measured with git 2.47: a blob of 500 MB
+    /// comes in with a project of 200 MB of packs in under 600 MB (a change of such a blob holds the old and the new one, so twice that, not measured); a delta that expands
+    /// into gigabytes from a few kilobytes, which no setting of git's bounds, is ended by the hold.
+    pub memory: u64,
 }
 
 impl Default for Limits {
@@ -41,7 +45,8 @@ impl Default for Limits {
             second_box: Duration::from_secs(60),
             git: Duration::from_secs(120),
             tree_within: Duration::from_secs(20),
-            tree_bytes: 32 << 20,
+            tree_margin: 32 << 20,
+            memory: 2 << 30,
         }
     }
 }
@@ -83,7 +88,7 @@ others)
   # What is to be brought is named anew in a repository of its own that only borrows: a branch, a stash entry or HEAD by what it
   # peels to, so that the bundle holds commits and no other kind of object, whatever the box made its refs point at.
   o="$t/o"
-  git init -q --bare --template= --ref-format=files --object-format="$(git rev-parse --show-object-format)" "$o" || exit 2
+  GIT_DEFAULT_REF_FORMAT=files git init -q --bare --template= --object-format="$(git rev-parse --show-object-format)" "$o" || exit 2
   printf '%s\n' "$GIT_DIR/objects" > "$o/objects/info/alternates"
   refs=""
   add() {
@@ -98,10 +103,17 @@ others)
     esac
   done < "$t/changed"
   n=0
+  seen=" "
   for id in $(git rev-list -g refs/stash 2>/dev/null | tac); do
     add "refs/s/$(printf %04d "$n")" "$id"
+    seen="$seen$id "
     n=$((n + 1))
   done
+  # The ref itself is the newest entry, whatever its log names (the box can take the log away or write another one).
+  if git rev-parse --verify --quiet refs/stash >/dev/null; then
+    top=$(git rev-parse --verify --quiet "refs/stash^{commit}") || top=""
+    case "$seen" in *" $top "*) ;; *) add "refs/s/$(printf %04d "$n")" refs/stash ;; esac
+  fi
   git symbolic-ref --quiet HEAD >/dev/null || add refs/h "$(git rev-parse HEAD)"
   [ -n "$refs" ] || exit 0
   cut -d' ' -f1 "$t/start" > "$t/not"
@@ -119,6 +131,11 @@ const HEAD_MAX: usize = 1 << 20;
 const NAMES_MAX: usize = 50;
 /// How many other branches are brought in, at most.
 const OTHERS_MAX: usize = 100;
+/// How long after it wrote the word that it was moving a bring-in of ours makes the lock of the index: a moment. A lock that is much
+/// later than that was made by another.
+const LOCK_AFTER_MARK: Duration = Duration::from_secs(120);
+/// How many bytes of names of the request's base tree are read to measure it, at most.
+const BASE_TREE_MAX: usize = 256 << 20;
 /// How long one name of the box's own may be in a line.
 const NAME_MAX: usize = 200;
 
@@ -162,13 +179,20 @@ impl Bring<'_> {
     /// repository. The ref goes first: a kill between the two leaves a repository that the next start brings in again, and nothing is
     /// lost by that.
     pub(crate) fn bring_and_settle(&self) -> Brought {
-        if !self.repository.exists(self.fs) {
+        // What an earlier start began to take away is only taken away: all that it held was in the project before that began, and what
+        // is left of it is no repository to read.
+        let deleting = self
+            .fs
+            .symlink_metadata(&self.repository.delete_mark())
+            .is_ok();
+        if deleting || !self.repository.exists(self.fs) {
             // What an earlier start could not take away is tried again: the record is there, and nothing is left to bring in.
             let mut brought = Brought::default();
-            if self
-                .fs
-                .symlink_metadata(&self.repository.dir().join("record.json"))
-                .is_ok()
+            if deleting
+                || self
+                    .fs
+                    .symlink_metadata(&self.repository.dir().join("record.json"))
+                    .is_ok()
             {
                 self.take_away(&mut brought);
             }
@@ -205,20 +229,6 @@ impl Bring<'_> {
         }
     }
 
-    /// Gives back the rights that the agent took away from what lies in `dir`, a directory at a time and without following a link: a
-    /// link is a link, whatever it leads to.
-    fn give_back_rights(&self, dir: &Path) {
-        let _ = self.fs.set_permissions(dir, Mode::DIR);
-        let Ok(entries) = self.fs.read_dir(dir) else {
-            return;
-        };
-        for entry in entries {
-            if entry.kind == file_system::Kind::Dir {
-                self.give_back_rights(&dir.join(&entry.name));
-            }
-        }
-    }
-
     /// The lock of this repository, taken without waiting.
     fn lock(&self) -> Result<std::fs::File, String> {
         let at = self.repository.dir().join("bring.lock");
@@ -242,9 +252,16 @@ impl Bring<'_> {
         ] {
             let _ = self.git_text(&self.site.orchestrator_dir, &["update-ref", "-d", &name]);
         }
-        self.give_back_rights(self.repository.dir());
-        let gone = self.fs.remove_dir_all(self.repository.dir());
+        let mark = self.repository.delete_mark();
+        // Where the word cannot be written (the directory of the boxes cannot be written to) the taking away cannot be done either, and
+        // says so in its own error below.
+        let _ = self.fs.write_atomic(&mark, b"", Perms::Exact(Mode::FILE));
+        let gone = self
+            .fs
+            .real_path(self.repository.dir())
+            .and_then(|real| super::remove_tree::remove_tree(&real));
         let Err(e) = gone else {
+            let _ = self.fs.remove_file(&mark);
             return None;
         };
         // Whatever is left is not a repository to bring in: the record is there for the deleting alone.
@@ -279,6 +296,8 @@ impl Bring<'_> {
     }
 
     fn all(&self, brought: &mut Brought) -> Result<(), String> {
+        // A lock of the index that appears after this, or that a git of ours could not have made, is not ours.
+        let started = SystemTime::now();
         let format = self.git_text(
             &self.site.orchestrator_dir,
             &["rev-parse", "--show-object-format"],
@@ -330,7 +349,7 @@ impl Bring<'_> {
             },
         };
         if let Some(tip) = &now {
-            self.move_branch(tip, &last, brought)?;
+            self.move_branch(tip, &last, started, brought)?;
         }
         // The rest, in a bundle of its own: damage there does not hold up what came in above.
         let after = self
@@ -482,8 +501,12 @@ impl Bring<'_> {
         let mut args: Vec<&str> = checks.to_vec();
         args.push(&bundle_arg);
         args.extend(specs.iter().map(String::as_str));
-        self.git_text(&quarantine, &args)
-            .map_err(|e| format!("git refused what its repository gave: {e}"))?;
+        self.git_text(&quarantine, &args).map_err(|e| {
+            format!(
+                "git refused what its repository gave (it is held to {} MiB of memory): {e}",
+                self.limits.memory >> 20
+            )
+        })?;
         // A tree of the agent's own branch is spread over the tree outside; what it holds is counted while it is still in the quarantine.
         if name == "own" {
             for (_, to) in refs {
@@ -498,30 +521,46 @@ impl Bring<'_> {
         args.extend(local.iter().map(String::as_str));
         self.git_text(&self.site.orchestrator_dir, &args)
             .map_err(|e| {
-                format!("what its repository gave could not be fetched into the project: {e}")
+                format!(
+                    "what its repository gave could not be fetched into the project (git is held to {} MiB of memory): {e}",
+                    self.limits.memory >> 20
+                )
             })?;
         Ok(())
     }
 
     /// The paths of the tree of `reference` in the quarantine, counted by a read that is bounded in bytes and in time: a few objects can
-    /// name a billion paths (one tree below a thousand entries, three deep), and `read-tree` would write them all. Above the limit the
-    /// bring-in is refused.
+    /// name a billion paths (one tree below a thousand entries, three deep), and `read-tree` would write them all. The bound is what the
+    /// request's base tree lists (it is the project's own, and the box started from it) and the margin on top of it. Above it the bring-in
+    /// is refused.
     fn count_paths(&self, quarantine: &Path, reference: &str) -> Result<(), String> {
         let too_many = || {
             format!(
-                "its tree holds more paths than are taken ({} MiB of names, or what is read in {} s); its repository stays",
-                self.limits.tree_bytes >> 20,
+                "its tree holds more paths than are taken (more than the project's own tree at its start and {} MiB of names, or what is read in {} s); its repository stays",
+                self.limits.tree_margin >> 20,
                 self.limits.tree_within.as_secs()
             )
         };
-        match self
-            .git()
-            .output_capped(self.limits.tree_bytes)
-            .limited(self.limits.tree_within)
-            .run(&Invocation::new(
-                Some(quarantine),
-                &["ls-tree", "-r", "-t", "-z", "--name-only", reference],
-            )) {
+        let list = |dir: &Path, reference: &str, cap: usize| {
+            self.git()
+                .output_capped(cap)
+                .limited(self.limits.tree_within)
+                .run(&Invocation::new(
+                    Some(dir),
+                    &bounded(&["ls-tree", "-r", "-t", "-z", "--name-only", reference]),
+                ))
+        };
+        // The base is measured with a cap of its own: a project with more names than that is measured as that.
+        let base = match list(&self.site.orchestrator_dir, self.base, BASE_TREE_MAX) {
+            Ok(ran) => ran.stdout.len(),
+            Err(Failure::TimedOut(_)) => return Err(too_many()),
+            Err(e) => return Err(failure(&e, self.limits.tree_within)),
+        };
+        match list(
+            quarantine,
+            reference,
+            base.saturating_add(self.limits.tree_margin),
+        ) {
             Ok(ran) if ran.truncated => Err(too_many()),
             Ok(_) => Ok(()),
             Err(Failure::TimedOut(_)) => Err(too_many()),
@@ -548,7 +587,6 @@ impl Bring<'_> {
                 "--quiet",
                 "--bare",
                 "--template=",
-                "--ref-format=files",
                 &format!("--object-format={format}"),
                 &dir_arg,
             ],
@@ -604,14 +642,20 @@ impl Bring<'_> {
 
     /// The request's branch is moved to `tip`, from where it stands, and the index of the tree outside is made to agree with it: what
     /// the worktree then shows is what is not committed.
-    fn move_branch(&self, tip: &str, last: &str, brought: &mut Brought) -> Result<(), String> {
+    fn move_branch(
+        &self,
+        tip: &str,
+        last: &str,
+        started: SystemTime,
+        brought: &mut Brought,
+    ) -> Result<(), String> {
         let project = &self.site.orchestrator_dir;
         let full = format!("refs/heads/{}", self.branch);
         let now = self
             .git_text(project, &["rev-parse", "--verify", "--quiet", &full])
             .unwrap_or_default();
         // The branch stands neither where the last bring-in left it nor where the box's work ends: the person committed on it meanwhile.
-        // Hers stays, and the agent's work comes in beside it.
+        // If the agent's tip is in her history, nothing is to be done; if not, hers stays and the agent's work comes in beside it.
         let at = self
             .git_text(
                 project,
@@ -623,6 +667,16 @@ impl Bring<'_> {
                 ],
             )
             .unwrap_or_else(|_| last.to_owned());
+        if !now.is_empty() && now != tip && now != at && self.is_ancestor(tip, &now)? {
+            // Her commits are on top of the agent's tip: all of its work is on the branch already, and there is nothing to do.
+            if at != tip {
+                self.git_text(
+                    project,
+                    &["update-ref", &BoxRepository::at_ref(self.site), tip],
+                )?;
+            }
+            return Ok(());
+        }
         if !now.is_empty() && now != tip && now != at && !self.is_ancestor(&now, tip)? {
             let taken = self
                 .git_text(
@@ -650,9 +704,10 @@ impl Bring<'_> {
         // A mark is there from before the branch is moved until the index of the tree agrees with it: a kill between the two is made
         // good by the next bring-in, which finds the branch where it should be and the mark still there.
         let mark = self.repository.dir().join("moving");
-        let unfinished = self.fs.symlink_metadata(&mark).is_ok();
+        let marked = self.fs.symlink_metadata(&mark).ok().map(|m| m.modified);
+        let unfinished = marked.is_some();
         if (now != tip || unfinished) && self.fs.symlink_metadata(self.folder).is_ok() {
-            self.index_lock(unfinished, brought)?;
+            self.index_lock(marked.map(|at| (at, started)), brought)?;
         }
         if now != tip || unfinished {
             self.fs
@@ -686,9 +741,15 @@ impl Bring<'_> {
         Ok(())
     }
 
-    /// A lock on the index of the tree outside: one that an earlier bring-in of ours left (its mark says that it was moving, and no git of
-    /// ours lives: the lock of the bring-in is ours) is removed and said; another may be the person's git at work, and is left and said.
-    fn index_lock(&self, ours: bool, brought: &mut Brought) -> Result<(), String> {
+    /// A lock on the index of the tree outside. One is ours, left by an earlier bring-in that was ended, only if the word that it was
+    /// moving is there (`ours`: when that was written, and when this bring-in began) and the lock was made as that bring-in would have
+    /// made it: not before the word, within [`LOCK_AFTER_MARK`] of it, and before this one began. It is taken away and said. Any other
+    /// may be the person's git at work, and is left and said. No git of ours is running: the lock of the bring-in is held.
+    fn index_lock(
+        &self,
+        ours: Option<(SystemTime, SystemTime)>,
+        brought: &mut Brought,
+    ) -> Result<(), String> {
         let lock = self.git_text(
             self.folder,
             &[
@@ -699,10 +760,17 @@ impl Bring<'_> {
             ],
         )?;
         let lock = PathBuf::from(lock);
-        if self.fs.symlink_metadata(&lock).is_err() {
+        let Ok(made) = self.fs.symlink_metadata(&lock).map(|m| m.modified) else {
             return Ok(());
-        }
-        if !ours {
+        };
+        let is_ours = ours.is_some_and(|(mark, started)| {
+            made >= mark
+                && made
+                    .duration_since(mark)
+                    .is_ok_and(|d| d <= LOCK_AFTER_MARK)
+                && made < started
+        });
+        if !is_ours {
             return Err(format!(
                 "{} is there, and a git of hers may be at work in the tree; take it away if none is, and the next start goes on; its repository stays",
                 lock.display()
@@ -722,7 +790,7 @@ impl Bring<'_> {
     fn is_ancestor(&self, ancestor: &str, of: &str) -> Result<bool, String> {
         match self.git().run(&Invocation::new(
             Some(&self.site.orchestrator_dir),
-            &["merge-base", "--is-ancestor", ancestor, of],
+            &bounded(&["merge-base", "--is-ancestor", ancestor, of]),
         )) {
             Ok(_) => Ok(true),
             Err(Failure::Exited { status, .. }) if status.code() == Some(1) => Ok(false),
@@ -770,12 +838,12 @@ impl Bring<'_> {
                 .git()
                 .run(&Invocation::new(
                     Some(project),
-                    &[
+                    &bounded(&[
                         "rev-parse",
                         "--verify",
                         "--quiet",
                         &format!("refs/heads/{candidate}"),
-                    ],
+                    ]),
                 ))
                 .is_ok();
             if !exists {
@@ -862,15 +930,10 @@ impl Bring<'_> {
             )
             .unwrap_or_default();
         let known: Vec<&str> = known.lines().collect();
-        let mut number = 1usize;
-        let total = all.len();
-        for (index, (_, name)) in all.into_iter().enumerate() {
-            if index >= OTHERS_MAX {
-                return Err(format!(
-                    "{} more of its branches and stash entries were not brought in: {OTHERS_MAX} at most come in at once",
-                    total - OTHERS_MAX
-                ));
-            }
+        // What is to be brought: a ref that names no commit is named and skipped, and it blocks none of the others; what is in already is
+        // no work, and does not count against the limit of one start.
+        let mut pending: Vec<(String, String)> = Vec::new();
+        for (_, name) in all {
             let rest = name.strip_prefix(&format!("{theirs}/")).unwrap_or(name);
             let what = match rest.split_once('/') {
                 Some(("b", branch)) => format!("its branch {branch}"),
@@ -879,7 +942,6 @@ impl Bring<'_> {
                 }
                 _ => "the commit that its HEAD was on".to_owned(),
             };
-            // A ref that names no commit is named and skipped: it blocks none of the others.
             let Ok(id) = self.git_text(
                 project,
                 &[
@@ -894,8 +956,18 @@ impl Bring<'_> {
                     .push(format!("{what} names no commit, and was skipped"));
                 continue;
             };
-            if known.contains(&id.as_str()) {
-                continue;
+            if !known.contains(&id.as_str()) {
+                pending.push((what, id));
+            }
+        }
+        let total = pending.len();
+        let mut number = 1usize;
+        for (index, (what, id)) in pending.into_iter().enumerate() {
+            if index >= OTHERS_MAX {
+                return Err(format!(
+                    "{} more of its branches and stash entries were not brought in: {OTHERS_MAX} at most come in at once; the next start goes on with them",
+                    total - OTHERS_MAX
+                ));
             }
             self.numbered(&id, &what, &mut number, brought)?;
         }
@@ -908,16 +980,42 @@ impl Bring<'_> {
     }
 
     fn git(&self) -> Runner {
-        self.git.clone().contained().limited(self.limits.git)
+        self.git
+            .clone()
+            .contained()
+            .limited(self.limits.git)
+            .memory_limited(self.limits.memory)
     }
 
     /// What git said on its output, or why it did not succeed.
     fn git_text(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        let extra = [(REFS_AS_FILES.0.into(), REFS_AS_FILES.1.into())];
         self.git()
-            .run(&Invocation::new(Some(dir), args))
+            .run(&Invocation {
+                extra_env: &extra,
+                ..Invocation::new(Some(dir), &bounded(args))
+            })
             .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
             .map_err(|e| failure(&e, self.limits.git))
     }
+}
+
+/// What bounds a git of the bring-in that works on data that the box wrote, besides the hold on its memory: one thread (each thread of
+/// `index-pack` holds the objects it resolves, so the hold would have to be as many times larger), and the windows in which a pack is
+/// read are small, so that a project with packs of gigabytes does not take the address space that the hold leaves. Measured: no other
+/// setting of git's (`core.bigFileThreshold`, `core.deltaBaseCacheLimit`) bounds the objects a delta expands into.
+const BOUND: [&str; 6] = [
+    "-c",
+    "pack.threads=1",
+    "-c",
+    "core.packedGitWindowSize=64m",
+    "-c",
+    "core.packedGitLimit=512m",
+];
+
+/// `args` with the settings of [`BOUND`] in front.
+fn bounded<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    BOUND.iter().copied().chain(args.iter().copied()).collect()
 }
 
 /// What a failure of git says, in a few words.

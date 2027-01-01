@@ -1093,6 +1093,169 @@ fn a_bundle_that_unpacks_into_far_more_than_it_weighs_is_given_up_at_the_time_of
     assert_eq!(rig.project_state(), state);
 }
 
+/// A git pack of two objects that a few kilobytes hold and that git expands into `result_mib` mebibytes: a base of one mebibyte of zeros, and
+/// a delta that copies the whole of it `result_mib` times. Its zlib streams are stored blocks, so that nothing but the checksum of the pack
+/// needs a program of the machine.
+fn delta_bomb_pack(rig: &Rig, result_mib: usize) -> (Vec<u8>, String) {
+    fn stored(data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x78, 0x01];
+        let mut blocks = data.chunks(65535).peekable();
+        while let Some(block) = blocks.next() {
+            out.push(u8::from(blocks.peek().is_none()));
+            out.extend((block.len() as u16).to_le_bytes());
+            out.extend((!(block.len() as u16)).to_le_bytes());
+            out.extend(block);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for byte in data {
+            a = (a + u32::from(*byte)) % 65521;
+            b = (b + a) % 65521;
+        }
+        out.extend(((b << 16) | a).to_be_bytes());
+        out
+    }
+    fn header(kind: u8, mut size: usize) -> Vec<u8> {
+        let mut byte = (kind << 4) | (size & 15) as u8;
+        size >>= 4;
+        let mut out = Vec::new();
+        while size > 0 {
+            out.push(byte | 0x80);
+            byte = (size & 0x7f) as u8;
+            size >>= 7;
+        }
+        out.push(byte);
+        out
+    }
+    fn varint(mut n: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        loop {
+            let byte = (n & 0x7f) as u8;
+            n >>= 7;
+            if n == 0 {
+                out.push(byte);
+                return out;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+    let base = vec![0u8; 1 << 20];
+    let base_id = plumbing(rig, &["hash-object", "--stdin"], &base);
+    // Copy 0x100000 bytes from offset 0: the flag byte says that the third size byte follows.
+    let mut delta = varint(1 << 20);
+    delta.extend(varint(result_mib << 20));
+    for _ in 0..result_mib {
+        delta.extend([0xc0, 0x10]);
+    }
+    let mut pack = b"PACK".to_vec();
+    // Version 2, and two objects.
+    pack.extend(2u32.to_be_bytes());
+    pack.extend(2u32.to_be_bytes());
+    pack.extend(header(3, base.len()));
+    pack.extend(stored(&base));
+    pack.extend(header(7, delta.len()));
+    pack.extend((0..20).map(|i| u8::from_str_radix(&base_id[2 * i..2 * i + 2], 16).unwrap()));
+    pack.extend(stored(&delta));
+    let sum = Command::new("sha1sum")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write as _;
+            child.stdin.take().unwrap().write_all(&pack)?;
+            child.wait_with_output()
+        })
+        .unwrap();
+    let sum = String::from_utf8_lossy(&sum.stdout);
+    let sum: String = sum.chars().take(40).collect();
+    pack.extend((0..20).map(|i| u8::from_str_radix(&sum[2 * i..2 * i + 2], 16).unwrap()));
+    (pack, base_id)
+}
+
+/// A commit on the request's own branch, in the box's repository, whose tree names a delta that expands into `result_mib` mebibytes.
+fn plant_delta_bomb(rig: &Rig, result_mib: usize) {
+    let (pack, base_id) = delta_bomb_pack(rig, result_mib);
+    let made = plumbing(rig, &["index-pack", "--stdin"], &pack);
+    let idx = rig.tree.repository().path().join(format!(
+        "objects/pack/pack-{}.idx",
+        made.trim_start_matches("pack\t")
+    ));
+    let listed = plumbing(rig, &["verify-pack", "-v", &idx.display().to_string()], b"");
+    let bomb = listed
+        .lines()
+        .filter_map(|l| l.split(' ').next())
+        .find(|id| id.len() == 40 && *id != base_id)
+        .expect("the pack holds the delta")
+        .to_owned();
+    let tree = plumbing(
+        rig,
+        &["mktree"],
+        format!("100644 blob {base_id}\tbase\n100644 blob {bomb}\tbomb\n").as_bytes(),
+    );
+    let parent = plumbing(rig, &["rev-parse", "refs/heads/ctxloom/swift-otter"], b"");
+    let commit = plumbing(
+        rig,
+        &["commit-tree", &tree, "-p", &parent, "-m", "bomb"],
+        b"",
+    );
+    plumbing(
+        rig,
+        &["update-ref", "refs/heads/ctxloom/swift-otter", &commit],
+        b"",
+    );
+}
+
+/// A delta that a few kilobytes hold and that git expands into hundreds of megabytes is ended by the hold on the memory of the git that
+/// reads it: the bring-in is refused in words that say memory, the project has nothing of it, and the repository stays.
+#[test]
+fn a_delta_that_expands_into_far_more_than_the_hold_is_refused_in_words_and_leaves_nothing() {
+    let rig = rig(&[]);
+    plant_delta_bomb(&rig, 300);
+    let before = rig.project_state();
+    let tip = rig.branch_tip("ctxloom/swift-otter");
+    let brought = rig.bring_with(Limits {
+        memory: 160 << 20,
+        ..Limits::default()
+    });
+    let why = brought.stays.clone().unwrap_or_default();
+    assert!(why.contains("memory") && why.contains("MiB"), "{brought:?}");
+    assert_eq!(rig.branch_tip("ctxloom/swift-otter"), tip);
+    assert_eq!(rig.project_state(), before);
+    assert!(
+        rig.tree.repository().exists(&rig.w.fs),
+        "the repository stays"
+    );
+}
+
+/// What an honest commit needs is below the hold that the bring-in has by itself: the same size of data, as an ordinary blob, comes in.
+#[test]
+fn an_honest_big_file_is_brought_in_under_the_hold_it_has_by_itself() {
+    let rig = rig(&[]);
+    let blob = plumbing(
+        &rig,
+        &["hash-object", "-w", "--stdin"],
+        &vec![0u8; 200 << 20],
+    );
+    let tree = plumbing(
+        &rig,
+        &["mktree"],
+        format!("100644 blob {blob}\tbig\n").as_bytes(),
+    );
+    let parent = plumbing(&rig, &["rev-parse", "refs/heads/ctxloom/swift-otter"], b"");
+    let commit = plumbing(
+        &rig,
+        &["commit-tree", &tree, "-p", &parent, "-m", "big"],
+        b"",
+    );
+    plumbing(
+        &rig,
+        &["update-ref", "refs/heads/ctxloom/swift-otter", &commit],
+        b"",
+    );
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(rig.branch_tip("ctxloom/swift-otter"), commit);
+}
+
 // The attacks, on real podman: what an agent plants in its own repository is read by a real second box, and by git outside never.
 
 /// A rig whose second box is a real one, if the test has its images.
@@ -1539,6 +1702,15 @@ fn more_than_a_hundred_other_branches_keep_the_repository_and_say_so() {
         why.contains("not brought in") || why.contains("more"),
         "{brought:?}"
     );
+    // The next start goes on where this one stopped: a branch that is in does not count, so the three that are left come, and it ends.
+    let again = rig.bring();
+    assert_eq!(again.stays, None, "{again:?}");
+    let numbered = rig.project_git(&[
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/heads/ctxloom/swift-otter-*",
+    ]);
+    assert_eq!(numbered.lines().count(), 103, "each of them once");
 }
 
 /// A tree of three objects that holds a billion paths (each of a thousand entries names the same tree below it): what `read-tree` would
@@ -1602,6 +1774,173 @@ fn a_tree_that_holds_a_billion_paths_is_refused_before_the_branch_moves() {
     assert_eq!(rig.project_state(), before);
 }
 
+/// A project whose base commit already holds forty thousand paths: two levels of a tree, each of two hundred entries, the lower one shared.
+fn big_project(w: &World) -> PathBuf {
+    let project = w.project(&[]);
+    let id_bytes = |id: &str| -> Vec<u8> {
+        (0..id.len() / 2)
+            .map(|i| u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    };
+    let hash = |args: &[&str], stdin: &[u8]| -> String {
+        let ran = w
+            .git
+            .run(&Invocation {
+                stdin: Some(stdin),
+                ..Invocation::new(Some(&project), args)
+            })
+            .unwrap();
+        String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+    };
+    let blob = hash(&["hash-object", "-w", "--stdin"], b"x");
+    let entries = |mode: &str, prefix: &str, id: &str| -> Vec<u8> {
+        let mut tree = Vec::new();
+        for n in 0..200 {
+            tree.extend(format!("{mode} {prefix}{n:04}\0").into_bytes());
+            tree.extend(id_bytes(id));
+        }
+        tree
+    };
+    let lower = hash(
+        &["hash-object", "-w", "-t", "tree", "--literally", "--stdin"],
+        &entries("100644", "e", &blob),
+    );
+    let top = hash(
+        &["hash-object", "-w", "-t", "tree", "--literally", "--stdin"],
+        &entries("40000", "d", &lower),
+    );
+    let parent = w.run(&project, &["rev-parse", "main"]);
+    let commit = w.run(
+        &project,
+        &["commit-tree", &top, "-p", &parent, "-m", "big base"],
+    );
+    w.run(&project, &["update-ref", "refs/heads/main", &commit]);
+    w.run(&project, &["read-tree", "HEAD"]);
+    project
+}
+
+/// What the limit on the paths of a tree is measured against: the base of the request has forty thousand paths of its own, and a commit
+/// that adds one file is no bomb, though its tree lists more than the small margin that the test gives.
+#[test]
+fn a_project_whose_base_is_big_has_the_agents_commit_counted_above_the_base() {
+    let w = world();
+    let project = big_project(&w);
+    let tree = w.make(&project);
+    let fake = Arc::new(FakeRuntime::new(Runtime::Podman));
+    let says: Overrides = Arc::default();
+    host_second_box(&fake, w.root.path().join("scratch"), says);
+    let rig = Rig {
+        w,
+        project,
+        tree,
+        fake,
+        says: Arc::default(),
+        real: None,
+    };
+    rig.commit("one-more");
+    let brought = rig.bring_with(Limits {
+        tree_margin: 4096,
+        ..Limits::default()
+    });
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        rig.project_git(&["rev-list", "--count", "main..ctxloom/swift-otter"]),
+        "1"
+    );
+}
+
+/// A git older than 2.45 does not know `--ref-format`: the repositories of the request and of the bring-in are made with the files format
+/// by the variable that every git reads or ignores, in the making, in the quarantine and in the second box.
+#[test]
+fn a_git_that_knows_no_ref_format_option_makes_the_repositories_and_brings_the_commits_in() {
+    let (w, old) = crate::container::test_world::world_with_old_git();
+    let project = w.project(&[]);
+    let tree = w.make(&project);
+    let fake = Arc::new(FakeRuntime::new(Runtime::Podman));
+    crate::container::test_world::host_second_box_on(
+        &fake,
+        w.root.path().join("scratch"),
+        Arc::default(),
+        format!("{}:/usr/bin:/bin", old.path().display()),
+    );
+    let rig = Rig {
+        w,
+        project,
+        tree,
+        fake,
+        says: Arc::default(),
+        real: None,
+    };
+    rig.commit("c1");
+    rig.w.put(&rig.tree.folder().join("stashed"), "s\n");
+    rig.inside(&["add", "stashed"]);
+    rig.inside(&["stash", "-q"]);
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        rig.project_git(&["rev-list", "--count", "main..ctxloom/swift-otter"]),
+        "1"
+    );
+    assert!(said(&brought).contains("its stash entry 1"), "{brought:?}");
+}
+
+/// Her commits on top of the agent's tip, after all of its work is in, are no divergence: the agent committed nothing new, and no branch
+/// is numbered beside hers. A second look with her commits there says nothing either.
+#[test]
+fn her_commits_on_top_of_the_agents_tip_make_no_numbered_branch() {
+    let rig = rig(&[]);
+    rig.commit("agent");
+    let first = rig.bring();
+    assert_eq!(first.stays, None, "{first:?}");
+    rig.w.put(&rig.tree.folder().join("hers.txt"), "hers");
+    rig.w.run(rig.tree.folder(), &["add", "hers.txt"]);
+    rig.w
+        .run(rig.tree.folder(), &["commit", "-q", "-m", "hers"]);
+    let hers = rig.branch_tip("ctxloom/swift-otter");
+    for _ in 0..2 {
+        let again = rig.bring();
+        assert_eq!(again.stays, None, "{again:?}");
+        assert!(again.lines.is_empty(), "{again:?}");
+        assert_eq!(rig.branch_tip("ctxloom/swift-otter"), hers, "hers stays");
+        assert_eq!(
+            rig.project_git(&["branch", "--list", "ctxloom/swift-otter-*"]),
+            "",
+            "no branch beside hers"
+        );
+    }
+}
+
+/// A stash whose log the agent took away (or made to name something else) still comes along: the ref itself is the newest entry, when
+/// the log does not name it.
+#[test]
+fn a_stash_whose_log_is_gone_or_does_not_name_it_still_comes_along() {
+    for cut in ["gone", "empty"] {
+        let rig = rig(&[]);
+        rig.commit("c1");
+        rig.w.put(&rig.tree.folder().join("stashed"), "s\n");
+        rig.inside(&["add", "stashed"]);
+        rig.inside(&["stash", "-q"]);
+        let log = rig.tree.repository().path().join("logs/refs/stash");
+        assert!(log.exists(), "git keeps a log of the stash");
+        if cut == "gone" {
+            std::fs::remove_file(&log).unwrap();
+        } else {
+            std::fs::write(&log, "").unwrap();
+        }
+        let brought = rig.bring();
+        assert_eq!(brought.stays, None, "{cut}: {brought:?}");
+        assert!(
+            said(&brought).contains("its stash entry 1"),
+            "{cut}: {brought:?}"
+        );
+        let subjects = subjects(&rig, "ctxloom/swift-otter-");
+        assert!(
+            subjects.iter().any(|s| s.starts_with("WIP on")),
+            "{cut}: the stash commit is a branch: {subjects:?}"
+        );
+    }
+}
+
 /// A tree of an ordinary size is counted and passes.
 #[test]
 fn an_ordinary_tree_passes_the_count() {
@@ -1648,6 +1987,65 @@ fn an_index_lock_of_ours_is_removed_and_one_that_may_be_hers_is_said_and_left() 
     assert!(said(&brought).contains("index.lock"), "{brought:?}");
     assert!(!lock.exists());
     assert_ne!(rig.branch_tip("ctxloom/swift-otter"), tip);
+}
+
+/// A lock of the index is taken for ours only if it was made as our killed bring-in would have made it: after the word that it was moving
+/// and soon after it. One that is older than the word, or much later (her git began after ours ended), is hers: it is said and left,
+/// and nothing is moved.
+#[test]
+fn an_index_lock_that_our_bring_in_did_not_make_is_never_taken_for_ours() {
+    use std::time::{Duration, SystemTime};
+    let set_time = |path: &std::path::Path, at: SystemTime| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    };
+    let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+    // (when the lock was made, relative to the word; whether it is ours)
+    for (after, ours) in [
+        (Some(Duration::from_secs(1)), true),
+        (Some(Duration::from_secs(1800)), false),
+        (None, false),
+    ] {
+        let rig = rig(&[]);
+        rig.commit("c1");
+        let lock = std::path::PathBuf::from(rig.w.run(
+            rig.tree.folder(),
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "index.lock",
+            ],
+        ));
+        let mark = rig.tree.repository().dir().join("moving");
+        rig.w.put(&mark, "");
+        set_time(&mark, hour_ago);
+        rig.w.put(&lock, "");
+        set_time(
+            &lock,
+            after.map_or(hour_ago - Duration::from_secs(300), |d| hour_ago + d),
+        );
+        let tip = rig.branch_tip("ctxloom/swift-otter");
+        let brought = rig.bring();
+        if ours {
+            assert_eq!(brought.stays, None, "{brought:?}");
+            assert!(!lock.exists());
+        } else {
+            assert!(
+                brought
+                    .stays
+                    .as_deref()
+                    .is_some_and(|s| s.contains("index.lock")),
+                "{after:?}: {brought:?}"
+            );
+            assert!(lock.exists(), "{after:?}: hers is not removed");
+            assert_eq!(rig.branch_tip("ctxloom/swift-otter"), tip);
+        }
+    }
 }
 
 /// The person committed on the agent's branch while the box worked: hers stays where it is, the agent's work comes in beside it as a
@@ -1777,6 +2175,74 @@ fn a_directory_whose_rights_were_taken_away_goes_with_the_repository_and_a_link_
     assert!(!rig.tree.repository().dir().exists(), "{brought:?}");
     assert_eq!(victim_mode, 0o500, "the link was not followed");
     assert!(victim.join("keep").exists());
+}
+
+/// A directory that the agent made so deep that no path names it (beyond what the system takes in a path) goes with the repository too:
+/// it is taken away by steps from an open directory, not by its name.
+#[test]
+fn a_directory_too_deep_for_any_path_goes_with_the_repository() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    // The shell's own `cd` keeps a path and gives up beyond the limit; Python's steps one directory at a time.
+    let made = std::process::Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            "import os, sys\nos.chdir(sys.argv[1])\nfor _ in range(6000):\n    os.mkdir('d'); os.chdir('d')\nopen('file', 'w').write('deep')",
+        ])
+        .arg(rig.tree.repository().path().join("refs"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let tip = rig.inside(&["rev-parse", "refs/heads/ctxloom/swift-otter"]);
+    // A taking away that holds a directory open for each level needs as many files as the tree is deep: a process has few by default
+    // (this test is a process of its own under nextest).
+    let limit = libc::rlimit {
+        rlim_cur: 256,
+        rlim_max: 256,
+    };
+    assert_eq!(
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) },
+        0
+    );
+    let brought = rig.settle_all();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert!(
+        !rig.tree.repository().dir().exists(),
+        "the repository is gone: {brought:?}"
+    );
+    assert_eq!(
+        rig.branch_tip("ctxloom/swift-otter"),
+        tip,
+        "and its work is in"
+    );
+}
+
+/// A taking away that was ended halfway leaves a repository that is no repository (its work is in the project already): the next start
+/// only takes it away, it does not read it with a second box again, and it does not say that its work could not be brought in.
+#[test]
+fn a_repository_that_was_half_taken_away_is_only_taken_away_at_the_next_start() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    let first = rig.bring();
+    assert_eq!(first.stays, None, "{first:?}");
+    let streams = rig.fake.state().streams.len();
+    // What a start that was ended in the middle of the taking away leaves: a repository without its head, and the word that it is
+    // being taken away.
+    let repository = rig.tree.repository().path();
+    std::fs::remove_file(repository.join("HEAD")).unwrap();
+    let boxes = rig.tree.repository().dir().parent().unwrap().to_path_buf();
+    std::fs::write(boxes.join("swift-otter.delete-only"), "").unwrap();
+    let brought = rig.settle_all();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert!(brought.lines.is_empty(), "{brought:?}");
+    assert_eq!(
+        rig.fake.state().streams.len(),
+        streams,
+        "no second box reads what is half gone"
+    );
+    assert!(!rig.tree.repository().dir().exists());
+    assert!(!boxes.join("swift-otter.delete-only").exists());
 }
 
 /// When the work is in and only the deleting failed, the command says that, names the directory, does not say that the work is not in,

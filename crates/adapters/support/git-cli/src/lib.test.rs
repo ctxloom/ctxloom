@@ -129,6 +129,36 @@ fn a_git_that_runs_is_given_its_arguments_its_input_its_directory_and_the_extra_
     );
 }
 
+/// A git that is held to an amount of memory cannot take more address space than that: one that asks for more ends, and says so in its
+/// own words; the same program without the hold takes it. What the git is given and what it writes are as without the hold.
+#[test]
+fn a_git_held_to_an_amount_of_memory_cannot_take_more_than_that() {
+    if !runs_scripts() {
+        return;
+    }
+    // 2^27 bytes (128 MiB) built by doubling a string.
+    let (_dir, git) = stub(
+        "#!/bin/sh\nprintf '%s|' \"$@\"\nawk 'BEGIN { s = \"x\"; for (i = 0; i < 27; i++) s = s s; print length(s) }'\n",
+        Duration::from_secs(60),
+    );
+    let said = |git: &Runner| git.run(&Invocation::new(None, &["status"]));
+    let free = said(&git).unwrap();
+    assert_eq!(
+        String::from_utf8(free.stdout).unwrap(),
+        "status|134217728\n"
+    );
+    let held = said(&git.clone().memory_limited(64 << 20));
+    assert!(
+        matches!(held, Err(Failure::Exited { .. })),
+        "a hold of 64 MiB must end the program: {held:?}"
+    );
+    let roomy = said(&git.memory_limited(1 << 30)).unwrap();
+    assert_eq!(
+        String::from_utf8(roomy.stdout).unwrap(),
+        "status|134217728\n"
+    );
+}
+
 /// A failing git reports its exit status, its output, and its trimmed stderr as the words it
 /// says.
 #[test]

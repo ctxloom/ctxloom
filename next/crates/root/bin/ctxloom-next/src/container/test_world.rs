@@ -34,6 +34,34 @@ pub(super) fn world() -> World {
 
 /// The same, with a file of the person's own settings of git that new repositories are made under.
 pub(super) fn world_with_global(global: Option<&str>) -> World {
+    world_of(global, None)
+}
+
+/// The same, with a git that is older than 2.45: one that knows no `--ref-format` (it answers as git does to an option it has not got,
+/// and is otherwise the git of the machine). The directory that holds it, which the test keeps for as long as it uses the git, is the first
+/// of the second box's search path as well.
+pub(super) fn world_with_old_git() -> (World, TestDir) {
+    let dir = TestDir::new("old-git");
+    let real = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|d| d.join("git"))
+        .find(|p| p.is_file())
+        .expect("a git on the path");
+    let stub = dir.path().join("git");
+    std::fs::write(
+        &stub,
+        format!(
+            "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --ref-format*) echo \"error: unknown option \\`ref-format'\" >&2; exit 129;; esac; done\nexec {} \"$@\"\n",
+            real.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&stub, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    (world_of(None, Some(stub)), dir)
+}
+
+fn world_of(global: Option<&str>, program: Option<PathBuf>) -> World {
     let root = TestDir::new("box-repository");
     let os = os::host();
     let fs: Arc<dyn Fs> =
@@ -69,7 +97,11 @@ pub(super) fn world_with_global(global: Option<&str>) -> World {
         root.path().to_path_buf(),
         vars,
     ));
-    let git = Runner::new("git", Duration::from_secs(30), env);
+    let git = Runner::new(
+        program.unwrap_or_else(|| PathBuf::from("git")),
+        Duration::from_secs(30),
+        env,
+    );
     let trees = worker_tree::GitWorkerTrees::new(git.clone(), fs.clone());
     World {
         root,
@@ -159,6 +191,16 @@ pub(super) fn host_second_box(
     scratch: PathBuf,
     says: Overrides,
 ) {
+    host_second_box_on(fake, scratch, says, "/usr/bin:/bin".to_owned());
+}
+
+/// The same, with the search path of the box's own commands given.
+pub(super) fn host_second_box_on(
+    fake: &container_ports::fakes::FakeRuntime,
+    scratch: PathBuf,
+    says: Overrides,
+    path: String,
+) {
     // What the box keeps in its scratch (a private place in a box) is kept in a place of the test's own.
     std::fs::create_dir_all(&scratch).unwrap();
     fake.state().on_stream = Some(Box::new(move |run, sink| {
@@ -166,7 +208,7 @@ pub(super) fn host_second_box(
         let mut child = Command::new(&run.command[0])
             .args(&run.command[1..])
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", &path)
             .env("TMPDIR", &scratch)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

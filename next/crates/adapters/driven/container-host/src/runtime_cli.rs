@@ -139,6 +139,9 @@ pub struct CliRuntime {
     fs: Arc<dyn Fs>,
     /// Where the folders of builds of text are made, and removed again.
     scratch: PathBuf,
+    /// Whether the runtime can hold a limit on memory, asked of it once: the question is a slow one (podman gathers all it knows of the
+    /// machine to answer it), and every box that is made would otherwise ask it again.
+    can_limit_memory: std::sync::OnceLock<bool>,
 }
 
 impl CliRuntime {
@@ -147,6 +150,7 @@ impl CliRuntime {
             program,
             fs,
             scratch,
+            can_limit_memory: std::sync::OnceLock::new(),
         }
     }
 
@@ -277,22 +281,24 @@ impl ContainerRuntime for CliRuntime {
     }
 
     fn can_limit_memory(&self) -> bool {
-        match self.program.runtime {
-            Runtime::Docker => true,
-            // A rootless podman holds a limit on memory only where its user has the memory controller; what it cannot say is taken to hold.
-            Runtime::Podman => self
-                .program
-                .ok(
-                    &args::cgroup_controllers(),
-                    ASK_WITHIN,
-                    "ask for the controllers",
-                )
-                .map_or(true, |ran| {
-                    ran.stdout
-                        .split(|c: char| !c.is_alphanumeric())
-                        .any(|w| w == "memory")
-                }),
-        }
+        *self
+            .can_limit_memory
+            .get_or_init(|| match self.program.runtime {
+                Runtime::Docker => true,
+                // A rootless podman holds a limit on memory only where its user has the memory controller; what it cannot say is taken to hold.
+                Runtime::Podman => self
+                    .program
+                    .ok(
+                        &args::cgroup_controllers(),
+                        ASK_WITHIN,
+                        "ask for the controllers",
+                    )
+                    .map_or(true, |ran| {
+                        ran.stdout
+                            .split(|c: char| !c.is_alphanumeric())
+                            .any(|w| w == "memory")
+                    }),
+            })
     }
 
     fn build(
@@ -383,7 +389,10 @@ impl ContainerRuntime for CliRuntime {
         // The runtime is told, as it makes the box, to pass nothing of the person's environment in (`args::create_box`).
         let made = self.seccomp().and_then(|seccomp| {
             self.program.ok(
-                &args::secured(args::create_box(self.program.runtime, run), &seccomp),
+                &args::secured(
+                    args::create_box(self.program.runtime, run, self.can_limit_memory()),
+                    &seccomp,
+                ),
                 ASK_WITHIN,
                 "make a box",
             )
@@ -493,7 +502,7 @@ impl ContainerRuntime for CliRuntime {
         let runtime = self.program.runtime;
         self.program.ok(
             &args::secured(
-                args::create_stream(runtime, run, user_of_the_person()),
+                args::create_stream(runtime, run, user_of_the_person(), self.can_limit_memory()),
                 &self.seccomp()?,
             ),
             ASK_WITHIN,
@@ -551,9 +560,10 @@ impl ContainerRuntime for CliRuntime {
 
     fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
         let seccomp = self.seccomp()?;
-        for (n, command) in args::service_commands(self.program.runtime, service)
-            .into_iter()
-            .enumerate()
+        for (n, command) in
+            args::service_commands(self.program.runtime, service, self.can_limit_memory())
+                .into_iter()
+                .enumerate()
         {
             // The first is the creation; the rest join it to its networks and start it.
             let command = if n == 0 {

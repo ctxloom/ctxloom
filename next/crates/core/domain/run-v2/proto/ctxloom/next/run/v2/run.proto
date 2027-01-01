@@ -324,6 +324,9 @@ message RecordRunEnded {
   string reason = 6;
   // If nothing was launched since a server is not the one that was judged: which. The run's end carries them to the session.
   repeated string differs = 7;
+  // After a typed clear: the program's new conversation, which the run that goes on is in. A run that is in it already (the clear was told
+  // twice) records nothing.
+  string conversation = 8;
 }
 
 // ---- events

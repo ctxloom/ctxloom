@@ -338,6 +338,40 @@ impl Facts {
             .await
     }
 
+    /// As [`Facts::cleared`], for a clear into the program's conversation `conversation`: whether the run recorded it. One that is in that
+    /// conversation already (the same clear told again) records nothing, and is no clear.
+    pub async fn cleared_into(
+        &self,
+        goes_on_as: &str,
+        conversation: &str,
+    ) -> Result<bool, RecordError> {
+        let id = format!("{}/ended", self.own.run);
+        let recorded = std::sync::atomic::AtomicBool::new(false);
+        self.until_taken(|| async {
+            let answer = self
+                .client
+                .record_run_ended(self.root())
+                .how(Ending::Cleared)
+                .code(0)
+                .signal(0)
+                .goes_on_as(goes_on_as)
+                .reason("")
+                .differs(Vec::new())
+                .conversation(conversation)
+                .run(self.own.run.clone())
+                .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
+                .await
+                .map_err(|e| e.to_string())?;
+            recorded.store(
+                answer.events().is_ok_and(|events| !events.is_empty()),
+                std::sync::atomic::Ordering::SeqCst,
+            );
+            Ok(())
+        })
+        .await?;
+        Ok(recorded.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
     async fn ended_going_on(
         &self,
         how: Ending,

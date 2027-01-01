@@ -1419,6 +1419,14 @@ impl DefaultRun {
         if self.over {
             return Vec::new();
         }
+        // A clear that is told twice (the program's hook tried again with the same call): the run that went on is in that conversation
+        // already, and clears nothing more.
+        if fact.how == Ending::Cleared
+            && !fact.conversation.is_empty()
+            && self.conversations.last() == Some(&fact.conversation)
+        {
+            return Vec::new();
+        }
         let mut tx = Tx::new(self);
         // A turn that the agent was in is cut by its exit: it is recorded first, as cut, and then the end of the run; never the end alone.
         if self.turn_runs() {

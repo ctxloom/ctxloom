@@ -125,8 +125,9 @@ pub(super) struct Guides {
 
 enum State {
     Is(Arc<Guide>),
-    /// A clear was typed and the run that goes on is not made yet.
-    Held,
+    /// A clear was typed and the run that goes on is not made yet; the guide that was, if it is known, for a clear that proves to be
+    /// told twice.
+    Held(Option<Arc<Guide>>),
 }
 
 impl Guides {
@@ -143,7 +144,22 @@ impl Guides {
 
     /// A clear was typed: what is asked from now on waits for the guide of the run that goes on.
     pub(super) fn hold(&self) {
-        *self.state() = State::Held;
+        let mut state = self.state();
+        let before = match &*state {
+            State::Is(guide) => Some(Arc::clone(guide)),
+            State::Held(before) => before.clone(),
+        };
+        *state = State::Held(before);
+    }
+
+    /// The clear proved to be one that was told before: what is asked is answered by the guide that was, unless the run that goes on has
+    /// put its own in its place.
+    pub(super) fn unhold(&self) {
+        let mut state = self.state();
+        if let State::Held(Some(guide)) = &*state {
+            *state = State::Is(Arc::clone(guide));
+            self.changed.notify_waiters();
+        }
     }
 
     /// The run that goes on has its guide.

@@ -314,6 +314,7 @@ fn run_ended_fact(how: Ending) -> RecordRunEnded {
         goes_on_as: String::new(),
         reason: String::new(),
         differs: vec![],
+        conversation: String::new(),
     }
 }
 
@@ -1650,10 +1651,28 @@ fn the_end_after_a_typed_clear_names_the_run_that_goes_on() {
         goes_on_as: "x.2.1".into(),
         reason: String::new(),
         differs: vec![],
+        conversation: String::new(),
     };
     assert!(
         matches!(&run(idle()).run_over(&fact)[..], [RunEvent::RunEnded(e)] if e.goes_on_as == "x.2.1")
     );
+}
+
+#[test]
+fn a_clear_into_the_conversation_that_the_run_is_in_already_records_nothing() {
+    let fact = |conversation: &str| RecordRunEnded {
+        goes_on_as: "x.3.1".into(),
+        conversation: conversation.into(),
+        ..run_ended_fact(Ending::Cleared)
+    };
+    // The run that went on after a clear into c2 is in c2: the same clear told again changes nothing; a clear into another does.
+    let r = run(vec![typed_clear_begun()]);
+    assert_eq!(r.run_over(&fact("c2")), vec![]);
+    assert!(
+        matches!(&r.run_over(&fact("c3"))[..], [.., RunEvent::RunEnded(e)] if e.goes_on_as == "x.3.1")
+    );
+    // A clear that names no conversation (an older sender) is decided as it was.
+    assert!(!r.run_over(&fact("")).is_empty());
 }
 
 #[test]

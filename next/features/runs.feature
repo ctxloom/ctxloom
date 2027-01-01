@@ -920,8 +920,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | a message lies                                                                                                                                      | name              |
         | Alice's own worker "amber-quiet-heron", whose agent was given "check the tests", which a hook of Alice's own did not let through                    | amber-quiet-heron |
 
-      # pending: a steer is given as a wake: the run lowers each way to what its launch lists, and the launch lists only the wake (the session's `compose`), so the steer waits for the turn's end and is not read in it.
-      @pending
       Examples:
         | a message lies                                                                                                                                      | name              |
         | Alice's own worker "amber-quiet-heron", whose agent was given the steer "check the tests" in a turn, and whose program never said that it took it   | amber-quiet-heron |
@@ -2048,8 +2046,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | holds it or not  | how often |
         | does not hold it | 1 times   |
 
-      # pending: a steer is given as a wake (the launch lists only the wake), so it is never read inside a turn and the row "the conversation holds it" cannot come about; and a message that the conversation holds with no turn begun on it needs a program that writes it before its turn is told, which the stand-in does not do.
-      @pending
       Examples:
         | holds it or not  | how often |
         | holds it         | 0 times   |

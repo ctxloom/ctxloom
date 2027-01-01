@@ -50,7 +50,7 @@ use super::guide::{Guide, Guides};
 use super::host::{leftovers, make_body, signal_heard, Host};
 use super::record::RunLog;
 use super::run_door::RunDoor;
-use super::take_over::{take_over, Current, Handover, Life, Shared, Target};
+use super::take_over::{take_over, Cleared, Current, Handover, Life, Shared, Target};
 use crate::error::{boxed, Failure, NextError};
 
 pub(super) type Shop = App<Arc<SqliteStore>>;
@@ -1057,7 +1057,15 @@ async fn assemble(
             // What the first prompt of the new conversation asks waits for the run that goes on.
             guides.hold();
             if let Some(old) = current.hold() {
-                handover.clear(&runtime, &old);
+                match handover.clear(&runtime, &old, &conversation.to_string()) {
+                    // The clear was told before (the hook tried again with the same call): nothing of it is made twice.
+                    Cleared::Repeat => {
+                        let _ = runtime.block_on(current.release(old));
+                        guides.unhold();
+                        return;
+                    }
+                    Cleared::Ended | Cleared::Failed => {}
+                }
             }
             let _ = cleared.send((conversation, process));
         }));

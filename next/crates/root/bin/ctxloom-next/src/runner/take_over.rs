@@ -163,17 +163,44 @@ impl Handover {
         }
     }
 
-    /// The program's hook reported a clear in `old`: the lock of the run that goes on is taken, and `old` ends as cleared, on this thread.
-    /// What cannot be done here is done again, under the same ids, by [`take_over`].
-    pub(super) fn clear(&self, runtime: &tokio::runtime::Handle, old: &Facts) {
+    /// The program's hook reported a clear into `conversation` in `old`: the lock of the run that goes on is taken, and `old` ends as
+    /// cleared, on this thread. What cannot be done here is done again, under the same ids, by [`take_over`]. A clear that `old` is
+    /// beyond already (the hook tried again with the same call) is a [`Cleared::Repeat`]: the lock of this second try is let go.
+    pub(super) fn clear(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        old: &Facts,
+        conversation: &str,
+    ) -> Cleared {
         let Some((_, next)) = successor(old.run()) else {
-            return;
+            return Cleared::Failed;
         };
-        if let Ok(lock) = self.lock_for(&next) {
-            *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next.clone(), lock));
-            let _ = runtime.block_on(old.cleared(&next));
+        let Ok(lock) = self.lock_for(&next) else {
+            return Cleared::Failed;
+        };
+        match runtime.block_on(old.cleared_into(&next, conversation)) {
+            Ok(true) => {
+                *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next, lock));
+                Cleared::Ended
+            }
+            Ok(false) => Cleared::Repeat,
+            Err(_) => {
+                *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next, lock));
+                Cleared::Failed
+            }
         }
     }
+}
+
+/// What came of the program's report of a clear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cleared {
+    /// The run before ended as cleared.
+    Ended,
+    /// The run is in that conversation already: the clear was told before.
+    Repeat,
+    /// It could not be done here: the take-over does it again.
+    Failed,
 }
 
 /// What a signal stops: the run that is current.
@@ -366,6 +393,13 @@ pub(super) async fn take_over(
     from: &Life,
     (conversation, process): (ConversationId, Process),
 ) -> Result<Option<Life>, Failure> {
+    // The clear that the program's hook told twice: `from` is in this conversation already (the run that went on is `from`), so there is
+    // nothing to make. What was kept since the second telling is `from`'s, and the guide is the one that is.
+    if old_run_launch(from).await?.1 == conversation.to_string() {
+        let _ = shared.current.release(Arc::clone(&from.facts)).await;
+        shared.guides.unhold();
+        return Ok(None);
+    }
     let (session, run) = successor(&from.params.run).ok_or_else(|| {
         failed(
             "a typed clear",
@@ -381,7 +415,7 @@ pub(super) async fn take_over(
     // Held already when the program's hook recorded the clear; held here for a clear that came before the run before had begun.
     shared.current.ensure_held();
     from.facts
-        .cleared(&run)
+        .cleared_into(&run, &conversation.to_string())
         .await
         .map_err(|e| failed("the end of the run that was cleared", e))?;
     // A run that ended some other way first (a stop that came before the clear was heard) has no run that goes on.

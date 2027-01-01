@@ -8,7 +8,6 @@
 
 use container_app::ImageProgram;
 use engine_ports::{AgentProgram, Lent, ProgramImage};
-use worker_ports::{MessageId, WorkerName};
 
 /// The adapters this program has.
 static PROGRAMS: [&dyn AgentProgram; 1] = [&engine_claude::ClaudeCode];
@@ -82,7 +81,10 @@ pub fn image_programs() -> Vec<ImageProgram> {
 /// The stand-in agent of a test home poses as the chosen program, which tells a program that waits out its limit by a variable of its
 /// own: the test says which kind of program it is posing as.
 #[cfg(feature = "test-support")]
-pub fn tell_stand_in(env: &mut std::collections::BTreeMap<String, String>, worker: &WorkerName) {
+pub fn tell_stand_in(
+    env: &mut std::collections::BTreeMap<String, String>,
+    worker: &worker_ports::WorkerName,
+) {
     if let Some(home) = env.get(worker_test_support::TEST_HOME_VARIABLE) {
         let waits = worker_test_support::stand_in_waits_out_limit(
             std::path::Path::new(home),
@@ -98,9 +100,7 @@ pub fn tell_stand_in(env: &mut std::collections::BTreeMap<String, String>, worke
 /// What this program lends the adapters, which see ports alone.
 pub fn lent() -> Lent {
     Lent {
-        program_id: |worker, message| {
-            worker_runner::program_id(&WorkerName::from(worker), &MessageId::from(message))
-        },
+        program_id: worker_rules::program_id,
         ids_in: worker_ports::ids_in,
         clear: crate::links::clear_or_say,
     }

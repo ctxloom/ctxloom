@@ -31,11 +31,8 @@ use test_dir::TestDir;
 use worker_ports::{
     AgentBody, HandOver, MessageId, NotGiven, Seen, TurnEnd, Way, WorkerAt, WorkerName,
 };
-use worker_runner::{program_id, RunnerBody, HAND_OVER_BEFORE_WRITE, START_BEFORE_LAUNCH};
+use worker_runner::{RunnerBody, HAND_OVER_BEFORE_WRITE, START_BEFORE_LAUNCH};
 use worker_test_support::TestMoments;
-
-/// What the far end says to end a turn.
-type Ends = Box<dyn Fn(&Peer, &str)>;
 
 /// A launcher that hands a scripted process over once, and counts how often it was asked.
 struct Counting {
@@ -140,13 +137,14 @@ fn wake(id: &str, text: &str) -> HandOver {
 fn hand(id: &str, text: &str, way: Way) -> HandOver {
     HandOver {
         message: mid(id),
+        worker: worker(),
         text: text.to_string(),
         way,
     }
 }
 
 fn uuid(id: &str) -> String {
-    program_id(&worker(), &mid(id))
+    worker_rules::program_id(worker().as_str(), id)
 }
 
 // ---- what the far end says, as the program says it ----
@@ -188,14 +186,12 @@ fn heard(peer: &mut Peer) -> Value {
     serde_json::from_str(&peer.heard().expect("a line was written")).unwrap()
 }
 
-fn turn_ends(seen: &[Seen]) -> Vec<(Vec<MessageId>, TurnEnd, String)> {
+fn turn_ends(seen: &[Seen]) -> Vec<(Vec<String>, TurnEnd, String)> {
     seen.iter()
         .filter_map(|s| match s {
             Seen::TurnEnded {
-                messages,
-                how,
-                text,
-            } => Some((messages.clone(), how.clone(), text.clone())),
+                names, how, text, ..
+            } => Some((names.clone(), how.clone(), text.clone())),
             _ => None,
         })
         .collect()
@@ -216,10 +212,30 @@ fn leaves_when_input_ends(mut peer: Peer) -> std::thread::JoinHandle<()> {
     })
 }
 
+/// The lines that the limit's notice is, as the program says it.
+fn limit_notice(peer: &Peer, resets_at: Option<u64>) {
+    let mut info = json!({"status": "rejected", "rateLimitType": "five_hour"});
+    if let Some(at) = resets_at {
+        info["resetsAt"] = json!(at);
+    }
+    peer.say(
+        &json!({"type":"rate_limit_event","rate_limit_info":info,"session_id":"S1"}).to_string(),
+    );
+}
+
+fn limits_told(seen: &[Seen]) -> Vec<Option<u64>> {
+    seen.iter()
+        .filter_map(|s| match s {
+            Seen::LimitReached { until } => Some(until.map(|at| at.since_epoch().as_secs())),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Claude's stream says nothing, not even `init`, before it is first written to, so the agent is told as started when its process
-/// runs, in the conversation the run started it in; its own `init` later tells nothing more.
+/// runs, in the conversation the run started it in; its own `init` later tells no second start, only the turn.
 #[test]
-fn the_agent_is_told_as_started_when_it_runs_in_the_conversation_the_run_gave_it_and_init_tells_nothing_more(
+fn the_agent_is_told_as_started_when_it_runs_in_the_conversation_the_run_gave_it_and_init_is_a_turn(
 ) {
     let mut rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
@@ -230,118 +246,74 @@ fn the_agent_is_told_as_started_when_it_runs_in_the_conversation_the_run_gave_it
     let [Seen::AgentStarted {
         conversation,
         process,
+        empty: false,
     }] = seen.as_slice()
     else {
         panic!("{seen:?}")
     };
     assert_eq!(*process, rig.ending.process);
-    let line_for_the_first = {
-        body.hand_over(wake("m1", "check the tests")).unwrap();
-        heard(&mut peer)
-    };
-    assert_eq!(line_for_the_first["message"]["content"], "check the tests");
+    body.hand_over(wake("m1", "check the tests"))
+        .wait()
+        .unwrap();
+    let line = heard(&mut peer);
+    assert_eq!(line["message"]["content"], "check the tests");
     init(&peer);
     echo(&peer, "m1");
-    let seen = rig.record.wait("the turn began", |s| s.len() >= 2);
+    let seen = rig.record.wait("the turn began", |s| s.len() >= 3);
     assert!(
-        matches!(seen.as_slice(), [Seen::AgentStarted { conversation: c, .. }, Seen::TurnStarted { .. }] if c == conversation),
+        matches!(seen.as_slice(), [
+            Seen::AgentStarted { conversation: c, .. },
+            Seen::TurnStarted { names, joins: false, .. },
+            Seen::TurnStarted { names: echoed, joins: true, .. },
+        ] if c == conversation && names.is_empty() && *echoed == [uuid("m1")]),
         "{seen:?}"
     );
     drop(peer);
 }
 
-/// A message is written once under the id the program knows it by, and the same message handed over again is not written again.
+/// A text is written under the id the program knows the message by, with the priority of its way: a wake waits for its own turn, a steer
+/// joins the turn that runs, an urgent message ends it at its next point. The body writes what it is told and keeps no note of it: the
+/// same message handed over again is written again, and the program recognises a repeat by the id.
 #[test]
-fn a_message_is_written_once_and_not_again_when_handed_over_again() {
+fn a_text_is_written_under_its_id_in_the_given_way_and_again_when_it_is_handed_over_again() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "check the tests")).unwrap();
-    let line = heard(&mut peer);
-    assert_eq!(line["uuid"], uuid("m1"));
-    assert_eq!(line["message"]["content"], "check the tests");
-    // The answer to the first call was lost: the second finds it given, and writes nothing.
-    body.hand_over(wake("m1", "check the tests")).unwrap();
-    echo(&peer, "m1");
-    result(&peer, &["m1"], "done");
-    rig.record.wait("the turn ended", turns_ended(1));
-    body.hand_over(wake("m2", "now the docs")).unwrap();
-    // The next line is the next message: the repeat of m1 was never written.
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m2"));
+    for (way, priority) in [
+        (Way::Wake, "later"),
+        (Way::Steer, "next"),
+        (Way::Urgent, "now"),
+        (Way::Interrupt, "now"),
+    ] {
+        body.hand_over(hand("m1", "words", way)).wait().unwrap();
+        let line = heard(&mut peer);
+        assert_eq!(line["uuid"], uuid("m1"));
+        assert_eq!(line["priority"], priority);
+        assert_eq!(line["message"]["content"], "words");
+    }
+    drop(peer);
 }
 
-/// After a typed clear the conversation is a new one: what was handed over to the old one is not in it, and the same message handed over
-/// again (the worker passes on what the old run left unanswered) is to be written, not taken as given already.
-/// The body keeps its ledger across the clear (`take_over.rs::driving_of` reuses the body), so the second hand-over is answered without a
-/// write. Not mended: whether the agent's reactor keeps a ledger at all is being designed.
+/// Texts and interrupts are written in the order in which they were begun, each call returning before its write is done.
 #[test]
-#[ignore = "the ledger outlives a typed clear (outside read, 4); not mended while the reactor's own ledger is being redesigned"]
-fn a_message_handed_over_before_a_clear_is_written_again_in_the_new_conversation() {
+fn an_interrupt_is_one_write_in_its_place_among_the_texts() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "check the tests")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m1"));
-    // The clear comes before the turn was reported: m1 stands as written, and no turn has answered it.
-    body.hand_over(wake("m1", "check the tests")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m1"));
-}
-
-/// The same words in two messages are two messages; the id, not the text, is the message.
-#[test]
-fn the_same_words_with_two_ids_are_two_messages() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "check the tests")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m1"));
-    echo(&peer, "m1");
-    result(&peer, &["m1"], "done");
-    rig.record.wait("the turn ended", turns_ended(1));
-    body.hand_over(wake("m2", "check the tests")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m2"));
-}
-
-/// The run decides the order: a wake handed over while a turn runs is not taken and nothing is written, so the program's
-/// own queue never holds it.
-#[test]
-fn a_wake_is_not_handed_over_while_a_turn_runs() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "one")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m1"));
-    let refused = body.hand_over(wake("m2", "two")).unwrap_err();
-    assert!(matches!(refused, NotGiven::NotTaken(_)), "{refused:?}");
-    echo(&peer, "m1");
-    result(&peer, &["m1"], "done");
-    rig.record.wait("the turn ended", turns_ended(1));
-    // Offered again when no turn runs, it is taken, and it is the next line: the refused call wrote nothing.
-    body.hand_over(wake("m2", "two")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m2"));
-}
-
-/// A steer joins the turn that runs, written at once with its priority.
-#[test]
-fn a_steer_joins_the_turn_that_runs() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "one")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    rig.record.wait("the turn began", |s| !s.is_empty());
-    body.hand_over(hand("m2", "two", Way::Steer)).unwrap();
-    let line = heard(&mut peer);
-    assert_eq!(
-        (line["uuid"].clone(), line["priority"].clone()),
-        (json!(uuid("m2")), json!("next"))
-    );
+    let first = body.hand_over(wake("m1", "one"));
+    let cut = body.interrupt();
+    let second = body.hand_over(hand("m2", "two", Way::Interrupt));
+    for written in [first, cut, second] {
+        written.wait().unwrap();
+    }
+    let lines = [heard(&mut peer), heard(&mut peer), heard(&mut peer)];
+    assert_eq!(lines[0]["uuid"], uuid("m1"));
+    assert_eq!(lines[1]["type"], "control_request");
+    assert_eq!(lines[1]["request"]["subtype"], "interrupt");
+    assert_eq!(lines[2]["uuid"], uuid("m2"));
+    drop(peer);
 }
 
 /// A way that the program does not take is not taken, never made another way by the body: the run lowers it.
@@ -357,68 +329,7 @@ fn a_way_the_program_lacks_is_not_taken() {
     );
 }
 
-/// A steer that the turn did not answer is carried into the turn the program starts on it by itself: until that turn ends,
-/// a wake is not taken (the program's own queue never holds it), and then it is, and it is written once.
-#[test]
-fn a_wake_waits_for_the_turn_the_program_starts_on_a_message_it_carried() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "one")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    rig.record.wait("the turn began", |s| !s.is_empty());
-    body.hand_over(hand("m2", "two", Way::Steer)).unwrap();
-    heard(&mut peer);
-    // The turn ends having answered only m1: the program goes on with m2 by itself, and that turn is a turn that runs.
-    result(&peer, &["m1"], "done");
-    rig.record.wait("the turn ended", turns_ended(1));
-    let refused = body.hand_over(wake("m3", "three")).unwrap_err();
-    assert!(matches!(refused, NotGiven::NotTaken(_)), "{refused:?}");
-    echo(&peer, "m2");
-    result(&peer, &["m2"], "done");
-    rig.record.wait("the carried turn ended", turns_ended(2));
-    body.hand_over(wake("m3", "three")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m3"));
-}
-
-/// An interrupt cuts the turn and its message is the next turn; a wake handed over in between is the run's to hold back.
-#[test]
-fn a_wake_waits_for_the_turn_that_an_interrupt_begins() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "one")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    rig.record.wait("the turn began", |s| !s.is_empty());
-    body.hand_over(hand("m2", "two", Way::Interrupt)).unwrap();
-    assert_eq!(heard(&mut peer)["type"], "control_request");
-    // The cut turn has ended, and the interrupt's message is not begun yet: a wake still does not go in.
-    peer.say(
-        &json!({"type":"result","subtype":"error_during_execution","is_error":true,
-                "terminal_reason":"aborted_tools","session_id":"S1"})
-        .to_string(),
-    );
-    rig.record.wait("the cut turn ended", turns_ended(1));
-    assert!(matches!(
-        body.hand_over(wake("m3", "three")).unwrap_err(),
-        NotGiven::NotTaken(_)
-    ));
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m2"));
-    echo(&peer, "m2");
-    result(&peer, &["m2"], "done");
-    rig.record.wait("the second turn ended", turns_ended(2));
-    body.hand_over(wake("m3", "three")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m3"));
-    let ends = turn_ends(&rig.record.all());
-    assert_eq!(ends[0].1, TurnEnd::Cut);
-    assert_eq!(ends[1].1, TurnEnd::Answered);
-}
-
-/// A write that failed, perhaps after part of it, is not "certainly not given": it may be given, and it is not written again.
+/// A write that failed, perhaps after part of it, is not "certainly not given": it may be given, and the body does not decide more.
 #[test]
 fn a_write_that_failed_may_have_been_given() {
     struct Failing;
@@ -439,78 +350,87 @@ fn a_write_that_failed_may_have_been_given() {
     );
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
-    let first = body.hand_over(wake("m1", "one")).unwrap_err();
+    let first = body.hand_over(wake("m1", "one")).wait().unwrap_err();
     assert!(matches!(first, NotGiven::MaybeGiven(_)), "{first:?}");
-    assert_eq!(body.hand_over(wake("m1", "one")).unwrap_err(), first);
 }
 
-/// Which messages a turn answered is as the program reports it, and an outcome is told as what it was: answered, cut on
-/// purpose, failed, or ended by the provider's limit; a limit is told as one.
+/// What the program says is told as it is, with the names it gave: a turn begins with the ids it names, an echo joins, a result ends
+/// it for the ids it names, and an end is told apart (answered, failed, cut, or ended by the provider's limit). Nothing is asked of the
+/// body about whether a turn runs.
 #[test]
-fn a_turns_end_is_told_apart() {
+fn what_the_program_says_of_a_turn_is_told_as_it_is() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    // The limit is last: an agent that reaches one that it does not wait out is ended, and takes no turn after.
-    let cases: [(&str, Ends); 4] = [
-        ("m1", Box::new(|p, id| result(p, &[id], "done"))),
-        ("m3", Box::new(|p, _| failed(p, 500, "overloaded"))),
-        (
-            "m4",
-            Box::new(|p, _| {
-                p.say(
-                    &json!({"type":"result","subtype":"error_during_execution","is_error":true,
-                            "terminal_reason":"aborted_streaming","result":"cut","session_id":"S1"})
-                    .to_string(),
-                );
-            }),
-        ),
-        ("m2", Box::new(|p, _| failed(p, 429, "usage limit reached"))),
-    ];
-    for (n, (id, end)) in cases.iter().enumerate() {
-        body.hand_over(wake(id, "x")).unwrap();
-        heard(&mut peer);
-        echo(&peer, id);
-        end(&peer, id);
-        rig.record.wait("the turn ended", turns_ended(n + 1));
-    }
-    // The limit is told after the turn's end: waited for, not assumed.
-    rig.record.wait("the limit", |s| !limits_told(s).is_empty());
-    let seen = rig.record.all();
-    let ends = turn_ends(&seen);
+    let peer = rig.peer.take().unwrap();
+    peer.say(
+        &json!({"type":"system","subtype":"init","session_id":"S1","user_message_uuids":[uuid("m1"),uuid("m2")]})
+            .to_string(),
+    );
+    echo(&peer, "m3");
+    result(&peer, &["m1", "m2"], "done");
+    failed(&peer, 500, "overloaded");
+    peer.say(
+        &json!({"type":"result","subtype":"error_during_execution","is_error":true,
+                "terminal_reason":"aborted_streaming","result":"cut","session_id":"S1"})
+        .to_string(),
+    );
+    failed(&peer, 429, "usage limit reached");
+    let seen = rig.record.wait("the turns ended", turns_ended(4));
     assert_eq!(
-        ends,
+        turn_ends(&seen),
         [
-            (vec![mid("m1")], TurnEnd::Answered, "done".to_string()),
             (
-                vec![mid("m3")],
+                vec![uuid("m1"), uuid("m2")],
+                TurnEnd::Answered,
+                "done".to_string()
+            ),
+            (
+                vec![],
                 TurnEnd::Failed("engine_error".to_string()),
                 "overloaded".to_string()
             ),
-            (vec![mid("m4")], TurnEnd::Cut, "cut".to_string()),
-            (
-                vec![mid("m2")],
-                TurnEnd::Limit,
-                "usage limit reached".to_string()
-            ),
+            (vec![], TurnEnd::Cut, "cut".to_string()),
+            (vec![], TurnEnd::Limit, "usage limit reached".to_string()),
         ]
     );
-    let limits = seen
-        .iter()
-        .filter(|s| matches!(s, Seen::LimitReached { .. }))
-        .count();
-    assert_eq!(limits, 1);
     let started: Vec<_> = seen
         .iter()
         .filter_map(|s| match s {
-            Seen::TurnStarted { messages } => Some(messages.clone()),
+            Seen::TurnStarted { names, joins, .. } => Some((names.clone(), *joins)),
             _ => None,
         })
         .collect();
     assert_eq!(
         started,
-        [[mid("m1")], [mid("m3")], [mid("m4")], [mid("m2")]]
+        [
+            (vec![uuid("m1"), uuid("m2")], false),
+            (vec![uuid("m3")], true)
+        ]
+    );
+}
+
+/// A turn that was cut by an error of execution is told so: the run, which knows whether a cut was asked, judges.
+#[test]
+fn an_error_of_execution_is_told_for_the_run_to_judge() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    rig.start(&body);
+    let peer = rig.peer.take().unwrap();
+    peer.say(
+        &json!({"type":"result","subtype":"error_during_execution","is_error":true,"result":"stopped","session_id":"S1"})
+            .to_string(),
+    );
+    let seen = rig.record.wait("the turn ended", turns_ended(1));
+    assert!(
+        seen.iter().any(|s| matches!(
+            s,
+            Seen::TurnEnded {
+                during_execution: true,
+                ..
+            }
+        )),
+        "{seen:?}"
     );
 }
 
@@ -539,8 +459,7 @@ fn an_exit_is_told_once_from_the_process_as_it_was() {
         init(&peer);
         // What the agent says of its own end is a line, not an exit.
         peer.say(&json!({"type":"system","subtype":"hook_response","hook_event":"SessionEnd","reason":"other"}).to_string());
-        peer.say(&json!({"type":"result","subtype":"success","is_error":false,"result":"bye","session_id":"S1"}).to_string());
-        rig.record.wait("the agent is ready", |s| !s.is_empty());
+        rig.record.wait("the agent is ready", |s| s.len() >= 2);
         assert_eq!(rig.record.exits(), []);
         peer.exit(exit);
         let seen = rig.record.wait("the exit", |s| {
@@ -564,16 +483,16 @@ fn an_exit_is_told_once_from_the_process_as_it_was() {
     }
 }
 
-/// An exit in the middle of a turn ends that turn as cut, then the agent, and no message of it is told answered.
+/// An exit in the middle of a turn is only the exit: no end of the turn is told for it, the run records the cut when it ends.
 #[test]
-fn an_exit_in_a_turn_that_nobody_asked_for_ends_no_turn_and_is_only_the_exit() {
+fn an_exit_in_a_turn_tells_no_end_of_the_turn() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "one")).unwrap();
+    body.hand_over(wake("m1", "one")).wait().unwrap();
     heard(&mut peer);
-    echo(&peer, "m1");
+    init(&peer);
     peer.exit(Exit {
         code: Some(3),
         signal: None,
@@ -591,86 +510,63 @@ fn an_exit_in_a_turn_that_nobody_asked_for_ends_no_turn_and_is_only_the_exit() {
             _ => "other",
         })
         .collect();
-    // The agent died in the turn: that is no end of it. Its messages stay unanswered, for the run's loss to give back.
     assert_eq!(kinds, ["up", "started", "exit"]);
 }
 
-/// A cut that the runner asked for (an interrupt or an urgent message to a turn that runs) is a cut even when the agent then dies:
-/// the runner cannot tell the two apart, and what it asked for is what it says.
+/// A line that is no JSON, or says nothing of a turn, says nothing, and the next is read.
 #[test]
-fn an_exit_after_the_runner_asked_to_cut_the_turn_is_the_cut_it_asked_for() {
-    for way in [Way::Interrupt, Way::Urgent] {
-        let mut rig = Rig::new();
-        let body = rig.wiring.body(WorkerAt::Pipes);
-        rig.start(&body);
-        let mut peer = rig.peer.take().unwrap();
-        body.hand_over(wake("m1", "one")).unwrap();
-        heard(&mut peer);
-        echo(&peer, "m1");
-        rig.record.wait("the turn began", |s| !s.is_empty());
-        body.hand_over(hand("m2", "two", way)).unwrap();
-        heard(&mut peer);
-        peer.exit(Exit {
-            code: None,
-            signal: Some(9),
-        });
-        let seen = rig.record.wait("the exit", |s| {
-            s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
-        });
-        assert!(
-            seen.iter().any(|s| matches!(
-                s,
-                Seen::TurnEnded {
-                    how: TurnEnd::Cut,
-                    ..
-                }
-            )),
-            "{way:?}: {seen:?}"
-        );
-    }
-}
-
-/// A turn that was cut as asked has ended: a death after it, in the turn that follows, is the agent's own.
-#[test]
-fn a_death_in_the_turn_after_a_cut_that_was_asked_for_is_the_agents_own() {
+fn a_line_that_says_nothing_is_passed_over() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "one")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    rig.record.wait("the turn began", |s| !s.is_empty());
-    body.hand_over(hand("m2", "two", Way::Interrupt)).unwrap();
-    heard(&mut peer);
-    peer.say(
-        &json!({"type":"result","subtype":"error_during_execution","is_error":true,
-                "terminal_reason":"aborted_tools","session_id":"S1"})
-        .to_string(),
-    );
-    rig.record.wait("the cut turn ended", turns_ended(1));
-    echo(&peer, "m2");
-    peer.exit(Exit {
-        code: Some(1),
-        signal: None,
+    let peer = rig.peer.take().unwrap();
+    peer.say("not json at all");
+    peer.say(&json!({"type":"system","subtype":"hook_response"}).to_string());
+    result(&peer, &["m1"], "done");
+    let seen = rig.record.wait("the turn ended", turns_ended(1));
+    assert_eq!(turn_ends(&seen).len(), 1, "{seen:?}");
+}
+
+/// A hand-over that is held before its write is a write that hangs, which a stop does not wait for: the process is ended when the grace
+/// is over (a kill makes a process exit and its pipes close), and the hand-over, let go, comes back not given.
+#[test]
+fn a_stop_does_not_wait_for_a_hand_over_that_hangs() {
+    let home = TestDir::new("worker-runner-moments");
+    let moments = TestMoments::open(home.path()).unwrap();
+    moments.hold(HAND_OVER_BEFORE_WRITE.name()).unwrap();
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let (mut piped, peer) = scripted_process();
+    piped.process = Arc::new(Dies {
+        inner: Arc::clone(&piped.process),
+        peer: std::sync::Mutex::new(Some(peer)),
+        gate,
     });
-    let seen = rig.record.wait("the exit", |s| {
-        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
-    });
-    assert_eq!(
-        turn_ends(&seen).len(),
-        1,
-        "only the cut that was asked for: {seen:?}"
+    let rig = Rig::with(move |_| piped, Arc::new(moments.clone()));
+    let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
+    rig.start(&body);
+    let written = body.hand_over(wake("m1", "one"));
+    moments.wait_held(HAND_OVER_BEFORE_WRITE.name(), 1).unwrap();
+    body.stop(Duration::from_millis(300));
+    assert_eq!(rig.record.exits().len(), 1);
+    moments.release(HAND_OVER_BEFORE_WRITE.name()).unwrap();
+    let answer = written.wait();
+    assert!(
+        matches!(
+            answer,
+            Err(NotGiven::NotTaken(_)) | Err(NotGiven::MaybeGiven(_))
+        ),
+        "{answer:?}"
     );
 }
 
-/// A stop that finds the start held before the agent is launched returns at once, and the start, let go, launches nothing.
+/// A stop that comes while the start is held waits for the process to be born and then ends it: the agent is never left running. A
+/// start after the stop finds the agent there, and refuses.
 #[test]
-fn a_stop_does_not_wait_for_a_start_that_hangs_and_the_start_launches_nothing_after() {
+fn a_stop_that_comes_while_the_start_is_held_ends_the_agent_once_it_is_born() {
     let home = TestDir::new("worker-runner-moments");
     let moments = TestMoments::open(home.path()).unwrap();
     moments.hold(START_BEFORE_LAUNCH.name()).unwrap();
-    let rig = Rig::with(|p| p, Arc::new(moments.clone()));
+    let mut rig = Rig::with(|p| p, Arc::new(moments.clone()));
     let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
     let starter = {
         let (body, order) = (
@@ -688,46 +584,19 @@ fn a_stop_does_not_wait_for_a_start_that_hangs_and_the_start_launches_nothing_af
             let _ = done.send(());
         });
     }
+    assert!(
+        stopped.recv_timeout(Duration::from_millis(200)).is_err(),
+        "the stop waits for the start, which holds the place"
+    );
+    let ender = leaves_when_input_ends(rig.peer.take().unwrap());
+    moments.release(START_BEFORE_LAUNCH.name()).unwrap();
+    starter.join().unwrap().unwrap();
     stopped
         .recv_timeout(BACKSTOP)
-        .expect("the stop came back while the start was held");
-    moments.release(START_BEFORE_LAUNCH.name()).unwrap();
-    let started = starter.join().unwrap();
-    assert!(started.is_err(), "{started:?}");
-    assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
-    assert!(matches!(
-        rig.record.all().as_slice(),
-        [Seen::CouldNotStart { .. }]
-    ));
-    // A start after a stop launches nothing either.
-    assert!(body
-        .start(order(rig.home.path(), WorkerAt::Pipes, "claude"))
-        .is_err());
-    assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
-}
-
-/// A hand-over that is held before its write is cut by a stop: the stop returns with the agent and everything exited, and the
-/// hand-over, let go, writes nothing and says it was certainly not given.
-#[test]
-fn a_stop_does_not_wait_for_a_hand_over_that_hangs() {
-    let home = TestDir::new("worker-runner-moments");
-    let moments = TestMoments::open(home.path()).unwrap();
-    moments.hold(HAND_OVER_BEFORE_WRITE.name()).unwrap();
-    let mut rig = Rig::with(|p| p, Arc::new(moments.clone()));
-    let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
-    rig.start(&body);
-    let ender = leaves_when_input_ends(rig.peer.take().unwrap());
-    let giver = {
-        let body = Arc::clone(&body);
-        std::thread::spawn(move || body.hand_over(wake("m1", "one")))
-    };
-    moments.wait_held(HAND_OVER_BEFORE_WRITE.name(), 1).unwrap();
-    body.stop(Duration::from_secs(10));
-    assert_eq!(rig.record.exits().len(), 1);
-    moments.release(HAND_OVER_BEFORE_WRITE.name()).unwrap();
-    let answer = giver.join().unwrap();
-    assert!(matches!(answer, Err(NotGiven::NotTaken(_))), "{answer:?}");
+        .expect("the stop ended the agent once it was born");
     ender.join().unwrap();
+    assert_eq!(rig.launches.load(Ordering::SeqCst), 1);
+    assert_eq!(rig.record.exits().len(), 1);
 }
 
 /// An agent that never says a word is ended all the same. Claude's stream says nothing before it is written to, so what is told is
@@ -747,9 +616,9 @@ fn a_stop_ends_an_agent_that_never_said_it_was_ready() {
             Seen::AgentExited { code: Some(0), .. }
         ]
     ));
-    // What is stopped takes nothing more.
+    // What is stopped takes nothing more: its input is closed.
     assert!(matches!(
-        body.hand_over(wake("m1", "one")),
+        body.hand_over(wake("m1", "one")).wait(),
         Err(NotGiven::NotTaken(_))
     ));
 }
@@ -760,7 +629,11 @@ fn a_hand_over_before_the_start_is_certainly_not_given() {
     let rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
     assert!(matches!(
-        body.hand_over(wake("m1", "one")),
+        body.hand_over(wake("m1", "one")).wait(),
+        Err(NotGiven::NotTaken(_))
+    ));
+    assert!(matches!(
+        body.interrupt().wait(),
         Err(NotGiven::NotTaken(_))
     ));
 }
@@ -789,6 +662,10 @@ fn a_container_is_refused() {
     refused.role.place = worker_ports::Place::Container;
     assert!(body.start(refused).is_err());
     assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
+    assert!(matches!(
+        rig.record.all().as_slice(),
+        [Seen::CouldNotStart { .. }]
+    ));
 }
 
 /// A write that blocks until it is let go, and says when it has begun.
@@ -846,8 +723,8 @@ impl engine_ports::ProcessControl for Dies {
     }
 }
 
-/// A hand-over that hangs inside the program's own write, holding the program's lock, does not hold a stop: the stop kills
-/// the process when the grace has passed, the exit is told once, and the hand-over comes back as "perhaps given".
+/// A hand-over that hangs inside the program's own write does not hold a stop: the stop kills the process when the grace has passed, the
+/// exit is told once, and the hand-over comes back as "perhaps given".
 #[test]
 fn a_stop_does_not_wait_for_a_write_that_hangs_and_the_hand_over_is_perhaps_given() {
     let (entered, hung) = mpsc::channel();
@@ -865,35 +742,27 @@ fn a_stop_does_not_wait_for_a_write_that_hangs_and_the_hand_over_is_perhaps_give
     let rig = Rig::with(move |_| piped, common::no_moments());
     let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
     rig.start(&body);
-    let giver = {
-        let body = Arc::clone(&body);
-        std::thread::spawn(move || body.hand_over(wake("m1", "one")))
-    };
+    let written = body.hand_over(wake("m1", "one"));
     hung.recv_timeout(BACKSTOP).expect("the write began");
     body.stop(Duration::from_millis(300));
     let seen = rig.record.wait("the exit", |s| {
         s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
     });
-    // The turn that the write began is ended as cut by the exit, then the exit, once.
     assert!(
         matches!(
             seen.as_slice(),
             [
                 Seen::AgentStarted { .. },
-                Seen::TurnEnded {
-                    how: TurnEnd::Cut,
-                    ..
-                },
                 Seen::AgentExited {
                     code: None,
-                    signal: Some(9),
+                    signal: Some(9 | 15),
                     ..
                 }
             ]
         ),
         "{seen:?}"
     );
-    let answer = giver.join().unwrap();
+    let answer = written.wait();
     assert!(matches!(answer, Err(NotGiven::MaybeGiven(_))), "{answer:?}");
 }
 
@@ -913,11 +782,11 @@ fn a_roles_prompts_are_off_as_the_adapter_reads_its_settings() {
 const GO_ON: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
 const WATCHDOG: &str = "CLAUDE_CODE_RETRY_WATCHDOG";
 
-/// A child whose agent holds a cut turn is launched to go on with it, and waits out a usage limit unattended; one that holds
-/// none is launched without the first, whatever its environment says, and with the second unless the environment set it.
+/// A child whose agent is to go on with a cut turn is launched so, and waits out a usage limit unattended; one that is not is launched
+/// without the first, whatever its environment says, and with the second unless the environment set it.
 #[test]
-fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
-    for (held, env_has, goes_on) in [
+fn a_child_is_launched_to_go_on_only_when_the_order_says_so() {
+    for (goes_on, env_has, variable) in [
         (true, false, true),
         (false, true, false),
         (false, false, false),
@@ -928,13 +797,13 @@ fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
         }
         let body = rig.wiring.body(WorkerAt::Pipes);
         let mut order = order(rig.home.path(), WorkerAt::Pipes, "claude");
-        order.goes_on = held;
+        order.goes_on = goes_on;
         body.start(order).unwrap();
         let env = rig.envs.lock().unwrap().last().cloned().unwrap();
         assert_eq!(
             env.get(GO_ON).map(String::as_str),
-            goes_on.then_some("1"),
-            "held {held}, in env {env_has}"
+            variable.then_some("1"),
+            "goes on {goes_on}, in env {env_has}"
         );
         assert_eq!(
             env.get(WATCHDOG).map(String::as_str),
@@ -1002,94 +871,18 @@ fn a_watchdog_the_environment_set_is_left_as_it_is() {
     body.stop(Duration::from_millis(300));
 }
 
-/// The agent goes on with the turn by itself: nothing is given to it for the message it holds, a wake waits for that turn like
-/// for any, and the end of the turn (a result that names no message) answers the message.
+/// A notice of a limit that was rejected is told with its time, and a program that waits it out is not ended by the body: what comes of
+/// it is the run's, by the end of the turn.
 #[test]
-fn the_turn_that_an_agent_goes_on_with_answers_the_messages_it_holds() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    let mut start = order(rig.home.path(), WorkerAt::Pipes, "claude");
-    start.goes_on = true;
-    body.start(start).unwrap();
-    // The conversation was found to hold them when the run handed them over: the agent has them, and the end of its turn answers them.
-    body.holds_already(&mid("m1"));
-    body.holds_already(&mid("m2"));
-    let mut peer = rig.peer.take().unwrap();
-    init(&peer);
-    // Handed over again, as a second try of the hand-over may: it is held, not written.
-    assert!(body.hand_over(wake("m1", "one")).is_ok());
-    // A wake for a message that is new waits for the turn that goes on.
-    assert!(matches!(
-        body.hand_over(wake("m3", "three")).unwrap_err(),
-        NotGiven::NotTaken(_)
-    ));
-    peer.say(
-        &json!({"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"S1"})
-            .to_string(),
-    );
-    let seen = rig
-        .record
-        .wait("the turn that went on ended", turns_ended(1));
-    let ends = turn_ends(&seen);
-    assert_eq!(
-        ends,
-        vec![(
-            vec![mid("m1"), mid("m2")],
-            TurnEnd::Answered,
-            "done".to_owned()
-        )]
-    );
-    body.hand_over(wake("m3", "three")).unwrap();
-    assert_eq!(heard(&mut peer)["uuid"], uuid("m3"));
-    echo(&peer, "m3");
-    result(&peer, &["m3"], "three done");
-    let seen = rig.record.wait("the next turn ended", turns_ended(2));
-    assert_eq!(
-        turn_ends(&seen)[1].0,
-        vec![mid("m3")],
-        "an ordinary turn again, and only its own message"
-    );
-    body.stop(Duration::from_millis(300));
-}
-
-// ---- a usage limit (RUN-LIMIT-001) ----
-
-fn limit_notice(peer: &Peer, resets_at: Option<u64>) {
-    let mut info = json!({"status":"rejected","rateLimitType":"seven_day"});
-    if let Some(at) = resets_at {
-        info["resetsAt"] = json!(at);
-    }
-    peer.say(
-        &json!({"type":"rate_limit_event","rate_limit_info":info,"session_id":"S1"}).to_string(),
-    );
-}
-
-fn limits_told(seen: &[Seen]) -> Vec<(Option<u64>, bool)> {
-    seen.iter()
-        .filter_map(|s| match s {
-            Seen::LimitReached {
-                until,
-                waits_by_itself,
-            } => Some((until.map(|t| t.since_epoch().as_secs()), *waits_by_itself)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// A program that waits out its limit (its adapter says so by the watchdog it was launched with) is told of the limit and
-/// the time the program named, as one that waits; its process is not ended, and the turn that goes on answers.
-#[test]
-fn a_program_that_waits_out_its_limit_is_not_ended_and_the_limit_is_told_as_waited_out() {
+fn a_limit_notice_is_told_with_its_time_and_nobody_is_ended_for_it() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "x")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
+    let peer = rig.peer.take().unwrap();
     limit_notice(&peer, Some(1_800_000_000));
-    let seen = rig.record.wait("the limit", |s| !limits_told(s).is_empty());
-    assert_eq!(limits_told(&seen), [(Some(1_800_000_000), true)]);
+    limit_notice(&peer, None);
+    let seen = rig.record.wait("the limit", |s| limits_told(s).len() == 2);
+    assert_eq!(limits_told(&seen), [Some(1_800_000_000), None]);
     result(&peer, &["m1"], "done");
     let seen = rig.record.wait("the turn ends", turns_ended(1));
     assert!(
@@ -1097,41 +890,6 @@ fn a_program_that_waits_out_its_limit_is_not_ended_and_the_limit_is_told_as_wait
         "it was left to go on: {seen:?}"
     );
     body.stop(Duration::from_millis(300));
-}
-
-/// A program that does not wait (the watchdog is off in its environment) is told of the limit as one that does not, with the
-/// time of the notice that came before the turn's end, and is ended at the end of its turn: its exit follows.
-#[test]
-fn a_program_that_does_not_wait_is_ended_at_the_end_of_its_turn_at_the_limit() {
-    let mut rig = Rig::new();
-    rig.wiring.env.insert(WATCHDOG.to_owned(), "0".to_owned());
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "x")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    limit_notice(&peer, Some(1_800_000_000));
-    failed(&peer, 429, "usage limit reached");
-    let ender = leaves_when_input_ends(peer);
-    let seen = rig.record.wait("the exit", |s| {
-        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
-    });
-    assert_eq!(
-        limits_told(&seen),
-        [(Some(1_800_000_000), false), (None, false)],
-        "the notice names the time; the turn's end tells the limit again, with none"
-    );
-    let order: Vec<&str> = seen
-        .iter()
-        .filter_map(|s| match s {
-            Seen::TurnEnded { .. } => Some("turn"),
-            Seen::AgentExited { .. } => Some("exit"),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(order, ["turn", "exit"]);
-    ender.join().unwrap();
 }
 
 /// An agent that is cut is killed outright, with no request to end first, and its exit is told once, as a kill's.
@@ -1165,134 +923,6 @@ fn a_cut_kills_the_agent_and_asks_it_nothing() {
             ]
         ),
         "{seen:?}"
-    );
-}
-
-/// RUN-FEED-004: a steer was given while the turn ran, and the program's result names only the first message: the program goes on with
-/// a turn of its own for the steer, and the end tells so (`TurnGoesOn`, just before it). A result that names everything says nothing.
-#[test]
-fn a_turn_end_that_leaves_a_message_the_program_carried_says_that_a_turn_goes_on() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "x")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    body.hand_over(hand("m2", "y", Way::Steer)).unwrap();
-    heard(&mut peer);
-    result(&peer, &["m1"], "one");
-    rig.record.wait("the first end", turns_ended(1));
-    echo(&peer, "m2");
-    result(&peer, &["m2"], "two");
-    rig.record.wait("the second end", turns_ended(2));
-    let told: Vec<String> = rig
-        .record
-        .all()
-        .iter()
-        .filter_map(|s| match s {
-            Seen::TurnGoesOn => Some("goes on".to_owned()),
-            Seen::TurnEnded { messages, .. } => Some(format!("ended {}", messages.len())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(told, ["goes on", "ended 1", "ended 1"]);
-}
-
-/// RUN-FEED-004: the turn of the first message ends before the call that hands the second one over has begun: the run decided on both
-/// together, so the end says that a turn goes on for the second, which is then handed over and answered as any other.
-#[test]
-fn a_turn_that_ends_before_a_message_that_was_decided_with_it_is_begun_says_that_a_turn_goes_on() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.will_hand_over(&[
-        worker_ports::MessageId::from("m1"),
-        worker_ports::MessageId::from("m2"),
-    ]);
-    body.hand_over(hand("m1", "x", Way::Steer)).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    result(&peer, &["m1"], "one");
-    rig.record.wait("the first end", turns_ended(1));
-    body.hand_over(hand("m2", "y", Way::Steer)).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m2");
-    result(&peer, &["m2"], "two");
-    rig.record.wait("the second end", turns_ended(2));
-    let told: Vec<String> = rig
-        .record
-        .all()
-        .iter()
-        .filter_map(|s| match s {
-            Seen::TurnGoesOn => Some("goes on".to_owned()),
-            Seen::TurnEnded { messages, .. } => Some(format!("ended {}", messages.len())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(told, ["goes on", "ended 1", "ended 1"]);
-}
-
-/// What the run decided on and the call refuses is given up: no turn goes on for it.
-#[test]
-fn a_message_that_was_decided_on_and_refused_keeps_no_turn_going() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "x")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    body.will_hand_over(&[worker_ports::MessageId::from("m2")]);
-    assert!(
-        body.hand_over(wake("m2", "y")).is_err(),
-        "a turn runs: a wake is refused"
-    );
-    result(&peer, &["m1"], "one");
-    rig.record.wait("the end", turns_ended(1));
-    assert!(
-        !rig.record
-            .all()
-            .iter()
-            .any(|s| matches!(s, Seen::TurnGoesOn)),
-        "nothing is left to go on for"
-    );
-}
-
-/// What the program writes in a turn is told as it comes, in order, before the turn's end, and a turn that writes nothing tells none.
-#[test]
-fn the_pieces_a_turn_writes_are_told_in_order_before_its_end() {
-    let mut rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    rig.start(&body);
-    let mut peer = rig.peer.take().unwrap();
-    body.hand_over(wake("m1", "x")).unwrap();
-    heard(&mut peer);
-    echo(&peer, "m1");
-    for piece in ["two of ", "the tests"] {
-        peer.say(
-            &json!({"type":"stream_event","event":{"type":"content_block_delta","index":0,
-                    "delta":{"type":"text_delta","text":piece}},"session_id":"S1","parent_tool_use_id":null})
-            .to_string(),
-        );
-    }
-    result(&peer, &["m1"], "two of the tests");
-    rig.record.wait("the turn ended", turns_ended(1));
-    let told: Vec<String> = rig
-        .record
-        .all()
-        .iter()
-        .filter_map(|s| match s {
-            Seen::TurnStarted { .. } => Some("started".to_owned()),
-            Seen::Wrote { text } => Some(format!("wrote {text}")),
-            Seen::TurnEnded { .. } => Some("ended".to_owned()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        told,
-        ["started", "wrote two of ", "wrote the tests", "ended"]
     );
 }
 

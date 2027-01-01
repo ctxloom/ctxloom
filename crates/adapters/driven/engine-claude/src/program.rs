@@ -79,6 +79,7 @@ impl AgentProgram for ClaudeCode {
 
     fn hear(&self, event: &str, payload: &str, ids_in: &dyn Fn(&str) -> Vec<String>) -> Heard {
         Heard {
+            word: crate::terminal_word(event, payload, ids_in),
             seen: crate::terminal_observation(event, payload, ids_in),
             context_lost: crate::context_lost(event, payload),
             compaction: matches!(event, "PreCompact" | "PostCompact"),

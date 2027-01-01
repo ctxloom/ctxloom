@@ -121,6 +121,8 @@ fn order(at: WorkerAt, directory: &Path) -> StartOrder {
         goes_on: false,
         ask_wait: std::time::Duration::ZERO,
         trusted: true,
+        started_empty: false,
+        waits_out_limit: true,
     }
 }
 

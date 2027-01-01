@@ -166,6 +166,7 @@ fn started() -> RunEvent {
         conversation: "c1".into(),
         pid: 7,
         process_started: "t".into(),
+        empty: false,
     }
     .into()
 }
@@ -190,6 +191,7 @@ fn handed(i: Item, way: Urgency) -> RunEvent {
         way,
         call: String::new(),
         look: vec![],
+        directory: String::new(),
     }
     .into()
 }
@@ -236,6 +238,7 @@ fn fact_turn_ended(how: TurnHow) -> RecordTurnEnded {
         text: "said".into(),
         names: vec![],
         prompt: String::new(),
+        during_execution: false,
     }
 }
 
@@ -469,7 +472,8 @@ fn a_run_that_took_over_after_a_typed_clear_has_the_agent_there_so_a_stop_has_on
         r.agent_started(&RecordAgentStarted {
             conversation: "c".into(),
             pid: 1,
-            process_started: "t".into()
+            process_started: "t".into(),
+            empty: false,
         }),
         vec![]
     );
@@ -827,6 +831,7 @@ fn an_end_while_the_agent_is_being_started_is_asked_and_begun() {
         conversation: "c".into(),
         pid: 1,
         process_started: "t".into(),
+        empty: false,
     });
     assert_eq!(events.len(), 1);
 }
@@ -960,6 +965,7 @@ fn agent_fact() -> RecordAgentStarted {
         conversation: "c1".into(),
         pid: 7,
         process_started: "t".into(),
+        empty: false,
     }
 }
 
@@ -1126,7 +1132,8 @@ fn a_hook_that_is_ready_is_given_what_waits_and_a_repeat_of_its_call_records_not
             item: item("m", Urgency::Wake),
             way: Urgency::Wake,
             call: "h1".into(),
-            look: vec![]
+            look: vec![],
+            directory: String::new()
         }
         .into()]
     );
@@ -1191,6 +1198,7 @@ fn a_turn_starts_with_its_number_and_the_first_words_of_an_untitled_new_conversa
         took: vec![],
         typed: "fix the build".into(),
         prompt: String::new(),
+        joins: false,
     });
     assert_eq!(
         events,
@@ -1212,6 +1220,7 @@ fn first_words_are_not_first_for_a_title_a_resumed_conversation_or_a_second_typi
         took: vec![],
         typed: "words".into(),
         prompt: String::new(),
+        joins: false,
     };
     let resumed = Launch {
         conversation: "c0".into(),
@@ -1252,6 +1261,7 @@ fn first_words_are_not_first_for_a_title_a_resumed_conversation_or_a_second_typi
         took: vec![],
         typed: String::new(),
         prompt: String::new(),
+        joins: false,
     };
     assert!(
         matches!(&run(idle()).turn_started(&machine)[..], [RunEvent::TurnStarted(e)] if e.beginning.is_empty())
@@ -2052,6 +2062,7 @@ fn the_first_words_of_a_message_that_the_first_turn_took_are_its_beginning() {
         took: vec!["a".into()],
         typed: String::new(),
         prompt: String::new(),
+        joins: false,
     });
     assert!(
         matches!(&events[..], [RunEvent::TurnStarted(e)] if e.beginning == "words of a"),
@@ -2070,6 +2081,7 @@ fn the_first_words_of_a_message_that_the_first_turn_took_are_its_beginning() {
         took: vec![],
         typed: "more".into(),
         prompt: String::new(),
+        joins: false,
     });
     assert!(matches!(&again[..], [RunEvent::TurnStarted(e)] if e.beginning.is_empty()));
 }
@@ -2105,6 +2117,7 @@ fn a_one_off_request_is_taken_by_the_first_turn_and_its_words_are_the_first_word
         took: vec!["request".into()],
         typed: String::new(),
         prompt: String::new(),
+        joins: false,
     });
     assert!(
         matches!(&events[..], [RunEvent::TurnStarted(e)] if e.beginning == "check the tests"),
@@ -2142,6 +2155,14 @@ enum F {
     Post(&'static str, Urgency),
     Exit,
     Stop,
+    /// A child's `init` that names its messages by their uuids (the run compares); the prompt is none.
+    StartedNamed(&'static [&'static str], &'static str),
+    /// A child's `result` that names one message by its uuid.
+    EndedNamed(&'static str),
+    /// A child's echo of a message.
+    Echo(&'static str),
+    /// A child's `error_during_execution`.
+    ExecutionError,
 }
 
 /// Plays facts one after the other, each decided on what the ones before recorded: what the run says to each is in the events.
@@ -2172,14 +2193,40 @@ fn play(mut events: Vec<RunEvent>, facts: &[F]) -> Vec<RunEvent> {
                 took: strs(took),
                 typed: String::new(),
                 prompt: prompt.into(),
+                joins: false,
             }),
             F::Ended(how, names, prompt) => r.turn_ended(&RecordTurnEnded {
                 how,
                 text: "said".into(),
                 names: strs(names),
                 prompt: prompt.into(),
+                during_execution: false,
             }),
             F::Post(id, urgency) => r.post(&post(vec![item(id, urgency)])).unwrap_or_default(),
+            F::StartedNamed(took, id) => r.turn_started(&RecordTurnStarted {
+                took: took
+                    .iter()
+                    .chain([&id])
+                    .map(|n| worker_rules::program_id("w_1", n))
+                    .collect(),
+                typed: String::new(),
+                prompt: String::new(),
+                joins: false,
+            }),
+            F::EndedNamed(id) => r.turn_ended(&RecordTurnEnded {
+                names: vec![worker_rules::program_id("w_1", id)],
+                ..fact_turn_ended(TurnHow::Completed)
+            }),
+            F::Echo(id) => r.turn_started(&RecordTurnStarted {
+                took: strs(&[id]),
+                typed: String::new(),
+                prompt: String::new(),
+                joins: true,
+            }),
+            F::ExecutionError => r.turn_ended(&RecordTurnEnded {
+                during_execution: true,
+                ..fact_turn_ended(TurnHow::Failed)
+            }),
             F::Exit => r.run_over(&run_ended_fact(Ending::Killed)),
             F::Stop => r.stop(&StopRun {}).unwrap_or_default(),
         };
@@ -2791,8 +2838,18 @@ fn a_one_off_requests_turn_ends_the_request_in_the_same_step_but_a_limit_does_no
     let end = last_of(e.clone(), &[F::Ended(TurnHow::Completed, &["request"], "")]);
     assert_eq!(names_of(&end), ["TurnEnded", "EndAsked", "EndBegun"]);
     assert!(matches!(&end[1], RunEvent::EndAsked(a) if a.why == Ending::Closed));
-    let limit = last_of(e, &[F::Ended(TurnHow::Limit, &[], "")]);
-    assert_eq!(names_of(&limit), ["TurnEnded"]);
+    // A limit ends the request with it, with the time that was named.
+    let limit = last_of(e.clone(), &[F::Ended(TurnHow::Limit, &[], "")]);
+    assert_eq!(names_of(&limit), ["TurnEnded", "EndAsked", "EndBegun"]);
+    assert!(
+        matches!(&limit[1], RunEvent::EndAsked(a) if a.why == Ending::Limit && a.until == ts(0))
+    );
+    let mut named = e;
+    named.push(LimitReached { until: ts(50) }.into());
+    let limit = last_of(named, &[F::Ended(TurnHow::Limit, &[], "")]);
+    assert!(
+        matches!(&limit[1], RunEvent::EndAsked(a) if a.why == Ending::Limit && a.until == ts(50))
+    );
 }
 
 #[test]
@@ -2843,4 +2900,116 @@ fn an_interrupt_posted_before_the_turn_began_asks_for_the_cut_with_that_turns_st
 fn a_hand_over_after_the_end_of_the_run_or_a_stop_goes_nowhere() {
     let e = play(idle(), &[F::Stop]);
     assert_eq!(last_of(e, &[F::Post("m", Urgency::Wake)]), vec![]);
+}
+
+// ---- what the run compares, so that the reactor keeps no names
+
+/// A launch whose session is `w.1`: its worker is `w_1`, by which a child's uuid for a message is made.
+fn session_launch() -> Launch {
+    Launch {
+        opening: Opening {
+            name: "w.1".into(),
+            ..launch().opening
+        },
+        ..launch()
+    }
+}
+
+#[test]
+fn a_child_names_a_message_by_the_uuid_it_was_given_and_the_run_compares() {
+    let start = vec![begun(session_launch()), prepared(), started()];
+    let e = play(start, &[F::Post("m1", Urgency::Wake)]);
+    assert_eq!(run(e.clone()).where_is("m1"), Some(Where::OnItsWay));
+    let begin = last_of(e.clone(), &[F::StartedNamed(&[], "m1")]);
+    assert!(matches!(&begin[0], RunEvent::TurnStarted(t) if t.took == ["m1"]));
+    let e = play(e, &[F::StartedNamed(&[], "m1")]);
+    assert_eq!(run(e.clone()).where_is("m1"), Some(Where::Taken));
+    let end = last_of(e, &[F::EndedNamed("m1")]);
+    assert!(matches!(&end[0], RunEvent::TurnEnded(t) if t.settles == ["m1"]));
+}
+
+#[test]
+fn a_turn_that_names_a_message_before_it_came_makes_the_message_known_when_it_comes() {
+    // After a clear, a turn of the new conversation names the message by its uuid before the run has it (measured 3/3).
+    let start = vec![begun(session_launch()), prepared(), started()];
+    let e = play(start, &[F::StartedNamed(&[], "m9")]);
+    let after = last_of(e, &[F::Post("m9", Urgency::Wake)]);
+    assert_eq!(after, vec![], "taken already: not posted, not written");
+}
+
+#[test]
+fn the_echo_of_a_message_joins_the_turn_that_runs_and_outside_a_turn_it_is_nothing() {
+    let e = play(idle(), &[F::Post("m1", Urgency::Wake), F::Given("m1")]);
+    // Outside a turn: the bare echo of a repeat.
+    assert_eq!(last_of(e.clone(), &[F::Echo("m1")]), vec![]);
+    let e = play(e, &[F::Started(&["m1"], "")]);
+    let e = play(e, &[F::Post("m2", Urgency::Steer), F::Given("m2")]);
+    // In a turn, of a message it has not taken: it joined.
+    let joined = last_of(e.clone(), &[F::Echo("m2")]);
+    assert!(matches!(&joined[..], [RunEvent::TurnStarted(t)] if t.took == ["m2"]));
+    let e = play(e, &[F::Echo("m2")]);
+    assert_eq!(run(e.clone()).where_is("m2"), Some(Where::Taken));
+    // Of one it has taken: a repeat, nothing.
+    assert_eq!(last_of(e, &[F::Echo("m2")]), vec![]);
+}
+
+#[test]
+fn an_execution_error_ends_as_cut_only_where_a_cut_or_a_stop_was_asked() {
+    let running = play(
+        idle(),
+        &[
+            F::Post("m1", Urgency::Wake),
+            F::Given("m1"),
+            F::Started(&["m1"], ""),
+        ],
+    );
+    let plain = last_of(running.clone(), &[F::ExecutionError]);
+    assert!(
+        matches!(&plain[0], RunEvent::TurnEnded(t) if t.how == TurnHow::Failed && !t.on_purpose)
+    );
+    let cut = play(running.clone(), &[F::Post("m2", Urgency::Interrupt)]);
+    let asked = last_of(cut, &[F::ExecutionError]);
+    assert!(matches!(&asked[0], RunEvent::TurnEnded(t) if t.how == TurnHow::Cut && t.on_purpose));
+    let stopped = play(running, &[F::Stop]);
+    let after_stop = last_of(stopped, &[F::ExecutionError]);
+    assert!(
+        matches!(&after_stop[0], RunEvent::TurnEnded(t) if t.how == TurnHow::Cut && t.on_purpose)
+    );
+}
+
+#[test]
+fn an_exit_after_a_stop_or_an_end_is_that_end_and_not_the_exit() {
+    let stopped = play(idle(), &[F::Stop]);
+    for how in [Ending::Exited, Ending::Killed, Ending::CouldNotStart] {
+        let ended = run(stopped.clone()).run_over(&run_ended_fact(how));
+        assert!(
+            matches!(&ended[..], [.., RunEvent::RunEnded(e)] if e.how == Ending::Stopped),
+            "{how:?}: {ended:?}"
+        );
+    }
+    let mut upgrading = idle();
+    upgrading.push(
+        EndAsked {
+            why: Ending::Upgrade,
+            until: ts(0),
+        }
+        .into(),
+    );
+    let ended = run(upgrading).run_over(&run_ended_fact(Ending::Exited));
+    assert!(matches!(&ended[..], [.., RunEvent::RunEnded(e)] if e.how == Ending::Upgrade));
+    // Nothing asked: an exit is an exit, and a clear is a clear.
+    let plain = run(idle()).run_over(&run_ended_fact(Ending::Exited));
+    assert!(matches!(&plain[..], [.., RunEvent::RunEnded(e)] if e.how == Ending::Exited));
+    let cleared = run(stopped).run_over(&run_ended_fact(Ending::Cleared));
+    assert!(matches!(&cleared[..], [.., RunEvent::RunEnded(e)] if e.how == Ending::Cleared));
+}
+
+#[test]
+fn an_agent_that_started_empty_says_so_for_the_policy() {
+    let mut fact = agent_fact();
+    fact.empty = true;
+    let events = run(vec![begun(launch()), prepared()]).agent_started(&fact);
+    assert!(matches!(&events[0], RunEvent::AgentStarted(a) if a.empty));
+    let events = run(vec![begun(launch()), prepared()]).agent_started(&agent_fact());
+    assert!(matches!(&events[0], RunEvent::AgentStarted(a) if !a.empty));
 }

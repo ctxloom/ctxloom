@@ -878,6 +878,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                         conversation: "c1".into(),
                         pid: 7,
                         process_started: "t".into(),
+                        empty: false,
                     })
                 }),
             )]
@@ -1000,6 +1001,7 @@ fn turn_started(run: &str, took: &'static [&'static str]) -> Msg {
             took: took.iter().map(|t| (*t).to_owned()).collect(),
             typed: String::new(),
             prompt: String::new(),
+            joins: false,
         })
     })
 }
@@ -1012,6 +1014,7 @@ fn turn_ended(run: &str, how: x::TurnHow) -> Msg {
             // What a child's `result` names: all that was handed over and no turn has answered.
             names: d.unanswered(),
             prompt: String::new(),
+            during_execution: false,
         })
     })
 }
@@ -3494,6 +3497,7 @@ fn typed(run: &str, took: &'static [&'static str], text: &'static str) -> Msg {
             took: took.iter().map(|t| (*t).to_owned()).collect(),
             typed: text.to_owned(),
             prompt: String::new(),
+            joins: false,
         })
     })
 }

@@ -341,6 +341,7 @@ impl Rig {
             .conversation("conv-1".to_owned())
             .pid(1)
             .process_started(String::new())
+            .empty(false)
             .send_with(angzarr_embedded::SendOptions::new("started").within(LIMIT))
             .await
             .expect("started");
@@ -450,6 +451,7 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
         .prompt(String::new())
+        .joins(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -459,6 +461,7 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .text("the tests pass".to_owned())
         .names(Vec::<String>::new())
         .prompt(String::new())
+        .during_execution(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
@@ -587,6 +590,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
         .prompt(String::new())
+        .joins(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -601,6 +605,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .text("the tests pass".to_owned())
         .names(Vec::<String>::new())
         .prompt(String::new())
+        .during_execution(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
@@ -841,6 +846,7 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
         .prompt(String::new())
+        .joins(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -853,6 +859,7 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .text("the tests pass".to_owned())
         .names(Vec::<String>::new())
         .prompt(String::new())
+        .during_execution(false)
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");

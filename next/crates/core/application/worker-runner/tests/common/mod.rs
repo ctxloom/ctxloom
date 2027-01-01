@@ -200,6 +200,8 @@ pub fn order(dir: &Path, at: WorkerAt, program: &str) -> StartOrder {
         goes_on: false,
         ask_wait: std::time::Duration::ZERO,
         trusted: true,
+        started_empty: false,
+        waits_out_limit: true,
     }
 }
 

@@ -102,6 +102,11 @@ impl HookSink for BodyHooks {
                     guidance.compacted.store(true, Ordering::SeqCst);
                 }
                 let cleared = heard.context_lost;
+                // What the hook says of a turn is told as it is; the run knows whether a turn runs. The session's own life (up, cleared) is
+                // the body's to tell.
+                if let Some(word) = heard.word {
+                    body.word(word);
+                }
                 if let Some(seen) = heard.seen {
                     body.observe(seen);
                 }

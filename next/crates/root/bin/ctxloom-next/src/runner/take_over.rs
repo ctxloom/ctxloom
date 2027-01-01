@@ -229,7 +229,7 @@ struct NextRun {
 
 /// What the run that goes on holds: its facts, its desk, and its hold of the agent that is there, which began with the launch of the run
 /// before, as it was kept, for the new run and the new session.
-fn driving_of(
+async fn driving_of(
     host: &Host<'_>,
     from: &Life,
     params: &Params,
@@ -252,11 +252,7 @@ fn driving_of(
         params.ask_wait,
         tokio::runtime::Handle::current(),
     ));
-    let launch = from
-        .driving
-        .launched()
-        .ok_or_else(|| failed("a typed clear", "the run that was cleared had no launch"))?;
-    let mut launch = launch.clone();
+    let (mut launch, _) = old_run_launch(from).await?;
     launch.run.clone_from(run);
     launch.conversation = conversation.to_string();
     launch.request = String::new();
@@ -271,7 +267,6 @@ fn driving_of(
         )
         .reading(Arc::clone(&from.driving.reading)),
     );
-    driving.took_over(&launch);
     let _ = hold.set(Arc::clone(&driving));
     let _ = act.set(Arc::clone(&driving));
     Ok(NextRun {
@@ -280,6 +275,34 @@ fn driving_of(
         driving,
         launch,
     })
+}
+
+/// What the run that is cleared was launched with, and the conversation that the program had then, both from the run's own record: the
+/// launch of its start, and the conversation that its agent said it was in (or the one it was taken over in, or the one it was launched
+/// to resume). The reactor keeps neither.
+async fn old_run_launch(from: &Life) -> Result<(words_v2::domain::Launch, String), Failure> {
+    let events = from.opened.events(&from.params.run).await?;
+    let begun = events
+        .iter()
+        .find_map(|e| match e {
+            run_v2::domain::RunEvent::RunBegun(b) => Some(b.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| failed("a typed clear", "the run that was cleared had no launch"))?;
+    let said = events.iter().rev().find_map(|e| match e {
+        run_v2::domain::RunEvent::AgentStarted(a) if !a.conversation.is_empty() => {
+            Some(a.conversation.clone())
+        }
+        _ => None,
+    });
+    let old = said.unwrap_or_else(|| {
+        if begun.took_over.conversation.is_empty() {
+            begun.launch.conversation.clone()
+        } else {
+            begun.took_over.conversation.clone()
+        }
+    });
+    Ok((begun.launch, old))
 }
 
 /// How long the run that goes on waits for the daemon to make its key, once the end of the run before is told: the daemon makes it as the
@@ -387,13 +410,15 @@ pub(super) async fn take_over(
         desk,
         driving,
         launch,
-    } = driving_of(host, from, &params, &opened, (&hold, &act), &conversation)?;
+    } = driving_of(host, from, &params, &opened, (&hold, &act), &conversation).await?;
     shared.door.switch(desk);
     *shared.target.lock().unwrap_or_else(PoisonError::into_inner) = Target {
         app: Arc::clone(&opened.app),
         run: run.clone(),
         driving: Arc::clone(&driving),
     };
+    // What the old run was launched to go on with and what its agent said it was in: from the old run's own record.
+    let (_, old_conversation) = old_run_launch(from).await?;
     let id = uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_OID,
         format!("{run}/begin").as_bytes(),
@@ -408,11 +433,7 @@ pub(super) async fn take_over(
             conversation: conversation.to_string(),
             // What the old run was launched to go on with; the program's id that it was started with is in the old run's own record,
             // which the successor does not read yet.
-            old_conversation: from
-                .driving
-                .launched()
-                .map(|l| l.conversation.clone())
-                .unwrap_or_default(),
+            old_conversation,
         })
         .send_with(
             angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))

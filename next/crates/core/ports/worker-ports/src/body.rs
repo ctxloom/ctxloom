@@ -61,12 +61,18 @@ pub struct StartOrder {
     /// Whether the person has agreed to the project the agent works in, as the daemon decided it for this start. Not trusted (the
     /// default of a start that does not say): the program is started without the project's own settings, by its own switch.
     pub trusted: bool,
+    /// The conversation that was to be resumed was gone or unreadable, so that the program starts with an empty one: told to the run.
+    pub started_empty: bool,
+    /// A child's program waits out a usage limit by itself: not a one-off request's, whose turn ends at the limit.
+    pub waits_out_limit: bool,
 }
 
-/// One message to give the agent. The caller has recorded it already.
+/// One message to write to the agent, in the given way. The run decided it and recorded it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HandOver {
     pub message: MessageId,
+    /// The worker whose agent it is: the program's id of the message is made from it.
+    pub worker: WorkerName,
     pub text: String,
     pub way: Way,
 }
@@ -130,31 +136,50 @@ impl From<MaybeGiven> for NotGiven {
     }
 }
 
-/// One agent, driven by the runner. Each call may run beside the others: a stop never waits for a start or a hand-over.
+/// What came of a write that was begun: waited for by whoever may wait, and never by the run's stream.
+pub struct Written(std::sync::mpsc::Receiver<Result<(), NotGiven>>);
+
+impl Written {
+    /// A write whose answer is sent on the other end.
+    pub fn pending() -> (std::sync::mpsc::Sender<Result<(), NotGiven>>, Written) {
+        let (told, heard) = std::sync::mpsc::channel();
+        (told, Written(heard))
+    }
+
+    /// A write that is over already.
+    pub fn done(result: Result<(), NotGiven>) -> Written {
+        let (told, written) = Written::pending();
+        let _ = told.send(result);
+        written
+    }
+
+    /// Waits for the answer. A writer that is gone without one wrote nothing.
+    pub fn wait(self) -> Result<(), NotGiven> {
+        self.0.recv().unwrap_or_else(|_| {
+            Err(NotGiven::NotTaken(NotTaken::new(
+                "the agent's writer is gone",
+            )))
+        })
+    }
+}
+
+/// One agent, driven by the runner. Each call may run beside the others. It holds handles and nothing else: whether a turn runs, what
+/// was given and what was taken are the run's, which decides by the program's words.
 pub trait AgentBody: Send + Sync {
     /// The ways this program can take a message; a way it lacks is lowered by `worker_rules::lowered`.
     fn ways(&self) -> &'static [Way];
     /// Whether the settings of `role` leave the program's own prompts off, as the program's adapter reads them.
     fn prompts_off(&self, role: &Role) -> bool;
-    /// Launched; that it is ready comes as a [`Seen`](crate::Seen).
+    /// Launched; that it is ready comes as a [`Seen`](crate::Seen). Returns when the process is born or the start failed.
     fn start(&self, order: StartOrder) -> Result<(), StartError>;
-    /// Returns when the body can take a hand-over; the runner asks the run for the next one only then, so that what is posted
-    /// while the body cannot take one is decided on together, by urgency, when it can. The default can always.
-    fn ready_for_hand_over(&self) {}
-    /// The run decided to hand these over (the one that is about to be, and those that its decision hands over after it): called
-    /// before the first of them, so that a turn of the agent that ends before the others are looked at is known to go on for them.
-    /// Each is then handed over by `hand_over`, which may refuse it. The default knows nothing of it.
-    fn will_hand_over(&self, _messages: &[MessageId]) {}
-    /// The conversation holds this message already and has not answered it: the agent has it, and the end of its turn answers it. It is
-    /// not given again. Called when the run hands it over and its program's record has been looked at. The default knows nothing of it.
-    fn holds_already(&self, _message: &MessageId) {}
-    /// The run decided to hand this message over and will not: the conversation holds it already, and either a turn answered it, or no
-    /// turn goes on with it (the agent was not told to go on by itself). It was named by `will_hand_over`; whatever the body noted of it
-    /// is forgotten, so that no turn goes on for it for ever. The default knows nothing of it.
-    fn not_handed(&self, _message: &MessageId) {}
-    /// `Ok`: the agent has the message, once (the same message handed over again is `Ok` too and is not given again).
-    /// `Err(NotGiven::NotTaken)`: certainly not given. `Err(NotGiven::MaybeGiven)`: perhaps given, never offered as new.
-    fn hand_over(&self, given: HandOver) -> Result<(), NotGiven>;
+    /// Begins to write the text under the message's own id in the given way, and returns at once: the writes go in the order in which they
+    /// were begun, whether a text or an interrupt, and what came of this one is [`Written::wait`]'s. `Ok`: the program has the text (the same
+    /// id written again is no second turn of the program's). `Err(NotGiven::NotTaken)`: certainly not written. `Err(NotGiven::MaybeGiven)`:
+    /// perhaps written.
+    fn hand_over(&self, given: HandOver) -> Written;
+    /// Asks the program to cut the turn that runs: one write, nothing waited for. What comes of it is the turn's end, as a word of the
+    /// program's. A second one meets an idle program and does nothing.
+    fn interrupt(&self) -> Written;
     /// Returns when the agent has exited, everything it started has been killed (the system may take a moment more to finish
     /// the dying of one that is not the agent's own) and the record has answered that it is over, so that the caller may end
     /// its program next. A record that hangs is not waited for without end.

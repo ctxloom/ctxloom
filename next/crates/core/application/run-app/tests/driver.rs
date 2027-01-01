@@ -18,7 +18,7 @@ use angzarr_embedded::{Payload as _, Registry};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
-use run_app::{Desk, Driving, Facts, Setting};
+use run_app::{Desk, Driving, DrivingSetting, Facts};
 use run_v2::default_run::DefaultRun;
 use run_v2::domain::{AskHow, RunClient, RunEvent, RunRoot};
 use test_dir::TestDir;
@@ -65,12 +65,12 @@ struct FakeBody {
     runtime: OnceLock<tokio::runtime::Handle>,
     started: Mutex<Vec<StartOrder>>,
     handed: Mutex<Vec<HandOver>>,
-    /// What the conversation was found to hold already and not to have answered.
-    holds: Mutex<Vec<String>>,
-    /// What the run decided to hand over and gave up, as the body is told.
-    let_go: Mutex<Vec<String>>,
     answers: Mutex<Vec<Result<(), NotGiven>>>,
     stops: AtomicUsize,
+    /// The interrupts that were asked for.
+    cuts: AtomicUsize,
+    /// An agent that was started by another run of this process is there.
+    there: std::sync::atomic::AtomicBool,
     /// The start waits for the test to let it go.
     hold_start: Mutex<bool>,
     released: Condvar,
@@ -139,28 +139,30 @@ impl AgentBody for FakeBody {
                 started: "t".to_owned(),
                 place: String::new(),
             },
+            empty: false,
         });
         Ok(())
     }
-    fn holds_already(&self, message: &worker_ports::MessageId) {
-        self.holds.lock().unwrap().push(message.to_string());
-        self.ring();
-    }
-    fn not_handed(&self, message: &worker_ports::MessageId) {
-        self.let_go.lock().unwrap().push(message.to_string());
-        self.ring();
-    }
-    fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
+    fn hand_over(&self, given: HandOver) -> worker_ports::Written {
         self.handed.lock().unwrap().push(given);
         self.ring();
         let mut answers = self.answers.lock().unwrap();
-        if answers.is_empty() {
+        worker_ports::Written::done(if answers.is_empty() {
             Ok(())
         } else {
             answers.remove(0)
-        }
+        })
+    }
+    fn interrupt(&self) -> worker_ports::Written {
+        self.cuts.fetch_add(1, Ordering::SeqCst);
+        self.ring();
+        worker_ports::Written::done(Ok(()))
     }
     fn stop(&self, _: Duration) {
+        // An agent that was never started has nothing to end, as the real body's stop finds none.
+        if self.started() == 0 && !self.there.load(Ordering::SeqCst) {
+            return;
+        }
         self.stops.fetch_add(1, Ordering::SeqCst);
         self.tell(Seen::AgentExited {
             code: Some(0),
@@ -311,7 +313,7 @@ async fn rig_of(
         body.clone(),
         facts,
         desk,
-        Setting {
+        DrivingSetting {
             worker: WorkerName::from("call-1"),
             at,
             door: DoorAddress::new("http://127.0.0.1:1", "r.not-a-secret"),
@@ -324,10 +326,10 @@ async fn rig_of(
         driving = driving.reading(reading);
     }
     let driving = Arc::new(driving);
+    // A process that did not begin the run has no hold for its reactor.
     if began {
-        driving.began();
+        let _ = cell.set(Arc::clone(&driving));
     }
-    let _ = cell.set(Arc::clone(&driving));
     Rig {
         _dir: dir,
         app,
@@ -421,14 +423,18 @@ async fn a_run_that_begins_is_prepared_started_given_its_text_and_ended_when_its
     // The program takes the text, answers it, and its turn ends: the one-off request is answered, and the run ends.
     rig.body
         .said(Seen::TurnStarted {
-            messages: vec![worker_ports::MessageId::from("call-1")],
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
+            joins: false,
         })
         .await;
     rig.body
         .said(Seen::TurnEnded {
-            messages: vec![worker_ports::MessageId::from("call-1")],
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
             how: TurnEnd::Answered,
             text: "the tests pass".to_owned(),
+            during_execution: false,
         })
         .await;
     let events = rig.until_over().await;
@@ -508,26 +514,22 @@ async fn a_process_that_did_not_begin_the_run_acts_in_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_before_the_agent_is_started_ends_the_run_with_nothing_to_end() {
+async fn a_stop_that_came_before_the_run_began_ends_it_as_soon_as_it_has_and_no_agent_is_started() {
     let rig = rig("driver-stop-first", true).await;
     rig.client()
         .stop_run(root())
         .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([3; 16])).within(LIMIT))
         .await
         .expect("stopped");
-    let events = rig.until_over().await;
-    assert_eq!(names(&events), ["StopAsked", "RunEnded"], "{events:?}");
-    // The begin that comes after is refused, and nothing is started.
-    let begun = rig
-        .client()
-        .begin_run(root())
-        .launch(launch())
-        .took_over(run_v2::domain::TookOver::default())
-        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
-        .await
-        .expect("answered");
-    assert!(matches!(begun, angzarr_embedded::Answer::Refused(_)));
     rig.app.quiet().await;
+    // The begin that comes after ends at once, as stopped: the program is not started for it.
+    rig.begin(1).await;
+    let events = rig.until_over().await;
+    assert_eq!(
+        names(&events),
+        ["StopAsked", "RunBegun", "RunEnded"],
+        "{events:?}"
+    );
     assert_eq!(rig.body.started(), 0);
     assert_eq!(rig.body.stops.load(Ordering::SeqCst), 0);
 }
@@ -541,7 +543,9 @@ async fn a_stop_in_a_turn_ends_the_agent_once_and_the_run_as_stopped() {
     rig.until(|events| count(events, "MessageGiven") == 1).await;
     rig.body
         .said(Seen::TurnStarted {
-            messages: vec![worker_ports::MessageId::from("call-1")],
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
+            joins: false,
         })
         .await;
     for n in [4, 5] {
@@ -568,8 +572,10 @@ async fn a_stop_in_a_turn_ends_the_agent_once_and_the_run_as_stopped() {
     assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
 }
 
+/// The start is what the reactor waits for: a stop that is recorded while it is held is acted on when the process is born, and then
+/// the agent is ended (it is never left running in a run that was stopped).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_does_not_wait_for_a_start_that_hangs() {
+async fn a_stop_that_comes_while_the_start_is_held_ends_the_agent_once_it_is_born() {
     let rig = rig("driver-stop-hung-start", true).await;
     *rig.body.hold_start.lock().unwrap() = true;
     rig.begin(1).await;
@@ -579,11 +585,21 @@ async fn a_stop_does_not_wait_for_a_start_that_hangs() {
         .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([4; 16])).within(LIMIT))
         .await
         .expect("stopped");
+    assert_eq!(
+        rig.body.stops.load(Ordering::SeqCst),
+        0,
+        "not before it is born"
+    );
+    *rig.body.hold_start.lock().unwrap() = false;
+    rig.body.released.notify_all();
     rig.body.wait("the agent is ended", |b| {
         b.stops.load(Ordering::SeqCst) == 1
     });
-    *rig.body.hold_start.lock().unwrap() = false;
-    rig.body.released.notify_all();
+    let events = rig.until_over().await;
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    assert_eq!(ended.how, Ending::Stopped);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -682,9 +698,11 @@ async fn started_and_given_by(name: &str, one_off: bool) -> Rig {
 
 fn turn(rig_text: &str) -> Seen {
     Seen::TurnEnded {
-        messages: vec![worker_ports::MessageId::from("call-1")],
+        names: vec!["call-1".to_owned()],
+        prompt: String::new(),
         how: TurnEnd::Failed(rig_text.to_owned()),
         text: String::new(),
+        during_execution: false,
     }
 }
 
@@ -693,14 +711,26 @@ async fn a_turn_that_was_cut_is_recorded_as_cut_and_settles_nothing() {
     let rig = started_and_given("driver-cut").await;
     rig.body
         .said(Seen::TurnStarted {
-            messages: vec![worker_ports::MessageId::from("call-1")],
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
+            joins: false,
         })
         .await;
     rig.body
         .said(Seen::TurnEnded {
-            messages: vec![worker_ports::MessageId::from("call-1")],
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
             how: TurnEnd::Cut,
             text: String::new(),
+            during_execution: false,
+        })
+        .await;
+    // A cut that nobody asked for is the death of the program: its exit ends the run.
+    rig.body
+        .said(Seen::AgentExited {
+            code: None,
+            signal: Some(9),
+            detail: String::new(),
         })
         .await;
     let events = rig.until_over().await;
@@ -718,7 +748,9 @@ async fn a_turn_that_failed_has_its_own_word_and_its_reason_and_answers_nothing(
     let rig = started_and_given("driver-failed").await;
     rig.body
         .said(Seen::TurnStarted {
-            messages: vec![worker_ports::MessageId::from("call-1")],
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
+            joins: false,
         })
         .await;
     rig.body.said(turn("the provider said no")).await;
@@ -736,31 +768,33 @@ async fn a_turn_that_failed_has_its_own_word_and_its_reason_and_answers_nothing(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_limit_notice_without_a_time_keeps_the_time_that_was_named_and_the_exit_that_follows_is_the_limits(
-) {
+async fn a_one_off_request_whose_turn_ended_at_the_limit_ends_with_it_and_the_time_that_was_named()
+{
     let rig = started_and_given("driver-limit").await;
     let at = worker_rules::At::from_unix(Duration::from_secs(4_000_000_000));
+    rig.body.said(Seen::LimitReached { until: Some(at) }).await;
+    // The turn's end tells the limit again, and names no time: the run has the one that was named.
+    rig.body.said(Seen::LimitReached { until: None }).await;
     rig.body
-        .said(Seen::LimitReached {
-            until: Some(at),
-            waits_by_itself: false,
+        .said(Seen::TurnStarted {
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
+            joins: false,
         })
         .await;
-    // The turn's end tells the limit again, and names no time.
     rig.body
-        .said(Seen::LimitReached {
-            until: None,
-            waits_by_itself: false,
+        .said(Seen::TurnEnded {
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
+            how: TurnEnd::Limit,
+            text: "the limit".to_owned(),
+            during_execution: false,
         })
         .await;
-    // The program is gone before the reactor has heard of the end that was asked.
-    rig.body
-        .said(Seen::AgentExited {
-            code: Some(0),
-            signal: None,
-            detail: String::new(),
-        })
-        .await;
+    // The run asks for the end, and the reactor ends the program, whose exit the run knows for the limit's.
+    rig.body.wait("the agent is ended", |b| {
+        b.stops.load(Ordering::SeqCst) == 1
+    });
     let events = rig.until_over().await;
     let Some(RunEvent::RunEnded(ended)) = events.last() else {
         panic!("not ended")
@@ -773,18 +807,64 @@ async fn a_limit_notice_without_a_time_keeps_the_time_that_was_named_and_the_exi
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_that_the_agent_refused_is_offered_again_when_it_next_takes_a_prompt() {
-    let rig = rig("driver-refused", true).await;
+async fn a_message_that_the_agent_refused_is_offered_again_after_the_next_turns_end() {
+    // A child's run, not a one-off request's: its turn's end does not end the run.
+    let rig = rig_of("driver-refused", true, None, WorkerAt::Pipes, false).await;
     rig.body
         .answers
         .lock()
         .unwrap()
         .push(Err(NotGiven::NotTaken(worker_ports::NotTaken::new("busy"))));
-    rig.begin(1).await;
+    rig.client()
+        .begin_run(root())
+        .launch(Launch {
+            request: String::new(),
+            opening: Opening {
+                kind: Kind::Child,
+                ..opening()
+            },
+            ..launch()
+        })
+        .took_over(run_v2::domain::TookOver::default())
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
+        .await
+        .expect("begun");
+    rig.until(|events| count(events, "AgentStarted") == 1).await;
+    rig.client()
+        .post_message(root())
+        .items(vec![words_v2::domain::Item {
+            id: "m1".to_owned(),
+            text: "words".to_owned(),
+            urgency: words_v2::domain::Urgency::Wake,
+            guidance: false,
+            from: "boss".to_owned(),
+            accepted: angzarr_embedded::Timestamp::constant(2, 0),
+            passed_before: false,
+        }])
+        .run(RUN.to_owned())
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
+        .await
+        .expect("posted");
     rig.until(|events| count(events, "MessageNotTaken") == 1)
         .await;
     assert_eq!(rig.body.handed.lock().unwrap().len(), 1);
-    rig.body.said(Seen::TurnStarted { messages: vec![] }).await;
+    // A turn of the program's own begins and ends: what it refused is offered again.
+    rig.body
+        .said(Seen::TurnStarted {
+            names: vec![],
+            prompt: String::new(),
+            joins: false,
+        })
+        .await;
+    rig.body
+        .said(Seen::TurnEnded {
+            names: vec![],
+            prompt: String::new(),
+            how: TurnEnd::Answered,
+            text: String::new(),
+            during_execution: false,
+        })
+        .await;
     rig.body.wait("it is offered again", |b| {
         b.handed.lock().unwrap().len() == 2
     });
@@ -853,10 +933,12 @@ async fn a_run_that_was_lost_in_a_turn_has_the_turn_cut_and_ends_as_lost() {
     let rig = started_and_given("driver-lost").await;
     rig.body
         .said(Seen::TurnStarted {
-            messages: vec![worker_ports::MessageId::from("call-1")],
+            names: vec!["call-1".to_owned()],
+            prompt: String::new(),
+            joins: false,
         })
         .await;
-    rig.driving.facts.lost(true).await.expect("told");
+    rig.driving.facts.lost().await.expect("told");
     let events = rig.until_over().await;
     let Some(RunEvent::RunEnded(ended)) = events.last() else {
         panic!("not ended")
@@ -907,7 +989,7 @@ async fn an_ask_waits_the_time_that_the_start_was_judged_with() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_that_took_over_starts_no_agent_and_its_stop_ends_the_one_that_is_there() {
     let rig = rig("took-over", true).await;
-    rig.driving.took_over(&launch());
+    rig.body.there.store(true, Ordering::SeqCst);
     rig.client()
         .begin_run(root())
         .launch(launch())
@@ -1050,7 +1132,7 @@ impl run_app::Reading for Looking {
     fn differs(&self, _: &Launch) -> Vec<String> {
         Vec::new()
     }
-    fn holds(&self, _: &Launch, _: &str) -> run_app::Held {
+    fn holds(&self, _: &str, _: &str, _: &str) -> run_app::Held {
         run_app::Held {
             held: self.held,
             answered: self.answered,
@@ -1070,6 +1152,7 @@ async fn passed_before_and(name: &str, held: bool, answered: bool, goes_on: bool
         .begin_run(root())
         .launch(Launch {
             resumes_cut_turn: goes_on,
+            conversation: "conv-0".to_owned(),
             ..launch()
         })
         .took_over(run_v2::domain::TookOver::default())
@@ -1103,7 +1186,6 @@ async fn a_message_that_the_conversation_does_not_hold_is_given_as_new() {
     rig.body
         .wait("m2 is given", |b| b.handed.lock().unwrap().len() == 2);
     let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
-    assert!(rig.body.holds.lock().unwrap().is_empty());
     assert!(matches!(
         events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
         Some(g) if !g.held && !g.answered
@@ -1116,11 +1198,6 @@ async fn a_message_that_the_conversation_holds_and_has_not_answered_is_not_given
     let rig = with_a_message_passed_before("driver-look-held", true, false).await;
     let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
     assert_eq!(rig.body.handed.lock().unwrap().len(), 1, "only the request");
-    assert_eq!(
-        *rig.body.holds.lock().unwrap(),
-        ["m2"],
-        "the body notes what the agent holds"
-    );
     assert!(matches!(
         events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
         Some(g) if g.held && !g.answered && g.id.is_empty()
@@ -1133,10 +1210,6 @@ async fn a_message_that_the_conversation_holds_and_has_answered_is_reported_answ
     let rig = with_a_message_passed_before("driver-look-answered", true, true).await;
     let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
     assert_eq!(rig.body.handed.lock().unwrap().len(), 1);
-    assert!(rig.body.holds.lock().unwrap().is_empty());
-    // The body is told that nothing will be handed over: what it noted when the run decided is let go, or every turn that ends goes
-    // on for it for ever.
-    assert_eq!(*rig.body.let_go.lock().unwrap(), ["m2"]);
     assert!(matches!(
         events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
         Some(g) if g.held && g.answered && g.id == "m2" && g.run == RUN
@@ -1151,10 +1224,84 @@ async fn a_message_that_the_conversation_holds_without_a_turn_to_go_on_with_is_n
     let rig = passed_before_and("driver-look-held-waits", true, false, false).await;
     let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
     assert_eq!(rig.body.handed.lock().unwrap().len(), 1, "not given again");
-    assert!(rig.body.holds.lock().unwrap().is_empty());
-    assert_eq!(*rig.body.let_go.lock().unwrap(), ["m2"]);
     assert!(matches!(
         events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
         Some(g) if g.held && !g.answered
     ));
+}
+
+/// An interrupt that waits for a running turn is written as the cut, once, in its place among the writes; the turn's end, which is the
+/// program's word, hands the message over.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupt_that_waits_for_a_running_turn_is_written_as_the_cut_and_the_turns_end_hands_it_over(
+) {
+    let rig = rig_of("driver-cut-asked", true, None, WorkerAt::Pipes, false).await;
+    rig.client()
+        .begin_run(root())
+        .launch(Launch {
+            request: String::new(),
+            ways: vec![
+                words_v2::domain::Urgency::Interrupt,
+                words_v2::domain::Urgency::Wake,
+            ],
+            opening: Opening {
+                kind: Kind::Child,
+                ..opening()
+            },
+            ..launch()
+        })
+        .took_over(run_v2::domain::TookOver::default())
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
+        .await
+        .expect("begun");
+    rig.until(|events| count(events, "AgentStarted") == 1).await;
+    let post = |id: &str, urgency, n: u8| {
+        let item = words_v2::domain::Item {
+            id: id.to_owned(),
+            text: format!("words of {id}"),
+            urgency,
+            guidance: false,
+            from: "boss".to_owned(),
+            accepted: angzarr_embedded::Timestamp::constant(i64::from(n), 0),
+            passed_before: false,
+        };
+        rig.client()
+            .post_message(root())
+            .items(vec![item])
+            .run(RUN.to_owned())
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([n; 16])).within(LIMIT))
+    };
+    post("m1", words_v2::domain::Urgency::Wake, 20)
+        .await
+        .expect("posted");
+    rig.until(|events| count(events, "MessageGiven") == 1).await;
+    rig.body
+        .said(Seen::TurnStarted {
+            names: vec!["m1".to_owned()],
+            prompt: String::new(),
+            joins: false,
+        })
+        .await;
+    post("m2", words_v2::domain::Urgency::Interrupt, 21)
+        .await
+        .expect("posted");
+    rig.body
+        .wait("the cut is written", |b| b.cuts.load(Ordering::SeqCst) == 1);
+    assert_eq!(
+        rig.body.handed.lock().unwrap().len(),
+        1,
+        "m2 waits for the end"
+    );
+    rig.body
+        .said(Seen::TurnEnded {
+            names: vec![],
+            prompt: String::new(),
+            how: TurnEnd::Cut,
+            text: String::new(),
+            during_execution: false,
+        })
+        .await;
+    rig.body
+        .wait("m2 is written", |b| b.handed.lock().unwrap().len() == 2);
+    assert_eq!(rig.body.cuts.load(Ordering::SeqCst), 1);
 }

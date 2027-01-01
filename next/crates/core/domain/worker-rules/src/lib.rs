@@ -16,8 +16,8 @@ mod wire;
 pub use at::At;
 pub use follow::{follows, wakes_stopped, Cut, Follow, Sender, WorkerKind};
 pub use ids::{
-    call_command, check_name, run_id, run_number, run_root, run_worker, session_of, session_root,
-    worker_root, BadName,
+    call_command, check_name, program_id, run_id, run_number, run_root, run_worker, session_of,
+    session_root, worker_root, BadName,
 };
 pub use mailbox::{Accepted, Mailbox, Offer, Turn};
 pub use patience::{Next, Patience};

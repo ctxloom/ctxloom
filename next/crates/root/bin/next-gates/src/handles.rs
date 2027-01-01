@@ -9,19 +9,53 @@
 //! its own fields are handles too (`listed_findings`). Like the rest of this crate it is a scan by shape, with no parser, and it errs
 //! loud: what it cannot place is a finding.
 //!
-//! **Not switched on for the tree yet.** The check is built and proved with fixtures, and the reactor that runs today must be red by it
-//! (the test over `DefaultAgentDriver`); the tree is held to it when the reactor and the body are made in one go (unit 4).
+//! **Switched on for the tree** (unit 4 of the reactor without a ledger): the reactor that holds the agent, `DefaultAgentDriver`, is held to
+//! `next/gates/handles.txt` and to the exceptions in `next/gates/handles.exceptions`, which only shrink.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::handlers::Source;
 use crate::scan::{balanced, blank, impls_of, struct_fields, word_positions, words};
 
-/// One line of `next/gates/handles.txt`: the type, and what outside the program it holds.
+/// One line of `next/gates/handles.txt`: the type, and what outside the program it holds. A line whose words begin with `fixed:` names a
+/// type of values that are given when the reactor is made and never changed (its settings, the identity of a process): it is no handle, but
+/// nothing in it can change either, which the check looks at: no lock, cell, atomic, channel or notifier inside it, through every type of our
+/// own that it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Handle {
     pub name: String,
     pub what: String,
+}
+
+impl Handle {
+    /// A type of values that never change, and not a handle.
+    pub fn is_fixed(&self) -> bool {
+        self.what.starts_with(FIXED)
+    }
+}
+
+/// How a line of the file says that a type is fixed.
+pub const FIXED: &str = "fixed:";
+
+/// The words of what can change behind a shared reference: a type that holds one is no fixed type.
+const CHANGES: [&str; 13] = [
+    "Mutex",
+    "RwLock",
+    "RefCell",
+    "Cell",
+    "OnceCell",
+    "OnceLock",
+    "Condvar",
+    "Barrier",
+    "Sender",
+    "Receiver",
+    "Notify",
+    "Semaphore",
+    "LazyLock",
+];
+
+fn changes(word: &str) -> bool {
+    CHANGES.contains(&word) || word.starts_with("Atomic")
 }
 
 /// The file's lines: `type | what outside it holds`. Blank lines and lines that begin with `#` say nothing.
@@ -168,6 +202,10 @@ struct Walk<'a> {
     start: &'a str,
     ws: &'a Workspace,
     handles: &'a BTreeSet<String>,
+    /// The types that are fixed: values given once.
+    fixed: &'a BTreeSet<String>,
+    /// How many fixed types the walk is inside of: there, a number, a text or an id is a value, and only what can change is a finding.
+    inside_fixed: usize,
     seen: BTreeSet<String>,
     found: BTreeMap<String, String>,
 }
@@ -195,7 +233,9 @@ impl Walk<'_> {
 
     fn word(&mut self, word: &str, owner: &str, path: &mut Vec<String>) {
         if PRIMITIVES.contains(&word) {
-            self.finding(word, owner, path);
+            if self.inside_fixed == 0 {
+                self.finding(word, owner, path);
+            }
             return;
         }
         if !word.chars().next().is_some_and(char::is_uppercase)
@@ -204,8 +244,16 @@ impl Walk<'_> {
         {
             return;
         }
+        if self.inside_fixed > 0 && changes(word) {
+            self.finding(word, owner, path);
+            return;
+        }
         if !self.seen.insert(word.to_owned()) {
             return;
+        }
+        let fixed = self.fixed.contains(word);
+        if fixed {
+            self.inside_fixed += 1;
         }
         path.push(word.to_owned());
         if let Some(inside) = self.ws.struct_fields(word) {
@@ -220,25 +268,45 @@ impl Walk<'_> {
             for implementor in self.ws.implementors(word) {
                 self.word(&implementor, word, path);
             }
-        } else {
-            self.finding(word, owner, path);
+        } else if self.inside_fixed == 0 || fixed {
+            // Not ours and not listed, and no value that is given once: a listed fixed type that is not ours (a number of the system's, an
+            // id) is a value all the same.
+            if !fixed {
+                self.finding(word, owner, path);
+            }
         }
+        // A word that is not ours, inside a fixed type, is a value (a text, an id, a duration); what can change was looked for above.
         path.pop();
+        if fixed {
+            self.inside_fixed -= 1;
+        }
     }
 }
 
 /// The findings for the reactor whose type is `reactor`: everything it can reach that is not a handle. `sources` are the non-test
-/// sources of the whole workspace; `handles` are the names that `next/gates/handles.txt` lists.
+/// sources of the whole workspace; `handles` are the names that `next/gates/handles.txt` lists as handles.
 pub fn state_findings(
     reactor: &str,
     sources: &[Source],
     handles: &BTreeSet<String>,
+) -> BTreeMap<String, String> {
+    state_findings_with(reactor, sources, handles, &BTreeSet::new())
+}
+
+/// [`state_findings`], with the names that the file lists as fixed: values that are given once.
+pub fn state_findings_with(
+    reactor: &str,
+    sources: &[Source],
+    handles: &BTreeSet<String>,
+    fixed: &BTreeSet<String>,
 ) -> BTreeMap<String, String> {
     let ws = Workspace::of(sources);
     let mut walk = Walk {
         start: reactor,
         ws: &ws,
         handles,
+        fixed,
+        inside_fixed: 0,
         seen: BTreeSet::from([reactor.to_owned()]),
         found: BTreeMap::new(),
     };
@@ -254,20 +322,40 @@ pub fn state_findings(
     walk.found
 }
 
-/// A type of our own that the list names is a handle only if its own fields are handles too: the findings for each such type.
+/// A type of our own that the list names is a handle only if its own fields are handles too, and a fixed one only if nothing in it can
+/// change: the findings for each such type.
 pub fn listed_findings(sources: &[Source], handles: &BTreeSet<String>) -> BTreeMap<String, String> {
+    listed_findings_with(sources, handles, &BTreeSet::new(), handles)
+}
+
+/// [`listed_findings`], with the names that the file lists as fixed, and `look_into`: the listed names of which a type of ours is looked
+/// into (not a port, and not a type of the standard library, which the file names by its word).
+pub fn listed_findings_with(
+    sources: &[Source],
+    handles: &BTreeSet<String>,
+    fixed: &BTreeSet<String>,
+    look_into: &BTreeSet<String>,
+) -> BTreeMap<String, String> {
     let ws = Workspace::of(sources);
     let mut found = BTreeMap::new();
-    for name in handles {
+    for name in handles
+        .iter()
+        .chain(fixed)
+        .filter(|n| look_into.contains(*n))
+    {
         let Some(fields) = ws.struct_fields(name) else {
             continue;
         };
+        let is_fixed = fixed.contains(name);
         // The type itself is not looked into as a handle: its fields are.
         let without: BTreeSet<String> = handles.iter().filter(|h| *h != name).cloned().collect();
+        let others: BTreeSet<String> = fixed.iter().filter(|f| *f != name).cloned().collect();
         let mut walk = Walk {
             start: name,
             ws: &ws,
             handles: &without,
+            fixed: &others,
+            inside_fixed: usize::from(is_fixed),
             seen: BTreeSet::from([name.clone()]),
             found: BTreeMap::new(),
         };

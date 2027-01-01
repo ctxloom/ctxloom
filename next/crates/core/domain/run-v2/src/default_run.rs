@@ -64,6 +64,10 @@ pub enum Where {
 pub struct DefaultRun {
     /// The run's own name, from its launch.
     name: String,
+    /// The folder the agent works in: where the conversations that a message may be held in are found.
+    directory: String,
+    /// The worker as the program's ids are made with it: the session's name with its dot made an underscore.
+    worker: String,
     /// The launch, kept from RunBegun until RunPrepared carries it on for the reactor, which has no fold; then let go.
     launch: Option<words_v2::domain::Launch>,
     begun: bool,
@@ -165,11 +169,17 @@ impl Tx {
         if !look.is_empty() {
             item.passed_before = true;
         }
+        let directory = if look.is_empty() {
+            String::new()
+        } else {
+            self.state.directory.clone()
+        };
         self.push(MessageHandedOver {
             item,
             way,
             call: call.to_owned(),
             look,
+            directory,
         });
     }
 
@@ -279,6 +289,24 @@ impl DefaultRun {
             }
             RunEvent::RunEnded(_) => self.over = true,
         }
+    }
+
+    /// The id of the message that the program's `name` stands for, if the run has it: a child names a message by its uuid, made of the
+    /// worker and the id (`worker_rules::program_id`). A name that no message of the run has stays as it is.
+    fn canon(&self, name: &str) -> String {
+        self.begin
+            .keys()
+            .find(|id| worker_rules::program_id(&self.worker, id) == name)
+            .cloned()
+            .unwrap_or_else(|| name.to_owned())
+    }
+
+    /// Whether the run has this message already, by its id or by the uuid that a turn named it by before it came.
+    fn knows(&self, id: &str) -> bool {
+        self.seen.contains(id)
+            || self
+                .seen
+                .contains(&worker_rules::program_id(&self.worker, id))
     }
 
     /// Whether a turn runs, as the program has said.
@@ -514,6 +542,8 @@ impl DefaultRun {
         // A run that took over is prepared already: no RunPrepared comes to carry the launch on.
         self.launch = (e.took_over == TookOver::default()).then(|| e.launch.clone());
         self.name = e.launch.run.clone();
+        self.worker = e.launch.opening.name.replace('.', "_");
+        self.directory.clone_from(&e.launch.opening.directory);
         self.ways = e.launch.ways.clone();
         self.model = e.launch.model.clone();
         self.effort = e.launch.effort.clone();
@@ -673,6 +703,11 @@ impl DefaultRun {
         // An end that was asked for, and a word that says only "lost" or "killed": the run knows why it was to end.
         let how = match (how, &self.ending) {
             (Ending::RunnerLost | Ending::Killed, Some(asked)) => asked.why,
+            // The program's own exit, or a start that was overtaken, after a stop or an end that was asked: it is that end.
+            (Ending::Exited | Ending::CouldNotStart, Some(asked)) => asked.why,
+            (Ending::Exited | Ending::Killed | Ending::CouldNotStart, None) if self.stopping => {
+                Ending::Stopped
+            }
             (how, _) => how,
         };
         RunEnded {
@@ -738,8 +773,7 @@ impl DefaultRun {
         }
     }
 
-    /// Whether a turn runs, for the run's own tests.
-    #[cfg(any(test, feature = "test-support"))]
+    /// Whether a turn runs, as the program has said.
     pub fn turn_is_running(&self) -> bool {
         self.turn_runs()
     }
@@ -796,7 +830,7 @@ impl DefaultRun {
         let mut tx = Tx::new(self);
         for item in &cmd.items {
             // A message whose id the run knows, also because a turn has named it, records nothing.
-            if tx.state.seen.contains(&item.id) {
+            if tx.state.knows(&item.id) {
                 continue;
             }
             // Would it go at once? Ask a copy in which it waits.
@@ -973,6 +1007,7 @@ impl DefaultRun {
             conversation: fact.conversation.clone(),
             pid: fact.pid,
             process_started: fact.process_started.clone(),
+            empty: fact.empty,
         });
         tx.hand_over("");
         tx.done()
@@ -1035,10 +1070,21 @@ impl DefaultRun {
         if !self.live() {
             return Vec::new();
         }
+        // What the program names is compared with what the run has: a child names a message by its uuid.
+        let mut took: Vec<String> = fact.took.iter().map(|n| self.canon(n)).collect();
+        if fact.joins {
+            // The echo of a message: in a turn, of one that no turn has taken, it joined; outside a turn it is the bare echo of a repeat.
+            if !self.turn_runs() {
+                return Vec::new();
+            }
+            took.retain(|id| !self.running.iter().any(|r| r.took.contains(id)));
+            if took.is_empty() {
+                return Vec::new();
+            }
+        }
         // The first words: what the person typed, or else the beginning of the message that the turn took.
         let words = if fact.typed.is_empty() {
-            fact.took
-                .iter()
+            took.iter()
                 .find_map(|id| self.begin.get(id))
                 .cloned()
                 .unwrap_or_default()
@@ -1058,7 +1104,7 @@ impl DefaultRun {
         tx.push(TurnStarted {
             run: self.name.clone(),
             turn,
-            took: fact.took.clone(),
+            took,
             typed: fact.typed.clone(),
             beginning: if first_words { words } else { String::new() },
             prompt: fact.prompt.clone(),
@@ -1079,25 +1125,46 @@ impl DefaultRun {
             return Vec::new();
         };
         let mut tx = Tx::new(self);
-        tx.push(self.turn_end(fact.how, &fact.text, &fact.names, &fact.prompt, ended));
+        // A turn that was asked to be cut (or the run to stop) and ended in an execution error was cut; else it failed.
+        let how = if fact.during_execution
+            && fact.how == TurnHow::Failed
+            && (self.cut_asked || self.stopping)
+        {
+            TurnHow::Cut
+        } else {
+            fact.how
+        };
+        let names: Vec<String> = fact.names.iter().map(|n| self.canon(n)).collect();
+        tx.push(self.turn_end(how, &fact.text, &names, &fact.prompt, ended));
         tx.close_asks();
         if !tx.state.turn_runs() {
             // A one-off request has the one turn: its end is the request's. A limit ends it by itself, with its own time, and a cut is
             // the end of the run, which is on its way.
             let closes = self.one_off
-                && !matches!(fact.how, TurnHow::Limit | TurnHow::Cut)
+                && !matches!(how, TurnHow::Limit | TurnHow::Cut)
                 && !self.stopping
                 && self.ending.is_none();
+            // A one-off request's program does not wait out a usage limit: its turn ended at it, and the run ends with it, with the time
+            // that was named, if any.
+            let ends_at_limit =
+                self.one_off && how == TurnHow::Limit && !self.stopping && self.ending.is_none();
             if closes {
                 tx.push(EndAsked {
                     why: Ending::Closed,
                     until: angzarr_embedded::Timestamp::UNIX_EPOCH,
                 });
+            } else if ends_at_limit {
+                tx.push(EndAsked {
+                    why: Ending::Limit,
+                    until: self
+                        .limit_until
+                        .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
+                });
             }
             tx.begin_end_if_due();
             // After a turn's end the next message goes, also after a failed one; not after a limit (the fold holds it), and not after a
             // cut that nobody asked for, which is the death of the program: its exit ends the run.
-            if fact.how != TurnHow::Cut || self.cut_asked {
+            if how != TurnHow::Cut || self.cut_asked {
                 tx.hand_over("");
             }
         }

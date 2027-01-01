@@ -19,7 +19,7 @@ mod worker_door;
 
 pub use body::{
     AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, StartError, StartOrder,
-    WorkerAt, PROTOCOL,
+    WorkerAt, Written, PROTOCOL,
 };
 pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, RunDoor, Tool, ToolAnswer, WorkerInfo};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};

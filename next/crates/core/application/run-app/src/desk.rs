@@ -44,7 +44,7 @@ pub enum Unasked {
     NotRecorded(String),
 }
 
-type Waiting = BTreeMap<String, watch::Sender<Option<Settled>>>;
+type OpenCalls = BTreeMap<String, watch::Sender<Option<Settled>>>;
 
 /// The asks of one run that this process holds.
 pub struct Desk {
@@ -56,7 +56,7 @@ pub struct Desk {
     clock: Arc<dyn Clock>,
     wait: Mutex<Duration>,
     runtime: Handle,
-    waiting: Mutex<Waiting>,
+    waiting: Mutex<OpenCalls>,
 }
 
 impl Desk {
@@ -76,7 +76,7 @@ impl Desk {
             clock,
             wait: Mutex::new(wait),
             runtime,
-            waiting: Mutex::new(Waiting::new()),
+            waiting: Mutex::new(OpenCalls::new()),
         }
     }
 
@@ -85,7 +85,7 @@ impl Desk {
         *self.wait.lock().unwrap_or_else(PoisonError::into_inner) = wait;
     }
 
-    fn waiting(&self) -> MutexGuard<'_, Waiting> {
+    fn waiting(&self) -> MutexGuard<'_, OpenCalls> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

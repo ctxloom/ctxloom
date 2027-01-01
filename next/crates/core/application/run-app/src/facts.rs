@@ -4,8 +4,7 @@
 //! The runner's own commands that follow from a fact are here too, since the facts' adapter is what knows the agent's turn has ended: a
 //! one-off request is ended when its turn is answered, and a run whose program does not wait out a usage limit is ended at it.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use angzarr_embedded::markup::AggregateRoot as _;
@@ -13,7 +12,7 @@ use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::Timestamp;
 use futures::future::BoxFuture;
 use run_v2::domain::{NotTaken, RunClient, RunRoot};
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 use words_v2::domain::{Ending, TurnHow};
 use worker_ports::{Clock, RecordError, RunRecord, Seen, TurnEnd};
 use worker_rules::At;
@@ -28,26 +27,6 @@ pub fn timestamp(at: At) -> Timestamp {
         .unwrap_or(Timestamp::UNIX_EPOCH)
 }
 
-#[derive(Default)]
-struct State {
-    /// Why the agent is being ended, when the run asked for it: the exit that follows is that end.
-    ending: Option<Ending>,
-    /// The turn that ends next goes on for what it did not name (told just before its end).
-    goes_on: bool,
-    /// A turn runs: told at its start, and not yet at its end. An exit of the agent in a turn records the turn as cut first, and then the
-    /// end of the run: never the end alone.
-    turn_running: bool,
-    /// A usage limit that the program does not wait out was seen: the exit that follows is the limit's, whichever of the end and the
-    /// exit the run learns of first.
-    limit_seen: bool,
-    /// When the limit lifts, as far as anything said: a notice that names no time does not take it away.
-    limit_until: Option<Timestamp>,
-    /// What the program said of why it could not start or has gone: told to whoever asks in this process, and in no event.
-    reasons: Vec<String>,
-    /// Why the store would not take a fact, the first time it did not: the one thing that lasts, told once by whoever gives up waiting.
-    trouble: Option<String>,
-}
-
 /// How long, on the clock, before a fact that the store refused is told again. [inferred]
 const AGAIN: Duration = Duration::from_secs(1);
 
@@ -57,24 +36,29 @@ pub type TerminalGone = Arc<dyn Fn() -> bool + Send + Sync>;
 /// The signal that the system sends to what runs on a terminal that is closed.
 const HANG_UP: i32 = 1;
 
-/// The facts of one run, sent to the run's own aggregate.
-pub struct Facts {
-    client: RunClient,
+/// What a run is, given when its facts are made and never changed: its name, its stream, whether it is a one-off request's.
+pub struct RunOwn {
     root: Uuid,
     run: String,
     /// A one-off request is ended by the end of its turn.
     one_off: bool,
+}
+
+/// The facts of one run, sent to the run's own aggregate. It keeps no record of the run: what the agent said is told as it is, and the run
+/// decides (what a turn is, what is answered, why the run ends).
+pub struct Facts {
+    client: RunClient,
+    own: RunOwn,
     clock: Arc<dyn Clock>,
-    state: Mutex<State>,
-    counter: AtomicU64,
     /// What is told, one at a time and in order: a fact that the store refuses is told again, under its first id, before any other, since
     /// the facts after it lean on it. It is not on record yet, and only whoever tells it has it.
     order: tokio::sync::Mutex<()>,
-    closed: AtomicBool,
-    /// Whether the terminal that her command runs on is gone: asked when the program has ended by the hang-up.
-    terminal_gone: Mutex<Option<TerminalGone>>,
-    /// Counts what came to the run's record through here: whoever waits for the run's end looks again when it grows.
-    changed: watch::Sender<u64>,
+    /// Closed when the run's application is going: nothing is told any more.
+    closed: Semaphore,
+    /// Whether the terminal that her command runs on is gone: asked when the program has ended by the hang-up. Set once.
+    terminal_gone: OnceLock<TerminalGone>,
+    /// Lets whoever waits for the run's end look again when something has come to the run's record through here.
+    changed: watch::Sender<()>,
 }
 
 impl Facts {
@@ -82,116 +66,93 @@ impl Facts {
     pub fn new(client: RunClient, run: &str, one_off: bool, clock: Arc<dyn Clock>) -> Facts {
         Facts {
             client,
-            root: Uuid::from_bytes(worker_rules::run_root(run)),
-            run: run.to_owned(),
-            one_off,
+            own: RunOwn {
+                root: Uuid::from_bytes(worker_rules::run_root(run)),
+                run: run.to_owned(),
+                one_off,
+            },
             clock,
-            state: Mutex::new(State::default()),
-            counter: AtomicU64::new(0),
             order: tokio::sync::Mutex::new(()),
-            closed: AtomicBool::new(false),
-            terminal_gone: Mutex::new(None),
-            changed: watch::channel(0).0,
+            closed: Semaphore::new(0),
+            terminal_gone: OnceLock::new(),
+            changed: watch::channel(()).0,
         }
     }
 
     /// Her command runs on a terminal, and `gone` tells whether it is closed: a program that ends by the hang-up then was stopped by that,
-    /// whether the command or the program heard the hang-up first.
+    /// whether the command or the program heard the hang-up first. Set once.
     pub fn terminal_is_gone_when(&self, gone: TerminalGone) {
-        *self
-            .terminal_gone
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(gone);
-    }
-
-    /// What the program said of why it could not start or has gone, in this process.
-    pub fn reasons(&self) -> Vec<String> {
-        self.state().reasons.clone()
-    }
-
-    /// Why the record would not take what was told, as the first refusal said it; none while it took everything.
-    pub fn trouble(&self) -> Option<String> {
-        self.state().trouble.clone()
+        let _ = self.terminal_gone.set(gone);
     }
 
     /// Whether the run is a one-off request's.
     pub fn one_off(&self) -> bool {
-        self.one_off
+        self.own.one_off
     }
 
     /// The run's name.
     pub fn run(&self) -> &str {
-        &self.run
-    }
-
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        &self.own.run
     }
 
     fn root(&self) -> RunRoot {
-        RunRoot::of(self.root.clone())
+        RunRoot::of(self.own.root.clone())
     }
 
-    /// Grows by one each time something has been recorded.
-    pub fn changed(&self) -> watch::Receiver<u64> {
+    /// Changes each time something has been recorded.
+    pub fn changed(&self) -> watch::Receiver<()> {
         self.changed.subscribe()
     }
 
     /// Lets whoever waits look at the record again.
     pub fn notify(&self) {
-        self.changed.send_modify(|n| *n += 1);
+        self.changed.send_modify(|()| {});
     }
 
     /// Nothing is told any more: the run's application is going. What waits to be told is given up.
     pub fn close(&self) {
-        self.closed.store(true, Ordering::SeqCst);
+        self.closed.close();
         self.notify();
     }
 
-    /// The agent is being ended for `why`: the exit that follows is that end.
-    pub fn ending(&self, why: Ending) {
-        self.state().ending.get_or_insert(why);
-    }
-
+    /// An id for one fact, which stays the same while that fact is told again and is never another fact's.
     fn id(&self, what: &str) -> String {
-        format!(
-            "{}/{what}/{}",
-            self.run,
-            self.counter.fetch_add(1, Ordering::SeqCst)
-        )
+        format!("{}/{what}/{}", self.own.run, uuid::Uuid::now_v7())
     }
 
     fn command_id(&self, what: &str) -> Uuid {
         Uuid::from_bytes(
             *uuid::Uuid::new_v5(
                 &uuid::Uuid::NAMESPACE_OID,
-                format!("{}/{what}", self.run).as_bytes(),
+                format!("{}/{what}", self.own.run).as_bytes(),
             )
             .as_bytes(),
         )
     }
 
     /// Tells one fact, until the store takes it: `attempt` is the same fact each time, under the id it first had. Nothing else is told
-    /// meanwhile (a stop acts apart from the record, and so is not held up). Ends only when the facts are closed.
+    /// meanwhile (a stop acts apart from the record, and so is not held up). Ends only when the facts are closed. What the store refuses is
+    /// said once on the error output, and not kept.
     pub async fn until_taken<F, Fut>(&self, mut attempt: F) -> Result<(), RecordError>
     where
         F: FnMut() -> Fut,
         Fut: std::future::Future<Output = Result<(), String>>,
     {
         let _turn = self.order.lock().await;
+        let mut said = false;
         loop {
-            if self.closed.load(Ordering::SeqCst) {
+            if self.closed.is_closed() {
                 return Err(RecordError::new("the run's application is going"));
             }
             match attempt().await {
                 Ok(()) => {
-                    // A refusal that passed is no trouble: only one that lasts is told.
-                    self.state().trouble = None;
                     self.notify();
                     return Ok(());
                 }
                 Err(why) => {
-                    self.state().trouble.get_or_insert(why);
+                    if !std::mem::replace(&mut said, true) {
+                        eprintln!("ctxloom: the run's record did not take a fact ({why}); it is tried again");
+                    }
                     let now = self.clock.now();
                     self.clock
                         .sleep_until(now.checked_add(AGAIN).unwrap_or(now))
@@ -207,7 +168,7 @@ impl Facts {
         servers: Vec<words_v2::domain::Server>,
         differs: Vec<String>,
     ) -> Result<(), RecordError> {
-        let id = format!("{}/prepared", self.run);
+        let id = format!("{}/prepared", self.own.run);
         self.until_taken(|| async {
             self.client
                 .record_prepared(self.root())
@@ -265,56 +226,26 @@ impl Facts {
         .await
     }
 
-    /// The agent takes a prompt: what it refused is offered again.
-    async fn ready(&self) -> Result<(), RecordError> {
-        let fact = self.id("ready");
-        self.until_taken(|| async {
-            self.client
-                .record_ready_for_hand_over(self.root())
-                .call(String::new())
-                .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
-                .await
-                .map(drop)
-                .map_err(|e| e.to_string())
-        })
-        .await
-    }
-
     /// Whether the program went by the hang-up (the signal, or the code that a program leaves with for it) of a terminal that is gone.
     fn hung_up_with_the_terminal(&self, code: Option<i32>, signal: Option<i32>) -> bool {
         (signal == Some(HANG_UP) || code == Some(128 + HANG_UP))
-            && self
-                .terminal_gone
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_ref()
-                .is_some_and(|gone| gone())
+            && self.terminal_gone.get().is_some_and(|gone| gone())
     }
 
-    /// How the run ends when the agent has exited: the end that was asked for, or a limit, is why it went, whichever the run learned of
-    /// first; else the hang-up of her terminal, a kill, or an exit.
+    /// How the agent's exit is told: the hang-up of her terminal, a kill, or an exit. If a stop or an end was asked, the run says that it
+    /// was that: it knows, and here nothing is kept of it.
     fn how_it_exited(&self, code: Option<i32>, signal: Option<i32>) -> Ending {
-        let asked = {
-            let state = self.state();
-            state.ending.or(state.limit_seen.then_some(Ending::Limit))
-        };
-        asked.unwrap_or_else(|| {
-            if self.hung_up_with_the_terminal(code, signal) {
-                Ending::Stopped
-            } else if signal.is_some() {
-                Ending::Killed
-            } else {
-                Ending::Exited
-            }
-        })
+        if self.hung_up_with_the_terminal(code, signal) {
+            Ending::Stopped
+        } else if signal.is_some() {
+            Ending::Killed
+        } else {
+            Ending::Exited
+        }
     }
 
+    /// The run has ended: one fact, and the run records the turn that was cut first if one ran.
     async fn ended(&self, how: Ending, code: i32, signal: i32) -> Result<(), RecordError> {
-        // The turn that the agent was in is cut by its exit: it is recorded first, as cut, and then the end of the run.
-        if std::mem::take(&mut self.state().turn_running) {
-            self.record_turn_end(&TurnEnd::Cut, String::new(), Vec::new())
-                .await?;
-        }
         self.ended_going_on(how, code, signal, "").await
     }
 
@@ -331,7 +262,7 @@ impl Facts {
         signal: i32,
         goes_on_as: &str,
     ) -> Result<(), RecordError> {
-        let id = format!("{}/ended", self.run);
+        let id = format!("{}/ended", self.own.run);
         self.until_taken(|| async {
             self.client
                 .record_run_ended(self.root())
@@ -339,7 +270,7 @@ impl Facts {
                 .code(code)
                 .signal(signal)
                 .goes_on_as(goes_on_as)
-                .run(self.run.clone())
+                .run(self.own.run.clone())
                 .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
                 .map(drop)
@@ -348,36 +279,20 @@ impl Facts {
         .await
     }
 
-    /// The run ends for `how`, with no exit of the agent to say it: nothing had been started, or it could not be.
+    /// The run ends for `how`, with no exit of the agent to say it (a signal was heard while the run that goes on was made).
     pub async fn end_now(&self, how: Ending) -> Result<(), RecordError> {
         self.ended(how, 0, 0).await
     }
 
-    /// The run's runner is lost: its agent has been ended by whoever found it, and a turn that was running was cut. The run ends as lost.
-    /// A one-off request is not ended by the turn's end here: this is the end.
-    pub async fn lost(&self, turn_running: bool) -> Result<(), RecordError> {
-        if turn_running {
-            let fact = self.id("turn-ended");
-            self.until_taken(|| async {
-                self.client
-                    .record_turn_ended(self.root())
-                    .how(TurnHow::Cut)
-                    .text(String::new())
-                    .names(Vec::<String>::new())
-                    .prompt(String::new())
-                    .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
-                    .await
-                    .map(drop)
-                    .map_err(|e| e.to_string())
-            })
-            .await?;
-        }
+    /// The run's runner is lost: its agent has been ended by whoever found it. The run ends as lost, and records the turn that was running
+    /// as cut first.
+    pub async fn lost(&self) -> Result<(), RecordError> {
         self.ended(Ending::RunnerLost, 0, 0).await
     }
 
     /// The ask of `call` is overdue: the run declines it if it is open still.
     pub async fn ask_overdue(&self, call: &str) -> Result<(), RecordError> {
-        let id = format!("{}/overdue/{call}", self.run);
+        let id = format!("{}/overdue/{call}", self.own.run);
         self.until_taken(|| async {
             self.client
                 .record_ask_overdue(self.root())
@@ -406,15 +321,20 @@ impl Facts {
         .await
     }
 
-    async fn turn_started(&self, took: Vec<String>) -> Result<(), RecordError> {
-        self.state().turn_running = true;
+    async fn turn_started(
+        &self,
+        took: Vec<String>,
+        prompt: String,
+        joins: bool,
+    ) -> Result<(), RecordError> {
         let fact = self.id("turn-started");
         self.until_taken(|| async {
             self.client
                 .record_turn_started(self.root())
                 .took(took.clone())
                 .typed(String::new())
-                .prompt(String::new())
+                .prompt(prompt.clone())
+                .joins(joins)
                 .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
@@ -423,12 +343,15 @@ impl Facts {
         .await
     }
 
-    /// The end of the turn, recorded: how it ended, and whether it goes on for what it did not name.
-    async fn record_turn_end(
+    /// The end of the turn, recorded as the program said it. Whether it is the end of a one-off request's run, of a usage limit, and of
+    /// a program that was cut, the run decides.
+    async fn turn_ended(
         &self,
         how: &TurnEnd,
         text: String,
         names: Vec<String>,
+        prompt: String,
+        during_execution: bool,
     ) -> Result<(), RecordError> {
         let (how_run, text) = match how {
             TurnEnd::Answered => (TurnHow::Completed, text),
@@ -438,6 +361,7 @@ impl Facts {
             // Cut on purpose: by an interrupt, an urgent message or a stop. Not a turn that the person interrupted.
             TurnEnd::Cut => (TurnHow::Cut, text),
             TurnEnd::Limit => (TurnHow::Limit, text),
+            TurnEnd::Interrupted => (TurnHow::Interrupted, text),
         };
         let fact = self.id("turn-ended");
         self.until_taken(|| async {
@@ -446,38 +370,14 @@ impl Facts {
                 .how(how_run)
                 .text(text.clone())
                 .names(names.clone())
-                .prompt(String::new())
+                .prompt(prompt.clone())
+                .during_execution(during_execution)
                 .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())
         })
         .await
-    }
-
-    fn turn_goes_on(&self) -> Result<(), RecordError> {
-        self.state().goes_on = true;
-        Ok(())
-    }
-
-    async fn turn_ended(
-        &self,
-        how: &TurnEnd,
-        text: String,
-        messages: &[worker_ports::MessageId],
-    ) -> Result<(), RecordError> {
-        let names = messages.iter().map(ToString::to_string).collect();
-        let goes_on = std::mem::take(&mut self.state().goes_on);
-        self.state().turn_running = goes_on;
-        let told = self.record_turn_end(how, text, names).await;
-        // A one-off request has the one turn: its end is the request's. A limit ends it by itself, with its own time.
-        if self.one_off && !goes_on && !matches!(how, TurnEnd::Limit) {
-            return self
-                .end_run(Ending::Closed, Timestamp::UNIX_EPOCH)
-                .await
-                .and(told);
-        }
-        told
     }
 }
 
@@ -488,14 +388,16 @@ impl RunRecord for Facts {
                 Seen::AgentStarted {
                     conversation,
                     process,
+                    empty,
                 } => {
-                    let id = format!("{}/started", self.run);
+                    let id = format!("{}/started", self.own.run);
                     self.until_taken(|| async {
                         self.client
                             .record_agent_started(self.root())
                             .conversation(conversation.to_string())
                             .pid(process.pid)
                             .process_started(process.started.clone())
+                            .empty(empty)
                             .send_with(
                                 angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN),
                             )
@@ -506,78 +408,53 @@ impl RunRecord for Facts {
                     .await
                 }
                 Seen::CouldNotStart { why } => {
-                    self.state().reasons.push(why);
-                    // A start that a stop or an end overtook did not fail: it was ended.
-                    let how = self.state().ending.unwrap_or(Ending::CouldNotStart);
-                    self.ended(how, 0, 0).await
+                    eprintln!("ctxloom: the agent could not be started: {why}");
+                    // A start that a stop or an end overtook did not fail: the run says it was ended.
+                    self.ended(Ending::CouldNotStart, 0, 0).await
                 }
-                Seen::TurnStarted { messages } => {
-                    // The agent takes a prompt: what it refused is offered again, before the turn is told.
-                    let ready = self.ready().await;
-                    let told = self
-                        .turn_started(messages.iter().map(ToString::to_string).collect())
-                        .await;
-                    ready.and(told)
-                }
-                // What the agent writes while it writes is passed on to whoever watches, and recorded nowhere.
-                Seen::Wrote { .. } => Ok(()),
-                Seen::TurnGoesOn => self.turn_goes_on(),
+                Seen::TurnStarted {
+                    names,
+                    prompt,
+                    joins,
+                } => self.turn_started(names, prompt, joins).await,
                 Seen::TurnEnded {
-                    messages: m,
+                    names,
+                    prompt,
                     how,
                     text,
-                } => self.turn_ended(&how, text, &m).await,
-                Seen::MessageRefused { message, .. } => {
-                    self.not_taken(message.as_str(), NotTaken::Refused).await
-                }
-                Seen::LimitReached {
-                    until,
-                    waits_by_itself,
+                    during_execution,
                 } => {
-                    // A notice that names no time does not take away the one that was named.
-                    let known = {
-                        let mut state = self.state();
-                        if let Some(at) = until {
-                            state.limit_until = Some(timestamp(at));
-                        }
-                        if !waits_by_itself {
-                            state.limit_seen = true;
-                        }
-                        state.limit_until
-                    };
-                    let told = match known {
-                        Some(until) => {
-                            let fact = self.id("limit");
-                            self.until_taken(|| async {
-                                self.client
-                                    .record_limit_reached(self.root())
-                                    .until(until)
-                                    .send_with(
-                                        angzarr_embedded::SendOptions::new(fact.as_str())
-                                            .within(WITHIN),
-                                    )
-                                    .await
-                                    .map(drop)
-                                    .map_err(|e| e.to_string())
-                            })
-                            .await
-                        }
-                        None => Ok(()),
-                    };
-                    if waits_by_itself {
-                        return told;
-                    }
-                    self.end_run(Ending::Limit, known.unwrap_or(Timestamp::UNIX_EPOCH))
+                    self.turn_ended(&how, text, names, prompt, during_execution)
                         .await
-                        .and(told)
                 }
+                Seen::LimitReached { until } => match until {
+                    // A notice that names no time says only that the limit came: the run has the time that was named before, if any.
+                    Some(at) => {
+                        let until = timestamp(at);
+                        let fact = self.id("limit");
+                        self.until_taken(|| async {
+                            self.client
+                                .record_limit_reached(self.root())
+                                .until(until)
+                                .send_with(
+                                    angzarr_embedded::SendOptions::new(fact.as_str())
+                                        .within(WITHIN),
+                                )
+                                .await
+                                .map(drop)
+                                .map_err(|e| e.to_string())
+                        })
+                        .await
+                    }
+                    None => Ok(()),
+                },
                 Seen::AgentExited {
                     code,
                     signal,
                     detail,
                 } => {
-                    if !detail.is_empty() {
-                        self.state().reasons.push(detail);
+                    if !detail.is_empty() && (code != Some(0) || signal.is_some()) {
+                        eprintln!("ctxloom: the agent has gone: {detail}");
                     }
                     let how = self.how_it_exited(code, signal);
                     self.ended(how, code.unwrap_or_default(), signal.unwrap_or_default())

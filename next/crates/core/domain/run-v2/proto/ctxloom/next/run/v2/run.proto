@@ -153,6 +153,8 @@ message RecordAgentStarted {
   string conversation = 1;
   uint32 pid = 2;
   string process_started = 3;
+  // The conversation that was to be resumed was gone or could not be read, and the program started with an empty one.
+  bool empty = 4;
 }
 
 message RecordMessageGiven {
@@ -199,6 +201,9 @@ message RecordTurnStarted {
   string typed = 2;
   // At a terminal: the program's id of the prompt. A prompt that joins a turn that runs is noted beside it.
   string prompt = 3;
+  // A child's echo of a message: it joins the turn that runs, naming what that turn had not taken; outside a turn it is the bare echo of
+  // a repeat, and nothing is recorded.
+  bool joins = 4;
 }
 
 message RecordTurnEnded {
@@ -219,6 +224,9 @@ message RecordTurnEnded {
   repeated string names = 4;
   // At a terminal: the program's id of the prompt whose turn ended, or none for whatever runs.
   string prompt = 5;
+  // A child's `error_during_execution` with no API status: a turn that was asked to be cut ends so, and the run, which knows whether a
+  // cut was asked (or a stop), says whether it was cut; else it failed.
+  bool during_execution = 6;
 }
 
 message RecordConversationShortened {
@@ -326,6 +334,8 @@ message AgentStarted {
   string process_started = 3;
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 4;
+  // For the policy: whether it started empty because its conversation was gone or unreadable.
+  bool empty = 5;
 }
 
 message MessagePosted {
@@ -343,6 +353,8 @@ message MessageHandedOver {
   // For the reactor: the conversations in which it looks first, if the program may hold the message already (it was passed to a run before,
   // or it could not be told): what one of them holds is never written. After a typed clear the old and the new one.
   repeated string look = 4;
+  // For the reactor, with `look`: the folder the agent works in, where those conversations are found.
+  string directory = 5;
 }
 
 message MessageGiven {

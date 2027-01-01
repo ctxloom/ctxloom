@@ -25,10 +25,9 @@ fn why(done: &Done) -> String {
     if let Some(text) = done.failed() {
         return format!("its agent's turn failed: {text}");
     }
-    let said = done.reasons.join("; ");
     let (code, signal) = exit_of(done);
     match done.ending() {
-        Some(Ending::CouldNotStart) => format!("its agent could not be started: {said}"),
+        Some(Ending::CouldNotStart) => "its agent could not be started".to_owned(),
         Some(Ending::Killed) => format!("its agent was ended by signal {signal}"),
         Some(Ending::Exited) => format!("its agent ended with code {code} before it answered"),
         Some(Ending::Upgrade) => {
@@ -39,8 +38,7 @@ fn why(done: &Done) -> String {
         }
         Some(Ending::RunnerLost) => "its runner was lost before it answered".to_owned(),
         Some(Ending::Stopped) => "it was stopped before its agent answered".to_owned(),
-        _ if said.is_empty() => "its agent ended before it answered".to_owned(),
-        _ => format!("its agent ended before it answered: {said}"),
+        _ => "its agent ended before it answered".to_owned(),
     }
 }
 

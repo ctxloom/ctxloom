@@ -299,3 +299,56 @@ fn a_hook_that_says_nothing_of_a_turn_says_nothing() {
     }
     assert_eq!(terminal_word("Stop", "not json", &ids), None);
 }
+
+#[test]
+fn a_rejected_rate_limit_is_a_limit_and_an_allowed_one_says_nothing() {
+    let rejected = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1798759200,"rateLimitType":"five_hour"},"session_id":"8bd43fd2-608b-4bf1-ae6f-776510a3bf95"}"#;
+    assert_eq!(
+        child_word(rejected),
+        Some(TurnWord::Limit {
+            resets_at: Some(1_798_759_200)
+        })
+    );
+    let unsaid = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}"#;
+    assert_eq!(
+        child_word(unsaid),
+        Some(TurnWord::Limit { resets_at: None })
+    );
+    let allowed = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1798759200}}"#;
+    assert_eq!(child_word(allowed), None);
+}
+
+#[test]
+fn a_message_is_written_under_its_id_with_the_priority_of_its_way() {
+    use super::{interrupt_line, message_line};
+    use agent_feed_port::MessageDelivery as D;
+    let parsed = |way| {
+        let line = message_line(M1, "words", way);
+        surface_ports::Json::parse(&line).expect("a line of JSON")
+    };
+    for (way, priority) in [
+        (D::Wake, "later"),
+        (D::Steer, "next"),
+        (D::Urgent, "now"),
+        (D::Interrupt, "now"),
+    ] {
+        let line = parsed(way);
+        assert_eq!(line.get("uuid").and_then(|j| j.as_str()), Some(M1));
+        assert_eq!(
+            line.get("priority").and_then(|j| j.as_str()),
+            Some(priority)
+        );
+        assert_eq!(line.get("type").and_then(|j| j.as_str()), Some("user"));
+    }
+    let cut = surface_ports::Json::parse(&interrupt_line()).expect("a line of JSON");
+    assert_eq!(
+        cut.get("type").and_then(|j| j.as_str()),
+        Some("control_request")
+    );
+    assert_eq!(
+        cut.get("request")
+            .and_then(|r| r.get("subtype"))
+            .and_then(|j| j.as_str()),
+        Some("interrupt")
+    );
+}

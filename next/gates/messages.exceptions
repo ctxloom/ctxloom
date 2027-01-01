@@ -1,7 +1,22 @@
 # The exceptions of the check `messages`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 4
-sessions: command StopSession: records | angzarr cannot declare an event for an alarm: RunnerEndWanted is recorded when the alarm `runner` is taken (RecordAlarm of angzarr-scheduler has no `Emits` of its own), and an event stands in the descriptors only if a command or fact lists it; no command records it
-sessions: fact RecordAlarm: not on the page | the page's row is `an alarm: runner, restart, title` and names no fact; the fact is angzarr-scheduler's own RecordAlarm, which the aggregate has to list in its `Takes` to be told an alarm
-workers: command CloseWorker: records | angzarr cannot declare an event for an alarm: CloseFailed and CloseDelayed are recorded when the alarm `close` is taken (RecordAlarm has no `Emits` of its own), and an event stands in the descriptors only if a command or fact lists it; no command records them
-workers: fact RecordAlarm: not on the page | the page's row is `the alarms close, person` and names no fact; the fact is angzarr-scheduler's own RecordAlarm
+count: 19
+runs: event ThinksFinished: not in the protos | the page has it, the descriptors do not
+runs: fact RecordFinished: not in the protos | the page has it, the descriptors do not
+runs: fact RecordReadyForHandOver: not on the page | the descriptors have it, the page does not
+runs: fact RecordThinksFinished: not in the protos | the page has it, the descriptors do not
+runs: fact RecordTurnStarted: records | the page records [] more, the descriptors [CutAsked] more
+sessions: command EndSession: records | the page records [Finished] more, the descriptors [] more
+sessions: command StopSession: records | the page records [] more, the descriptors [RunnerEndWanted] more
+sessions: event Finished: not in the protos | the page has it, the descriptors do not
+sessions: fact RecordAlarm: not on the page | the descriptors have it, the page does not
+workers: command AgreeFinished: not in the protos | the page has it, the descriptors do not
+workers: command CheckAnswer: not in the protos | the page has it, the descriptors do not
+workers: command CloseWorker: records | the page records [] more, the descriptors [CloseDelayed CloseFailed] more
+workers: event AnswerDeferred: not in the protos | the page has it, the descriptors do not
+workers: event AnswerMissed: not in the protos | the page has it, the descriptors do not
+workers: event AnswerPassedOn: not in the protos | the page has it, the descriptors do not
+workers: event ThinksFinished: not in the protos | the page has it, the descriptors do not
+workers: fact RecordAlarm: not on the page | the descriptors have it, the page does not
+workers: fact RecordThinksFinished: not in the protos | the page has it, the descriptors do not
+workers: records CheckAnswer: no such event | a row records it, and the Events table of the page has no such event

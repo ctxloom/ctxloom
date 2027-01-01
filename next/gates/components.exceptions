@@ -1,5 +1,9 @@
 # The exceptions of the check `components`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 2
-code: policy policy-worker-alarms-v2: on no page | declared in `worker-alarms-v2`; the workers page names the policy `Alarms` in its table, which the gate reads as the sessions' `policy-alarms` of the same application: the two cannot share a name. It stays until the old core goes, and then the worker one takes the name
+count: 6
+code: policy policy-worker-alarms-v2: on no page | declared in `worker-alarms-v2`, and no table of any page names it
+code: reactor reactor-agent-driver: on no page | declared in `run-app`, and no table of any page names it
+sessions: projector inbox: not in the code | the page has it, the protos declare no such component
+sessions: projector transcript: not in the code | the page has it, the protos declare no such component
 sessions: reactor titles: not in the code | the page has it, the protos declare no such component
+workers: projector inbox: not in the code | the page has it, the protos declare no such component

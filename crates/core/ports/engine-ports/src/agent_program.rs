@@ -26,6 +26,8 @@ pub struct Adapter {
 
 /// What hooks of the program's agent say, read by its adapter.
 pub struct Heard {
+    /// What the hook says of a turn, as a word for the run; the turn's own words, not a session's life.
+    pub word: Option<crate::TurnWord>,
     /// What the hook says of the agent's session or turns, if anything.
     pub seen: Option<ChildObservation>,
     /// Whether the agent's context was lost (a clear, a compaction) and begins empty.

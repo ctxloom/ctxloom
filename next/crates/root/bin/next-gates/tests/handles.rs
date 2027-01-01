@@ -1,10 +1,14 @@
-//! Check 4, second half: a reactor keeps nothing but handles. The fixtures break it and are seen red (each is a source text); the real
-//! reactor that runs today must be red by it; the tree is not held to it yet (unit 4 of the reactor without a ledger switches it on).
+//! Check 4, second half: a reactor keeps nothing but handles. The fixtures break it and are seen red (each is a source text); the tree is held
+//! to it, with the exceptions that its file names.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod support;
+
 use next_gates::handlers::Source;
-use next_gates::handles::{listed_findings, parse, state_findings};
+use next_gates::handles::{
+    listed_findings, listed_findings_with, parse, state_findings, state_findings_with,
+};
 use next_gates::tree;
 
 fn one(text: &str) -> Vec<Source> {
@@ -190,29 +194,102 @@ fn workspace_sources() -> Vec<Source> {
         .collect()
 }
 
-fn real_handles() -> BTreeSet<String> {
+/// The names that the real file lists: the handles, and apart from them the types whose values are given once. What is a port or a type of
+/// the standard library (`port:`, `std:`) is named by its word, and no type of ours of that name is looked into: they come last.
+fn real_lists() -> (BTreeSet<String>, BTreeSet<String>) {
     let fs = tree::fs().expect("fs");
     let text = fs
         .read_to_string(&tree::gate_file("handles.txt"))
         .expect("handles.txt");
-    parse(&text).into_iter().map(|h| h.name).collect()
+    let (fixed, handles): (Vec<_>, Vec<_>) = parse(&text).into_iter().partition(|h| h.is_fixed());
+    (
+        handles.into_iter().map(|h| h.name).collect(),
+        fixed.into_iter().map(|h| h.name).collect(),
+    )
+}
+
+/// The listed names of which a type of ours is looked into: not the ports and not the types of the standard library.
+fn own_names() -> BTreeSet<String> {
+    let fs = tree::fs().expect("fs");
+    let text = fs
+        .read_to_string(&tree::gate_file("handles.txt"))
+        .expect("handles.txt");
+    parse(&text)
+        .into_iter()
+        .filter(|h| !h.what.starts_with("port:") && !h.what.starts_with("std:"))
+        .map(|h| h.name)
+        .collect()
 }
 
 #[test]
-fn the_reactor_that_runs_today_is_red_through_the_body_that_holds_its_ledger() {
-    let found = state_findings("DefaultAgentDriver", &workspace_sources(), &real_handles());
-    assert!(
-        !found.is_empty(),
-        "the reactor that holds the agent keeps state"
+fn a_type_that_is_fixed_holds_values_given_once_and_the_reactor_that_holds_it_is_green() {
+    let text = "pub struct DefaultFeeder { pub setting: Setting }\n\
+                pub struct Setting { pub worker: WorkerName, pub grace: Duration, pub door: String, pub n: u32 }\n\
+                pub struct WorkerName(String);\n";
+    let fixed = handles(&["Setting"]);
+    assert!(state_findings_with("DefaultFeeder", &one(text), &handles(&[]), &fixed).is_empty());
+    // Not listed as fixed, the same fields are a number, a text and an id that the reactor keeps.
+    let found = state_findings("DefaultFeeder", &one(text), &handles(&[]));
+    assert!(!found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn a_fixed_type_that_can_change_is_red_also_through_a_type_of_our_own() {
+    let text = "pub struct DefaultFeeder { pub setting: Setting }\n\
+                pub struct Setting { pub name: String, pub inner: Inner }\n\
+                pub struct Inner { pub last: Mutex<u8>, pub n: AtomicU64 }\n";
+    let fixed = handles(&["Setting"]);
+    let found = state_findings_with("DefaultFeeder", &one(text), &handles(&[]), &fixed);
+    assert_eq!(
+        keys(&found),
+        [
+            "DefaultFeeder: holds AtomicU64 in Inner",
+            "DefaultFeeder: holds Mutex in Inner"
+        ]
     );
-    assert!(
-        found.values().any(|why| why.contains("RunnerBody")),
-        "RunnerBody is reached through the port of the body: {found:#?}"
+    // The same is said of the listed type itself.
+    let listed = listed_findings_with(&one(text), &handles(&[]), &fixed, &fixed);
+    assert_eq!(
+        keys(&listed),
+        [
+            "Setting: holds AtomicU64 in Inner",
+            "Setting: holds Mutex in Inner"
+        ]
     );
+}
+
+#[test]
+fn a_line_that_begins_with_fixed_names_a_type_of_values_and_no_handle() {
+    let list = parse("Setting | fixed: given once\nChild | a process\n");
+    assert_eq!(
+        list.iter().map(|h| h.is_fixed()).collect::<Vec<_>>(),
+        [true, false]
+    );
+}
+
+/// The exceptions that the tree has are those of the guidance, which unit 4b of `reactor-without-ledger` takes out of the reactor, and
+/// nothing else.
+fn real_findings() -> BTreeMap<String, String> {
+    let (handles, fixed) = real_lists();
+    state_findings_with("DefaultAgentDriver", &workspace_sources(), &handles, &fixed)
+}
+
+#[test]
+fn the_reactor_that_holds_the_agent_keeps_nothing_but_handles_and_what_stays_is_named_with_its_reason(
+) {
+    support::hold("handles", &real_findings());
 }
 
 #[test]
 fn the_types_that_the_real_file_lists_are_handles_through_and_through() {
-    let found = listed_findings(&workspace_sources(), &real_handles());
+    let (handles, fixed) = real_lists();
+    let found = listed_findings_with(&workspace_sources(), &handles, &fixed, &own_names());
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// Writes next/gates/handles.exceptions afresh for a person to read.
+#[test]
+#[ignore = "writes next/gates/handles.exceptions"]
+fn write_the_exceptions() {
+    support::write("handles", &real_findings());
 }

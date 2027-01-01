@@ -131,6 +131,8 @@ async fn world_at(name: &str, at: WorkerAt) -> World {
         goes_on: false,
         ask_wait: std::time::Duration::ZERO,
         trusted: true,
+        started_empty: false,
+        waits_out_limit: true,
     };
     let made = WorkerHomes::new(places, fs())
         .make(&Claude::calling(PROGRAM), &order, dir.path())

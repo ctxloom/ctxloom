@@ -55,6 +55,7 @@ pub use drive::{
     MCP_CONFIG_FILE, MCP_TOOL_IDLE_TIMEOUT, MCP_TOOL_TIMEOUT, MCP_TOOL_TIMEOUT_FLOOR,
     MCP_TOOL_TIMEOUT_MARGIN,
 };
+pub use engine_ports::TurnWord;
 pub use held::{
     conversation_holds, go_on_variables, last_turn_open, system_prompt_of, transcript_file,
     MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
@@ -69,7 +70,7 @@ pub use relocate::{
 };
 pub use running::{Processes, PROCESS_FILES};
 pub use terminal::{context_lost, hook_answer_with, terminal_observation};
-pub use turn_words::{child_word, terminal_word, TurnWord};
+pub use turn_words::{child_word, interrupt_line, message_line, terminal_word};
 
 /// The engine's name.
 pub const NAME: &str = "claude-code";

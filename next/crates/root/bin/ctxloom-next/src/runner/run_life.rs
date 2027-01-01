@@ -31,7 +31,7 @@ use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
-use run_app::{Desk, Driving, Facts, Held, Reading, Setting};
+use run_app::{Desk, Driving, DrivingSetting, Facts, Held, Reading};
 use run_v2::default_run::DefaultRun;
 use session::domain::{SessionClient, SessionRoot};
 use run_v2::domain::{
@@ -250,8 +250,6 @@ pub struct Done {
     pub events: Vec<RunEvent>,
     /// The start was refused, and the run never began: no event of it is here.
     pub refused: Option<StartRefused>,
-    /// What the program said of why it could not start or has gone: in this process, and in no event.
-    pub reasons: Vec<String>,
     /// The signal that ended this process's wait, and with it the request.
     pub signalled: Option<i32>,
     /// Whether the daemon took all that the run had to tell it, in the time that was given: a daemon that is away does not hold the
@@ -441,12 +439,15 @@ impl<S: Served> Served for ActsOnStop<S> {
     }
 }
 
+/// The folder of the worker's home, as it was given when the reader was made.
+struct WorkerHome(PathBuf);
+
 /// What reads the servers and the guards of a launch from the library, as the launch finds it now, and compares them with what was
 /// judged. What it read is kept for the launch itself: the agent is given that, and nothing that was not compared.
 struct Reader {
     fs: Arc<dyn file_system::Fs>,
     worker: WorkerName,
-    home: Option<PathBuf>,
+    home: Option<WorkerHome>,
     at: crate::asked::Where,
     /// The agent's body, which hears what the agent's hooks report, and the cell where the door finds what hears them.
     hooks: Option<(Arc<worker_runner::RunnerBody>, super::door::HookCell)>,
@@ -536,7 +537,7 @@ impl Reading for Reader {
         };
         let at = engine_ports::ConversationAt {
             worker: self.worker.to_string(),
-            home: home.clone(),
+            home: home.0.clone(),
             directory: PathBuf::from(&launch.opening.directory),
             conversation: launch.conversation.clone(),
         };
@@ -547,24 +548,31 @@ impl Reading for Reader {
         )
     }
 
-    /// What the conversation that is resumed holds of one message that an earlier run was passed: the agent knows it, and is not given it
+    /// What the conversation `conversation` holds of one message that an earlier run was passed: the agent knows it, and is not given it
     /// again. Asked when the message is handed over, and not before the launch; one that the conversation does not show, or that cannot be
     /// asked, is given as new.
-    fn holds(&self, launch: &Launch, id: &str) -> Held {
+    fn holds(&self, directory: &str, conversation: &str, id: &str) -> Held {
         let Some(home) = &self.home else {
             return Held::default();
         };
-        // A conversation that cannot be resumed (its last line torn by a kill) is not the one the program starts with: it starts an empty
-        // one, which holds nothing, so the message is given.
-        if launch.conversation.is_empty() || !self.resumable(launch) {
+        if conversation.is_empty() {
             return Held::default();
         }
         let at = engine_ports::ConversationAt {
             worker: self.worker.to_string(),
-            home: home.clone(),
-            directory: PathBuf::from(&launch.opening.directory),
-            conversation: launch.conversation.clone(),
+            home: home.0.clone(),
+            directory: PathBuf::from(directory),
+            conversation: conversation.to_owned(),
         };
+        // A conversation that cannot be resumed (its last line torn by a kill) is not the one the program starts with: it starts an empty
+        // one, which holds nothing, so the message is given.
+        if !crate::programs::chosen().conversation_is_there(
+            Arc::clone(&self.fs),
+            crate::programs::lent(),
+            &at,
+        ) {
+            return Held::default();
+        }
         let conversations =
             crate::programs::chosen().conversations(Arc::clone(&self.fs), crate::programs::lent());
         let asked = [worker_ports::MessageId::from(id)];
@@ -574,6 +582,21 @@ impl Reading for Reader {
             held,
             answered: held && settled.turn == worker_runner::TurnAfter::Over,
         }
+    }
+
+    fn last_turn_open(&self, launch: &Launch) -> bool {
+        let Some(home) = &self.home else {
+            return false;
+        };
+        let at = engine_ports::ConversationAt {
+            worker: self.worker.to_string(),
+            home: home.0.clone(),
+            directory: PathBuf::from(&launch.opening.directory),
+            conversation: launch.conversation.clone(),
+        };
+        crate::programs::chosen()
+            .conversations(Arc::clone(&self.fs), crate::programs::lent())
+            .last_turn_open(&at)
     }
 }
 
@@ -765,19 +788,6 @@ async fn wait_for_true(mut over: tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-/// A turn that began and has not ended in what a run recorded.
-fn turn_running(events: &[RunEvent]) -> bool {
-    events
-        .iter()
-        .rev()
-        .find_map(|e| match e {
-            RunEvent::TurnStarted(_) => Some(true),
-            RunEvent::TurnEnded(t) if !t.goes_on => Some(false),
-            _ => None,
-        })
-        .unwrap_or(false)
-}
-
 /// What came of ending what an earlier runner left.
 enum Left {
     /// Nothing is left of it.
@@ -871,7 +881,6 @@ fn nothing_to_do() -> Done {
     Done {
         events: Vec::new(),
         refused: None,
-        reasons: Vec::new(),
         signalled: None,
         told: true,
         trouble: None,
@@ -880,19 +889,14 @@ fn nothing_to_do() -> Done {
 
 /// A run that was begun and has not ended, found by a runner that did not begin it: its agent may still run, and is ended, with all it
 /// started, first; the turn that it had is cut; the run is lost. `Left::Runs` if the agent cannot be ended.
-async fn settle_lost(
-    host: &Host<'_>,
-    params: &Params,
-    facts: &Facts,
-    earlier: &[RunEvent],
-) -> Result<Left, Failure> {
+async fn settle_lost(host: &Host<'_>, params: &Params, facts: &Facts) -> Result<Left, Failure> {
     host.seams.moments.reached(SETTLING);
     match end_left(host, params)? {
         Left::Ended => {}
         runs @ Left::Runs(_) => return Ok(runs),
     }
     facts
-        .lost(turn_running(earlier))
+        .lost()
         .await
         .map_err(|e| failed("the end of the run", e))?;
     Ok(Left::Ended)
@@ -909,7 +913,7 @@ async fn before_the_start(
     log: &RunLog,
 ) -> Result<bool, Failure> {
     let left = if lost {
-        settle_lost(host, params, facts, earlier).await?
+        settle_lost(host, params, facts).await?
     } else if params.lives_on() && earlier.is_empty() {
         end_left(host, params)?
     } else {
@@ -988,7 +992,11 @@ async fn assemble(
         hooks: Some((Arc::clone(&body), hooks)),
         fs,
         worker: params.worker(),
-        home: host.places.worker_home(&params.worker()).ok(),
+        home: host
+            .places
+            .worker_home(&params.worker())
+            .ok()
+            .map(WorkerHome),
         brought,
         noted: params.noted.clone(),
     };
@@ -997,7 +1005,7 @@ async fn assemble(
             body as Arc<dyn worker_ports::AgentBody>,
             Arc::clone(facts),
             desk,
-            Setting {
+            DrivingSetting {
                 worker: params.worker(),
                 at: params.at(),
                 door: address,
@@ -1009,10 +1017,10 @@ async fn assemble(
         .reading(Arc::new(reader)),
     );
     if begins {
-        // Set before the run is begun: the reactor runs as soon as the event is recorded.
-        driving.began();
+        // Set before the run is begun: the reactor runs as soon as the event is recorded. A process that did not begin the run has none,
+        // and its reactor acts in nothing.
+        let _ = hold.set(Arc::clone(&driving));
     }
-    let _ = hold.set(Arc::clone(&driving));
     let _ = act.set(Arc::clone(&driving));
     Ok(Assembled {
         driving,
@@ -1482,13 +1490,9 @@ async fn conclude(
     signalled: &Arc<std::sync::Mutex<Option<i32>>>,
     parts: Started,
 ) -> Result<Done, Failure> {
-    let (opened, facts, driving) = {
+    let (opened, driving) = {
         let last = lives.last().expect("a run");
-        (
-            Arc::clone(&last.opened),
-            Arc::clone(&last.facts),
-            Arc::clone(&last.driving),
-        )
+        (Arc::clone(&last.opened), Arc::clone(&last.driving))
     };
     let run = lives.last().expect("a run").params.run.clone();
     // A signal that was not answered by a record in time ended the wait: what is there is read as it stands, and the request says what
@@ -1513,14 +1517,9 @@ async fn conclude(
     Ok(Done {
         events,
         refused: start_refused,
-        reasons: facts.reasons(),
         signalled,
         told,
-        trouble: given_up.then(|| {
-            facts
-                .trouble()
-                .unwrap_or_else(|| "the end of the run was not on record in time".to_owned())
-        }),
+        trouble: given_up.then(|| "the end of the run was not on record in time".to_owned()),
     })
 }
 

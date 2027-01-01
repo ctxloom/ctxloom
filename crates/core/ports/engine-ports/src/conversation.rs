@@ -74,6 +74,13 @@ pub trait Conversations: Send + Sync {
 
     /// The variables of the launch of a child. `go_on`: its program goes on with the turn that was cut, by itself. Never after
     /// a turn that was cut on purpose.
+    /// Whether the last turn of the conversation is open: the program was cut in it, and a resumed program that is told to go on
+    /// finishes it. A conversation that cannot be read, or holds nothing, is not open: a program told to go on with nothing waits for
+    /// a turn that never comes.
+    fn last_turn_open(&self, _at: &ConversationAt) -> bool {
+        false
+    }
+
     fn launch_variables(&self, go_on: bool) -> LaunchVariables;
 
     /// Whether a program launched with `env` (its whole environment) waits out a usage limit by itself and goes on. The program

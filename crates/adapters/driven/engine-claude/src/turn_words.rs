@@ -4,35 +4,9 @@
 //!
 //! Measured with Claude Code 2.1.358 (the lines of the tests are real ones, the content of the messages and every path left out).
 
-use engine_ports::{FailureClass, TurnOutcome};
+use agent_feed_port::MessageDelivery;
+use engine_ports::{FailureClass, TurnOutcome, TurnWord};
 use surface_ports::Json;
-
-/// What a line or a hook said.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TurnWord {
-    /// A turn began. A child: `init`, naming the messages it takes (none for a turn of its own, say after a background command).
-    /// A terminal: `UserPromptSubmit`, naming those that stand in its text, and the `prompt_id`.
-    Started {
-        message_ids: Vec<String>,
-        prompt_id: String,
-        native_id: Option<String>,
-    },
-    /// A child echoed a message it submitted (`isReplay`). In a turn, of a message not yet taken: that one joined. Outside a turn
-    /// it is nothing: the bare echo of a repeat. The run says which.
-    Echoed { message_id: String },
-    /// A turn ended: everything that had begun is over. A child: the ids its `result` names. A terminal: `prompt_id`.
-    Ended {
-        message_ids: Vec<String>,
-        prompt_id: String,
-        outcome: TurnOutcome,
-        /// A child's `error_during_execution` with no API status: a turn that ctxloom asked to stop ends so, and the run, which knows
-        /// whether a cut was asked, says whether it was cut.
-        during_execution: bool,
-    },
-    /// A terminal's `Notification` `idle_prompt`: the program's own word that it has been idle for about 60 seconds. It ends the turn
-    /// of `prompt_id` if that still runs for us.
-    Idle { prompt_id: String },
-}
 
 /// The words claude's `result` holds for a prompt that a hook blocked (28 December, 2.1.358, Haiku): no echo comes with it.
 const BLOCKED_BY_HOOK: [&str; 2] = ["operation blocked by hook", "operation stopped by hook"];
@@ -76,6 +50,18 @@ pub fn child_word(line: &str) -> Option<TurnWord> {
             (!message_id.is_empty()).then_some(TurnWord::Echoed { message_id })
         }
         "result" => Some(child_end(&doc, native_id)),
+        // Only a refusal is a limit: `allowed` (and a warning) is the program saying how much of a window is used.
+        "rate_limit_event" => {
+            let info = doc.get("rate_limit_info");
+            (info.and_then(|i| i.get("status")).and_then(Json::as_str) == Some("rejected")).then(
+                || TurnWord::Limit {
+                    resets_at: match info.and_then(|i| i.get("resetsAt")) {
+                        Some(Json::Number(n)) => n.parse::<u64>().ok(),
+                        _ => None,
+                    },
+                },
+            )
+        }
         _ => None,
     }
 }
@@ -178,6 +164,47 @@ pub fn terminal_word(
         }
         _ => None,
     }
+}
+
+/// claude's priority for a message that waits for its own turn, behind the one that runs.
+const PRIORITY_LATER: &str = "later";
+/// claude's priority for a message read inside the turn in flight.
+const PRIORITY_NEXT: &str = "next";
+/// claude's priority for a message that ends the turn in flight at its next point.
+const PRIORITY_NOW: &str = "now";
+
+/// The line that gives claude a message with this id (the `uuid` a turn's `result` names it by), text and delivery. A wake is `later`:
+/// it gets its own turn whatever runs (measured 3/3), and it is never refused; a steer is read inside the turn (`next`); an urgent
+/// message and an interrupt end the turn at its next point (`now`).
+pub fn message_line(id: &str, text: &str, delivery: MessageDelivery) -> String {
+    let priority = match delivery {
+        MessageDelivery::Wake => PRIORITY_LATER,
+        MessageDelivery::Steer => PRIORITY_NEXT,
+        MessageDelivery::Urgent | MessageDelivery::Interrupt => PRIORITY_NOW,
+    };
+    Json::object([
+        ("type", Json::text("user")),
+        ("uuid", Json::text(id)),
+        ("priority", Json::text(priority)),
+        (
+            "message",
+            Json::object([("role", Json::text("user")), ("content", Json::text(text))]),
+        ),
+    ])
+    .compact()
+}
+
+/// The line that asks claude to cut the turn that runs. A second one meets an idle program and does nothing (measured 3/3).
+pub fn interrupt_line() -> String {
+    Json::object([
+        ("type", Json::text("control_request")),
+        ("request_id", Json::text("ctxloom-interrupt")),
+        (
+            "request",
+            Json::object([("subtype", Json::text("interrupt"))]),
+        ),
+    ])
+    .compact()
 }
 
 #[cfg(test)]

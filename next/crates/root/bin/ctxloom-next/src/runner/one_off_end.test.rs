@@ -42,7 +42,6 @@ fn done(events: Vec<RunEvent>) -> Done {
     Done {
         events,
         refused: None,
-        reasons: vec![],
         signalled: None,
         told: true,
         trouble: None,
@@ -159,13 +158,13 @@ fn a_signal_and_a_refused_start_come_before_what_the_run_recorded() {
 }
 
 #[test]
-fn an_end_with_no_answer_says_why_with_what_the_program_said() {
-    let mut start = done(vec![ended(Ending::CouldNotStart, 0, 0, 0)]);
-    start.reasons = vec!["no such program".to_owned()];
+fn an_end_with_no_answer_says_why() {
+    // What the program said of why it could not start was said on the error output when it arose: the words here are the end's.
+    let start = done(vec![ended(Ending::CouldNotStart, 0, 0, 0)]);
     let OneOffHow::Failed { why } = end_of("call-1.1", &start).how else {
         panic!("failed")
     };
-    assert!(why.contains("no such program"), "{why}");
+    assert!(why.contains("could not be started"), "{why}");
     let OneOffHow::Failed { why } =
         end_of("call-1.1", &done(vec![ended(Ending::Killed, 0, 9, 0)])).how
     else {

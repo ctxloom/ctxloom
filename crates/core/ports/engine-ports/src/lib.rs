@@ -66,7 +66,7 @@ pub use brings::{
 };
 pub use child::{
     ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, Ended,
-    NativeTool, StartedChild,
+    NativeTool, StartedChild, TurnWord,
 };
 // What an engine declares for the config (`Engine::declared`), re-exported so a driven adapter names it without reaching the domain.
 pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};

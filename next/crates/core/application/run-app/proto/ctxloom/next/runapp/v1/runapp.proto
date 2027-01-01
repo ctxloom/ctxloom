@@ -51,5 +51,6 @@ message AgentDriver {
     ctxloom.next.run.v2.StopAsked stop_asked = 4;
     ctxloom.next.run.v2.EndBegun end_begun = 5;
     ctxloom.next.run.v2.AskEnded ask_ended = 6;
+    ctxloom.next.run.v2.CutAsked cut_asked = 7;
   }
 }

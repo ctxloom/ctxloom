@@ -143,6 +143,7 @@ impl AgentProgram for FakeProgram {
 
     fn hear(&self, _: &str, _: &str, _: &dyn Fn(&str) -> Vec<String>) -> Heard {
         Heard {
+            word: None,
             seen: None,
             context_lost: false,
             compaction: false,

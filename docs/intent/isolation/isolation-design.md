@@ -144,6 +144,22 @@ its directory of this project, writable, and for two variables: where its data l
 ctxloom works outside the wall with files that the agent wrote. It therefore never follows a link that leads out of what the agent itself could reach.
 Otherwise the agent could have ctxloom fetch a secret for it.
 
+### How the person is asked about a companion that only the project registers
+The owner, 1 January: "we should know what's requested and ask the user (or prompt the init llm) to ask the user".
+
+| Where | What happens |
+|---|---|
+| A start from a terminal | Before the container is made, one question for each such companion that asks for anything: what it asks for (each directory with its path and "writable" or "read-only", each variable by its name) and "Give it that from now on?". *Yes* registers it in her own settings, as `companion add` does, and this start gives it. *Not now* goes on without; the next start asks again. *Never* goes on without, and for this project nobody is asked again |
+| A start without a terminal: a script, a child | Nobody is asked. It goes on without, and says what was left out and which command registers it |
+| `ctxloom init` | The agent that sets the project up shows the same list for every companion of the project that she has not registered, and registers one only on her yes |
+| `ctxloom companion add` | Shows the same list before it registers |
+
+- A variable is shown by its name alone, never with its value.
+- "Never" stands in her own settings, by project and companion `[inferred]`; the project cannot write it, and registering the companion later takes it off.
+- A project that is not trusted is not asked about: its settings count for nothing yet (Library).
+- The question is asked by the command that she typed, before anything is recorded. It is no event, and no agent can answer it: an agent's program has no terminal of hers.
+- Closing the terminal at the question, or Ctrl-C, ends the command; nothing was started.
+
 ## The protected files
 | Files | Of |
 |---|---|

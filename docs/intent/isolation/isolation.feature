@@ -398,6 +398,53 @@ Feature: What an agent in a container can reach
       When Alice makes a one-off request in the role "reviewer"
       Then its agent finds no program "acme", no "~/.acme/projects/beta" and no "ACME_PROJECT"
 
+  @ISO-COMPANION-001 @pending
+  Rule: Before a start from a terminal goes on without what a companion asks for that only the project registers, the user is shown what it asks for and may register it there and then; without a terminal nobody is asked, and the start says which command registers it.
+
+    A project can come from a stranger, so its registering opens nothing. The
+    user still has to learn what is missing and why, at the moment when it
+    matters. A variable is shown by its name, since its value may be a secret.
+    What a registered companion gets is told by ISO-WALL-005.
+
+    Background:
+      Given a trusted project whose shared settings register the companion "acme", which asks for the directory "~/.acme/projects/beta", writable, and for the variable "ACME_PROJECT" with the value "beta"
+      And Alice's own settings do not register "acme"
+
+    Scenario: She says yes, and it counts from this start on
+      # new: the question, what it shows, and that the same start gives what was agreed to.
+      When Alice makes a one-off request from her terminal whose agent runs in a container
+      Then she is asked about "acme", and shown "~/.acme/projects/beta" as writable and the name "ACME_PROJECT"
+      And the value "beta" of "ACME_PROJECT" is not shown
+      When she answers "yes"
+      Then its agent can write a file in "~/.acme/projects/beta", and finds "beta" in "ACME_PROJECT"
+      And Alice's own settings register "acme"
+      When she makes another one-off request whose agent runs in a container
+      Then she is not asked about "acme"
+
+    Scenario Outline: She does not give it
+      # new: both other answers; only "never" is remembered.
+      When Alice makes a one-off request from her terminal whose agent runs in a container, and answers "<answer>"
+      Then its agent finds no "~/.acme/projects/beta" and no "ACME_PROJECT"
+      And Alice's own settings do not register "acme"
+      When she makes another one-off request from her terminal whose agent runs in a container
+      Then she <is asked> about "acme"
+
+      Examples:
+        | answer  | is asked     |
+        | not now | is asked     |
+        | never   | is not asked |
+
+    Scenario: Without a terminal nobody is asked
+      # new: a script must not hang on a question.
+      When a script makes a one-off request whose agent runs in a container
+      Then the command waits for no answer
+      And it names "~/.acme/projects/beta" and "ACME_PROJECT" as left out, and the command that registers "acme"
+
+    Scenario: Registering by hand shows the same
+      # new: the other door to the same yes.
+      When Alice runs "ctxloom companion add acme"
+      Then the output names "~/.acme/projects/beta" as writable and the name "ACME_PROJECT", before "acme" is registered
+
   @ISO-GUARD-001 @pending
   Rule: The hooks and servers of an agent in a container run inside it; if the program of one is not there the start says so, and if it is a hook whose failure forbids the act, the start is refused.
 

@@ -30,7 +30,13 @@ fn why(done: &Done) -> String {
     match done.ending() {
         Some(Ending::CouldNotStart) => format!("its agent could not be started: {said}"),
         Some(Ending::Killed) => format!("its agent was ended by signal {signal}"),
-        Some(Ending::Exited) => format!("its agent ended with code {code} before it answered"),
+        // What the program said as it went is told beside the code: an agent in a container that the runtime ended for want of memory says so.
+        Some(Ending::Exited) if said.is_empty() => {
+            format!("its agent ended with code {code} before it answered")
+        }
+        Some(Ending::Exited) => {
+            format!("its agent ended with code {code} before it answered: {said}")
+        }
         Some(Ending::Upgrade) => {
             "it was ended because ctxloom was upgraded while it ran, and the new version cannot talk to this one".to_owned()
         }

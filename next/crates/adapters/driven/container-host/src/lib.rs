@@ -13,6 +13,7 @@ mod releases;
 mod routes;
 mod run_files;
 mod runtime_cli;
+mod seccomp;
 
 use std::path::PathBuf;
 use std::sync::Arc;

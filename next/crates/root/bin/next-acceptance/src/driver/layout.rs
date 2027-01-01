@@ -124,6 +124,9 @@ pub fn setting_json(key: &str, value: &str) -> Value {
         Value::Bool(value == "true")
     } else if key == worker_config::TITLE_MODEL {
         Value::String(value.to_owned())
+    } else if key == worker_config::CONTAINER_MEMORY {
+        // A size in bytes, as the file holds it: a number.
+        value.parse::<u64>().map_or(Value::Null, Value::from)
     } else if [
         worker_config::COMPANIONS_LEFT_OUT,
         worker_config::LEAVE_OUT_BY_ROLE,

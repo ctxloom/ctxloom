@@ -129,12 +129,14 @@ fn a_build_says_the_image_the_program_and_its_version_and_gives_the_runtime_noth
     let log = place.logged();
     assert!(
         log.iter()
-            .any(|l| l.starts_with("build --tag ctxloom-next-base:own")),
+            .any(|l| l.starts_with("build --security-opt=seccomp=")
+                && l.contains(" --tag ctxloom-next-base:own")),
         "{log:?}"
     );
     assert!(
         log.iter()
-            .any(|l| l.starts_with("build --tag ctxloom-next-claude-code:own")),
+            .any(|l| l.starts_with("build --security-opt=seccomp=")
+                && l.contains(" --tag ctxloom-next-claude-code:own")),
         "{log:?}"
     );
     let probe = log
@@ -159,6 +161,8 @@ fn a_build_says_the_image_the_program_and_its_version_and_gives_the_runtime_noth
         "the home is the one variable that it is given: {probe}"
     );
     assert!(probe.contains("--env=HOME=/tmp"), "{probe}");
+    // Docker's list of system calls is named at the making of the box in which the version is tried.
+    assert!(probe.contains("--security-opt=seccomp="), "{probe}");
     let env = std::fs::read_to_string(place.seen_env()).unwrap();
     assert!(!env.contains(PLANTED) && !env.contains("OAUTH"), "{env}");
 }

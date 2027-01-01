@@ -56,8 +56,17 @@ pub const CONTAINER_OWN_PUBLIC: &str = "container.own-public-addresses";
 /// What only one proxy's adapter understands, by the proxy's name: `{"smokescreen": {}}`. Today none understands anything. `[inferred]` name.
 pub const CONTAINER_PROXIES: &str = "container.proxies";
 
-/// The keys of the way out, in the order that `config show` lists them.
-const CONTAINER_KEYS: [&str; 3] = [CONTAINER_PROXY, CONTAINER_OWN_PUBLIC, CONTAINER_PROXIES];
+/// How much memory the container of an agent may use, in bytes, swap counted in. Her own file only: a project that named it could take the
+/// whole machine. Not set: half of the machine's. `[inferred]` name.
+pub const CONTAINER_MEMORY: &str = "container.memory";
+
+/// The keys of the way out and of the box, in the order that `config show` lists them.
+const CONTAINER_KEYS: [&str; 4] = [
+    CONTAINER_PROXY,
+    CONTAINER_OWN_PUBLIC,
+    CONTAINER_PROXIES,
+    CONTAINER_MEMORY,
+];
 
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
@@ -119,6 +128,8 @@ pub struct Settings {
     pub container_own_public: Vec<Ipv4Addr>,
     /// What only a proxy's own adapter understands, by the proxy's name.
     pub container_proxies: BTreeMap<String, BTreeMap<String, Value>>,
+    /// The memory that the person gave the container of an agent, in bytes; none: half of the machine's.
+    pub container_memory: Option<u64>,
     companions_left_out: BTreeMap<String, Vec<String>>,
     leave_out: BTreeMap<String, Vec<String>>,
     file: PathBuf,
@@ -154,6 +165,7 @@ impl Settings {
             container_proxy: String::new(),
             container_own_public: Vec::new(),
             container_proxies: BTreeMap::new(),
+            container_memory: None,
             companions_left_out: BTreeMap::new(),
             leave_out: BTreeMap::new(),
             file,
@@ -244,6 +256,11 @@ impl Settings {
                     })
                     .collect(),
             ),
+            Setting {
+                name: CONTAINER_MEMORY.to_owned(),
+                value: SettingValue::Bytes(self.container_memory.unwrap_or(0)),
+                file: from(CONTAINER_MEMORY),
+            },
             Setting {
                 name: TITLE_MODEL.to_owned(),
                 value: SettingValue::Text(self.title_model.clone()),
@@ -437,6 +454,13 @@ fn container_setting(
                 None => Err("a list of IPv4 addresses, such as [\"203.0.113.9\"]"),
             }
         }
+        CONTAINER_MEMORY => match value.as_u64().filter(|bytes| *bytes > 0) {
+            Some(bytes) => {
+                settings.container_memory = Some(bytes);
+                Ok(())
+            }
+            None => Err("a size in bytes, a whole number above 0, such as 6442450944"),
+        },
         CONTAINER_PROXIES => {
             let proxies: Option<BTreeMap<String, BTreeMap<String, Value>>> =
                 value.as_object().and_then(|object| {

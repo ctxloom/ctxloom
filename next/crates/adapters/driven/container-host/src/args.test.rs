@@ -498,6 +498,7 @@ mod agent {
             ],
             work_dir: PathBuf::from("/trees/swift-otter"),
             command: vec!["claude".into(), "-p".into()],
+            memory_mb: 1024,
         }
     }
 
@@ -521,7 +522,7 @@ mod agent {
     }
 
     #[test]
-    fn an_agents_box_keeps_the_wall_on_both_runtimes_and_sets_no_limit_of_its_own() {
+    fn an_agents_box_keeps_the_wall_on_both_runtimes_and_has_the_memory_it_is_given_with_no_swap() {
         for runtime in Runtime::PREFERENCE {
             let args = create_agent(runtime, &an_agent(), (1000, 1000));
             for kept in [
@@ -533,12 +534,14 @@ mod agent {
             ] {
                 assert!(has(&args, kept), "{runtime:?} lacks {kept}: {args:?}");
             }
-            // The runtime's defaults hold for memory and processes: nothing here names a limit.
+            // Its memory is the one it is given, swap counted in, so that the limit is a real end; processes are the runtime's.
             assert!(
-                args.iter().all(|a| !a.contains("memory")
-                    && !a.contains("pids")
-                    && !a.contains("cpus")
-                    && !a.contains("size=")),
+                has(&args, "--memory=1024m") && has(&args, "--memory-swap=1024m"),
+                "{runtime:?}: {args:?}"
+            );
+            assert!(
+                args.iter()
+                    .all(|a| !a.contains("pids") && !a.contains("cpus")),
                 "{runtime:?}: {args:?}"
             );
             assert_eq!(args.last().map(String::as_str), Some("-p"));
@@ -769,4 +772,88 @@ mod stream {
         let docker = create_stream(Runtime::Docker, &a_stream(), (1000, 1001));
         assert!(has(&docker, "--user=1000:1001"), "{docker:?}");
     }
+}
+
+/// The temporary directories start empty whatever the image has there: podman is told not to copy up, for the four places that its
+/// read-only box makes of its own; docker does not copy, and has no switch for it.
+#[test]
+fn the_temporary_directories_of_an_agents_box_start_empty_and_have_a_size() {
+    let podman = agent::create(Runtime::Podman);
+    for at in ["/tmp", "/var/tmp", "/run", "/dev/shm"] {
+        assert!(
+            podman
+                .iter()
+                .any(|a| a.starts_with(&format!("--tmpfs={at}:rw,size="))
+                    && a.ends_with(",notmpcopyup")),
+            "{at}: {podman:?}"
+        );
+    }
+    let docker = agent::create(Runtime::Docker);
+    assert!(
+        docker
+            .iter()
+            .any(|a| a.starts_with("--tmpfs=/tmp:rw,size=")),
+        "{docker:?}"
+    );
+    assert!(
+        docker.iter().all(|a| !a.contains("notmpcopyup")),
+        "{docker:?}"
+    );
+    // The box's own `/tmp` is not bigger than its memory.
+    assert!(
+        podman
+            .iter()
+            .any(|a| a == "--tmpfs=/tmp:rw,size=1024m,notmpcopyup"),
+        "{podman:?}"
+    );
+}
+
+/// Every box that names a memory names the swap with it, as the same size: the limit is an end and not a slowing.
+#[test]
+fn every_box_has_its_swap_counted_in_its_memory() {
+    let run = a_run(BoxNetwork::Nothing, false);
+    for runtime in Runtime::PREFERENCE {
+        for args in [
+            create_box(runtime, &run),
+            service_commands(runtime, &a_service())[0].clone(),
+            crate::args::create_stream(runtime, &stream_of(), (1, 1)),
+        ] {
+            let memory = args.iter().find(|a| a.starts_with("--memory=")).unwrap();
+            let swap = args
+                .iter()
+                .find(|a| a.starts_with("--memory-swap="))
+                .unwrap();
+            assert_eq!(
+                memory.trim_start_matches("--memory="),
+                swap.trim_start_matches("--memory-swap=")
+            );
+        }
+    }
+}
+
+fn stream_of() -> container_ports::StreamBox {
+    container_ports::StreamBox {
+        name: "n".into(),
+        image: "i".into(),
+        labels: vec![],
+        read_only: vec![],
+        command: vec![],
+        input: vec![],
+        max_bytes: 1,
+        within: std::time::Duration::from_secs(1),
+    }
+}
+
+/// The list of system calls is named at the creation (and the build) by the file that holds it, as the first thing after the word.
+#[test]
+fn the_list_of_system_calls_is_named_right_after_the_word_that_creates() {
+    let secured = crate::args::secured(
+        vec!["create".into(), "--name".into(), "x".into()],
+        std::path::Path::new("/run/s.json"),
+    );
+    assert_eq!(
+        secured[..2],
+        ["create", "--security-opt=seccomp=/run/s.json"]
+    );
+    assert_eq!(secured[2..], ["--name", "x"]);
 }

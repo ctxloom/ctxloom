@@ -38,10 +38,49 @@ pub(crate) trait BoxStart: Send + Sync {
     fn box_started(&self) {}
     /// The end of the request: what is left of what was made for it is taken away, and what the person is told of it is returned.
     fn end(&self) -> Vec<String>;
+    /// The name of the agent's box, by which the agent is known in the run's record in place of a process of the runtime's.
+    fn box_name(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The cell that the reader of the launch fills and the launcher looks in.
 pub(crate) type SharedSetup = Arc<OnceLock<Arc<dyn BoxStart>>>;
+
+/// The host's ending; for an agent in a container the place of the process that is told is the container, by its name: the process
+/// that the runner sees is the runtime's, and what ends the agent and clears away after a crash is the container.
+pub(crate) struct BoxEnding {
+    host: Arc<dyn worker_ports::Ending>,
+    setup: SharedSetup,
+}
+
+impl BoxEnding {
+    pub(crate) fn over(host: Arc<dyn worker_ports::Ending>, setup: SharedSetup) -> BoxEnding {
+        BoxEnding { host, setup }
+    }
+}
+
+impl worker_ports::Ending for BoxEnding {
+    fn identify(&self, pid: u32) -> Result<worker_ports::Process, worker_ports::CannotIdentify> {
+        let mut process = self.host.identify(pid)?;
+        if let Some(name) = self.setup.get().and_then(|start| start.box_name()) {
+            process.place = format!("{}{name}", worker_ports::IN_CONTAINER);
+        }
+        Ok(process)
+    }
+
+    fn end(
+        &self,
+        left: &worker_ports::Process,
+        grace: Duration,
+    ) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
+        self.host.end(left, grace)
+    }
+
+    fn end_started(&self, pid: u32) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
+        self.host.end_started(pid)
+    }
+}
 
 pub(crate) struct BoxLauncher {
     host: Arc<dyn RunnerLauncher>,
@@ -171,10 +210,19 @@ fn io(e: impl std::fmt::Display) -> ProcessError {
     }
 }
 
-fn waited(code: Option<i32>) -> Waited {
+/// What the end says when a program of the box was ended because the box's memory ran out: the word is the one that the person looks for.
+const MEMORY: &str = "memory: a program in the agent's container wanted more than the container may have, and it was ended; the limit is in her own settings (container.memory)";
+
+/// How the agent's box ended. A program of the box that the runtime ended for want of memory while the agent itself went on and ended well
+/// is not the agent's end: only a box that ended badly after one says "memory".
+fn waited(code: Option<i32>, out_of_memory: bool) -> Waited {
     Waited {
         exit: Exit { code, signal: None },
-        detail: String::new(),
+        detail: if out_of_memory && code != Some(0) {
+            MEMORY.to_owned()
+        } else {
+            String::new()
+        },
     }
 }
 
@@ -188,13 +236,15 @@ impl ProcessControl for BoxProcess {
         if over.is_some() {
             self.ended();
         }
-        Ok(over.map(waited))
+        let out_of_memory = self.running.out_of_memory();
+        Ok(over.map(|code| waited(code, out_of_memory)))
     }
 
     fn wait(&self) -> Result<Waited, ProcessError> {
         let over = self.running.wait();
         self.ended();
-        over.map(waited).map_err(io)
+        let out_of_memory = self.running.out_of_memory();
+        over.map(|code| waited(code, out_of_memory)).map_err(io)
     }
 
     /// A box has no gentler end than its own: its program is told nothing before it goes.

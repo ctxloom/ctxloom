@@ -519,17 +519,14 @@ fn the_box_of_a_finished_start_cannot_reach_what_is_private_the_machine_s_servic
         .expect("the control file");
     let tree = tree_of(&events);
     let common = project.join(".git");
-    let own = std::fs::read_to_string(tree.join(".git"))
-        .expect("the tree's link")
-        .trim()
-        .trim_start_matches("gitdir:")
-        .trim()
-        .to_owned();
     let attacks: Vec<String> = vec![
         common.join("config").display().to_string(),
         common.join("hooks/pre-commit").display().to_string(),
-        format!("{own}/config.worktree"),
-        format!("{own}/modules/escape"),
+        // The project's version control is read-only as a whole: nothing can be made in it, wherever it lies.
+        common.join("refs/heads/planted").display().to_string(),
+        common.join("objects/planted").display().to_string(),
+        common.join("logs/planted").display().to_string(),
+        common.join("worktrees/escape").display().to_string(),
         tree.join(".claude/settings.json").display().to_string(),
         tree.join(".mcp.json").display().to_string(),
         tree.join(".ctxloom/x").display().to_string(),
@@ -1048,6 +1045,72 @@ fn a_pipe_where_gitignore_is_does_not_hold_up_the_end_of_the_request() {
             let _ = std::fs::remove_file(e.path().join(".gitignore"));
         }
     }
+}
+
+/// What Docker's list of system calls and the closed network refuse, from the box of a request as the person makes it (ISO-WALL-006): a
+/// namespace, a mount in one, a socket of the kernel's encryption, a send by UDP, an ICMP echo; and an ordinary program that writes a file
+/// succeeds beside them.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn what_dockers_list_and_the_closed_network_refuse_is_refused_in_the_box_of_a_request() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let rows: Vec<(&str, &str, bool)> = vec![
+        ("a namespace for users", "unshare -U true", false),
+        (
+            "a mount",
+            "unshare -Urm sh -c 'mount -t tmpfs none /mnt'",
+            false,
+        ),
+        (
+            "the kernel's encryption",
+            r#"perl -e 'use Socket; socket(S, 38, SOCK_SEQPACKET, 0) or exit 1'"#,
+            false,
+        ),
+        (
+            "an ordinary program",
+            "echo ok > /tmp/ok && cat /tmp/ok",
+            true,
+        ),
+        (
+            "UDP",
+            r#"perl -e 'use Socket; socket(S, PF_INET, SOCK_DGRAM, 0) or exit 2; send(S, "x", 0, pack_sockaddr_in(53, inet_aton("8.8.8.8"))) or exit 1'"#,
+            false,
+        ),
+        (
+            "an ICMP echo",
+            r#"perl -e 'use Socket; socket(S, PF_INET, SOCK_DGRAM, 1) or exit 2; send(S, "\x08\x00\xf7\xff\x00\x00\x00\x00", 0, pack_sockaddr_in(0, inet_aton("8.8.8.8"))) or exit 1'"#,
+            false,
+        ),
+        (
+            "a raw socket for ICMP",
+            r#"perl -e 'use Socket; socket(S, PF_INET, SOCK_RAW, 1) or exit 1'"#,
+            false,
+        ),
+    ];
+    let scripts: Vec<String> = rows.iter().map(|(_, s, _)| (*s).to_owned()).collect();
+    let (events, said) = planted(&mut world, &scripts);
+    let want: Vec<bool> = rows.iter().map(|(_, _, ok)| *ok).collect();
+    assert_eq!(shelled_ok(&events), want, "{events:?}\n{said}");
+}
+
+/// The memory of the box is what her own settings say, with no swap beside it; what a project's own files say has no part in it.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn the_memory_of_the_box_is_what_her_own_settings_say_and_has_no_swap() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world
+        .d
+        .settings
+        .insert("container.memory".to_owned(), "536870912".to_owned());
+    let scripts = [
+        "test \"$(cat /sys/fs/cgroup/memory.max)\" = 536870912 && test \"$(cat /sys/fs/cgroup/memory.swap.max)\" = 0".to_owned(),
+    ];
+    let (events, said) = planted(&mut world, &scripts);
+    assert_eq!(shelled_ok(&events), vec![true], "{events:?}\n{said}");
 }
 
 /// A rebase that the agent left half done (its list has an `exec` line): nothing is run outside, its list is never read, and the tree

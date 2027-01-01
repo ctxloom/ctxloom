@@ -839,6 +839,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                         conversation: "c1".into(),
                         pid: 7,
                         process_started: "t".into(),
+                        container: String::new(),
                     })
                 }),
             )]

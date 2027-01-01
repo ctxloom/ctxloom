@@ -720,6 +720,7 @@ impl DefaultRun {
             conversation: fact.conversation.clone(),
             pid: fact.pid,
             process_started: fact.process_started.clone(),
+            container: fact.container.clone(),
         });
         tx.hand_over("");
         tx.done()

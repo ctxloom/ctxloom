@@ -94,10 +94,16 @@ pub(super) fn make_body(
         in_box: Some(in_box.program),
         wake: programs::chosen().wake(),
         // The host's launcher, until the reader of the launch finds that the agent is to work in a box and says what it is made of.
-        launcher: Arc::new(BoxLauncher::over(Arc::new(HostLauncher::default()), boxed)),
-        ending: Arc::new(HostEnding::with_moments(
-            Arc::clone(&host.fs),
-            Arc::clone(&host.seams.moments),
+        launcher: Arc::new(BoxLauncher::over(
+            Arc::new(HostLauncher::default()),
+            Arc::clone(&boxed),
+        )),
+        ending: Arc::new(crate::container::BoxEnding::over(
+            Arc::new(HostEnding::with_moments(
+                Arc::clone(&host.fs),
+                Arc::clone(&host.seams.moments),
+            )),
+            boxed,
         )),
         surroundings: Arc::new(HostSurroundings {
             places: host.places.clone(),

@@ -54,6 +54,8 @@ pub struct FakeState {
     pub ready: bool,
     /// The agents' boxes that were started, in order.
     pub agents: Vec<AgentBox>,
+    /// Whether the runtime says of the next agent's box that a program of it was ended for want of memory.
+    pub agent_out_of_memory: bool,
     /// What an agent's box says on its two outputs and how it ends, for the next one that is started: stdout, stderr, exit code.
     pub agent_says: (String, String, Option<i32>),
     /// What the agents' boxes were given on their input, by the box's name.
@@ -212,6 +214,7 @@ impl ContainerRuntime for FakeRuntime {
             Arc::new(FakeBox {
                 name: agent.name.clone(),
                 exit,
+                out_of_memory: state.agent_out_of_memory,
             }),
             AgentPipes {
                 stdin: Box::new(Taken(input)),
@@ -363,6 +366,7 @@ impl ContainerRuntime for FakeRuntime {
 struct FakeBox {
     name: String,
     exit: Option<i32>,
+    out_of_memory: bool,
 }
 
 impl RunningBox for FakeBox {
@@ -380,6 +384,10 @@ impl RunningBox for FakeBox {
 
     fn try_wait(&self) -> Result<Option<Option<i32>>, RuntimeError> {
         Ok(Some(self.exit))
+    }
+
+    fn out_of_memory(&self) -> bool {
+        self.out_of_memory
     }
 }
 

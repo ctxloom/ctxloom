@@ -178,3 +178,17 @@ fn an_end_with_no_answer_says_why_with_what_the_program_said() {
     };
     assert!(why.contains("code 3"), "{why}");
 }
+
+/// An agent that the runtime ended for want of memory says so in the end: the words are the box's, and "memory" is in them.
+#[test]
+fn an_agent_that_ran_out_of_memory_has_an_end_that_says_memory() {
+    let mut start = done(vec![ended(Ending::Exited, 137, 0, 0)]);
+    start.reasons = vec![
+        "memory: a program in the agent's container wanted more than the container may have"
+            .to_owned(),
+    ];
+    let OneOffHow::Failed { why } = end_of("call-1.1", &start).how else {
+        panic!("failed")
+    };
+    assert!(why.contains("code 137") && why.contains("memory"), "{why}");
+}

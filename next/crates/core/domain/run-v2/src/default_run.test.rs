@@ -167,6 +167,7 @@ fn started() -> RunEvent {
         conversation: "c1".into(),
         pid: 7,
         process_started: "t".into(),
+        container: String::new(),
     }
     .into()
 }
@@ -450,7 +451,8 @@ fn a_run_that_took_over_after_a_typed_clear_has_the_agent_there_so_a_stop_has_on
         r.agent_started(&RecordAgentStarted {
             conversation: "c".into(),
             pid: 1,
-            process_started: "t".into()
+            process_started: "t".into(),
+            container: String::new(),
         }),
         vec![]
     );
@@ -785,6 +787,7 @@ fn an_end_while_the_agent_is_being_started_is_asked_and_begun() {
         conversation: "c".into(),
         pid: 1,
         process_started: "t".into(),
+        container: String::new(),
     });
     assert_eq!(events.len(), 1);
 }
@@ -902,6 +905,7 @@ fn agent_fact() -> RecordAgentStarted {
         conversation: "c1".into(),
         pid: 7,
         process_started: "t".into(),
+        container: String::new(),
     }
 }
 
@@ -913,6 +917,23 @@ fn the_agent_started_is_recorded_and_the_first_waiting_goes() {
         events,
         vec![started(), handed(item("m1", Urgency::Wake), Urgency::Wake)]
     );
+}
+
+/// An agent in a container is recorded by the container's name, in place of the process number and the start time.
+#[test]
+fn an_agent_in_a_container_is_recorded_by_the_containers_name_in_place_of_its_process() {
+    let r = run(vec![begun(launch()), prepared()]);
+    let events = r.agent_started(&RecordAgentStarted {
+        conversation: "c1".into(),
+        pid: 0,
+        process_started: String::new(),
+        container: "ctxloom-next-o1-agent".into(),
+    });
+    let Some(RunEvent::AgentStarted(started)) = events.first() else {
+        panic!("{events:?}")
+    };
+    assert_eq!(started.container, "ctxloom-next-o1-agent");
+    assert_eq!((started.pid, started.process_started.as_str()), (0, ""));
 }
 
 #[test]

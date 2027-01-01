@@ -25,6 +25,33 @@ pub fn default_network(runtime: Runtime) -> &'static str {
     }
 }
 
+/// A temporary directory: writable, of a size, and empty at the start whatever the image has there. Filling it from the image is the way in
+/// of a fault that is open in a runtime (CVE-2026-133553); podman does it by default and is told not to, docker does not.
+fn tmpfs(runtime: Runtime, at: &str, size: &str) -> String {
+    match runtime {
+        Runtime::Podman => format!("--tmpfs={at}:rw,size={size},notmpcopyup"),
+        Runtime::Docker => format!("--tmpfs={at}:rw,size={size}"),
+    }
+}
+
+/// The size of the agent's `/tmp`, in megabytes: it counts against the box's memory, so a fill of it is the limit's and not the disk's.
+const AGENT_TMP_MB: u32 = 1024;
+
+/// A box's memory and swap as one size, so that the limit is a real end: a box that may swap is slow where it could have been ended.
+fn memory(megabytes: u32) -> [String; 2] {
+    [
+        format!("--memory={megabytes}m"),
+        format!("--memory-swap={megabytes}m"),
+    ]
+}
+
+/// `args`, the words of a `create` (or of a `build`), with the list of system calls named: Docker's, by the file that holds it, so that
+/// no configuration of the runtime chooses another.
+pub fn secured(mut args: Vec<String>, seccomp: &Path) -> Vec<String> {
+    args.insert(1, format!("--security-opt=seccomp={}", seccomp.display()));
+    args
+}
+
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| (*word).to_owned()).collect()
 }
@@ -77,13 +104,13 @@ pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--read-only",
-        "--tmpfs=/tmp:rw,size=64m",
         // A program that keeps its state in its home (OpenCode does) stops on a home that cannot be written to; this one is the scratch's.
         "--env=HOME=/tmp",
         "--pids-limit=256",
-        "--memory=512m",
         "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
     ]));
+    args.push(tmpfs(runtime, "/tmp", "64m"));
+    args.extend(memory(512));
     if runtime == Runtime::Podman {
         // An ordinary user of the person's own number, as the design has it.
         args.push("--userns=keep-id".to_owned());
@@ -111,8 +138,8 @@ pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
 
 /// `create` for an agent's box: the wall of every box, the closed network, what it is given to see (a directory read-only unless it says
 /// write) and to be (its working directory), and its environment by name only: the values are in the environment of the runtime's
-/// own program, where nobody reads them from a command line. For memory, processes and sizes the runtime's own defaults hold: no limit
-/// is named here. `user` is the person's own user and group.
+/// own program, where nobody reads them from a command line. Its memory is limited to what the box is given, with no swap, and its
+/// temporary directories are empty at the start. The processes are as many as the runtime allows. `user` is the person's own user and group.
 pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec<String> {
     let mut args = words(&["create", "--name", &agent.name]);
     for (name, value) in &agent.labels {
@@ -122,12 +149,20 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--read-only",
-        "--tmpfs=/tmp:rw",
         "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
         "--interactive",
         // What the agent says goes to the runner on the attached streams and nowhere else: the runtime keeps no copy of it on a disk.
         "--log-driver=none",
     ]));
+    // Its memory, as its runner was told to give it, with no swap; and the temporary directories, each empty at the start.
+    args.extend(memory(agent.memory_mb));
+    args.push(tmpfs(runtime, "/tmp", &format!("{AGENT_TMP_MB}m")));
+    args.push(tmpfs(runtime, "/var/tmp", "256m"));
+    args.push(tmpfs(runtime, "/run", "64m"));
+    if runtime == Runtime::Podman {
+        // Podman makes its own `/dev/shm` from the image's; this one is empty like the rest.
+        args.push(tmpfs(runtime, "/dev/shm", "64m"));
+    }
     args.push(format!("--network={}", agent.network.name()));
     match runtime {
         Runtime::Podman => {
@@ -169,14 +204,14 @@ pub fn create_stream(runtime: Runtime, run: &StreamBox, user: (u32, u32)) -> Vec
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--read-only",
-        "--tmpfs=/tmp:rw,size=64m",
         "--env=HOME=/tmp",
         "--pids-limit=256",
-        "--memory=512m",
         "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
         "--interactive",
         "--log-driver=none",
     ]));
+    args.push(tmpfs(runtime, "/tmp", "64m"));
+    args.extend(memory(512));
     match runtime {
         Runtime::Podman => {
             args.push("--userns=keep-id".to_owned());
@@ -295,7 +330,8 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
     if runtime == Runtime::Docker {
         create.push("--log-opt=max-file=2".to_owned());
     }
-    create.push(format!("--memory={}m", service.memory_mb));
+    create.extend(memory(service.memory_mb));
+    create.push(tmpfs(runtime, "/tmp", "32m"));
     create.push(format!("--cpus={}", service.cpus));
     create.push(format!("--pids-limit={}", service.pids));
     if runtime == Runtime::Podman {
@@ -363,6 +399,17 @@ pub fn running(name: &str) -> Vec<String> {
 /// Waits until a box has ended; it says its exit code, and fails where there is no such box.
 pub fn wait_ended(name: &str) -> Vec<String> {
     words(&["wait", name])
+}
+
+/// Whether the runtime ended a program of the box because its memory ran out: `true` or `false`.
+pub fn oom_killed(name: &str) -> Vec<String> {
+    words(&[
+        "container",
+        "inspect",
+        "--format",
+        "{{.State.OOMKilled}}",
+        name,
+    ])
 }
 
 /// Ends a box at once.

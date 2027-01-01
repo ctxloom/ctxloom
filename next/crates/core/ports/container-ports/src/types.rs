@@ -105,8 +105,8 @@ pub struct Mount {
 
 /// A box in which an agent works: made, looked at before it can do anything, and started with its input and its two outputs as
 /// streams. It keeps the wall of every box (no right of an administrator, no new right, the system read-only, IPv6 off), is on a closed
-/// network and nothing else, and has what it is given and nothing besides. For its memory and its processes the runtime's own defaults
-/// hold: ctxloom sets no limit that the runtime has not.
+/// network and nothing else, and has what it is given and nothing besides. Its memory is limited, swap counted in; its processes are as
+/// many as the runtime allows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentBox {
     pub name: String,
@@ -122,6 +122,8 @@ pub struct AgentBox {
     pub env: Vec<(String, String)>,
     pub work_dir: PathBuf,
     pub command: Vec<String>,
+    /// The most memory that the box may use, swap counted in, in megabytes: a program of it that wants more is ended by the runtime.
+    pub memory_mb: u32,
 }
 
 /// A box that writes a stream (the second box, which brings out what an agent committed): the wall of every box, no network, no
@@ -183,6 +185,10 @@ pub trait RunningBox: Send + Sync {
     fn wait(&self) -> Result<Option<i32>, crate::RuntimeError>;
     /// As [`RunningBox::wait`] when the box has ended, without waiting: none while it runs.
     fn try_wait(&self) -> Result<Option<Option<i32>>, crate::RuntimeError>;
+    /// Whether a program of the box was ended because its memory ran out: known once the box has been waited for.
+    fn out_of_memory(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

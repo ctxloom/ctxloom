@@ -6,6 +6,7 @@ mod launcher;
 mod left;
 mod needs;
 mod one_off;
+mod passwords;
 mod place;
 mod project;
 mod proxy_watch;
@@ -83,7 +84,7 @@ pub struct BuildArgs {
 }
 
 pub(crate) use before::{before_start, AtTheTerminal, Offer};
-pub(crate) use launcher::{BoxLauncher, BoxStart, SharedSetup, Started};
+pub(crate) use launcher::{BoxEnding, BoxLauncher, BoxStart, SharedSetup, Started};
 pub(crate) use needs::Needed;
 pub(crate) use one_off::{OneOffBox, StandIn, CLAIMED};
 pub(crate) use place::{ContainerPlacing, NoContainers};

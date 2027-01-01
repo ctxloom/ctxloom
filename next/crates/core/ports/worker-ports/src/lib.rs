@@ -27,7 +27,7 @@ pub use body::{
 pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
 pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, RunDoor, Tool, ToolAnswer, WorkerInfo};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};
-pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, WorkerName};
+pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, WorkerName, IN_CONTAINER};
 pub use lock::{Held, RunnerLock, Taken};
 pub use mode::{Mode, ModeReader};
 pub use model::{Model, ModelFailure};

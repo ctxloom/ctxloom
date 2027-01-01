@@ -179,3 +179,27 @@ pub fn judge(
 #[cfg(test)]
 #[path = "wall.test.rs"]
 mod tests;
+
+/// The least memory that a box is given, in megabytes: a setting below it is taken up to it, since a box with less cannot start a program.
+const LEAST_MEMORY_MB: u64 = 256;
+
+/// How much memory the box of an agent may use, in megabytes, swap counted in: what the person's own settings say (in bytes), else half of
+/// the machine's (`machine_kb`, as the system lists it). The settings of a project and of a role have no say.
+#[must_use]
+pub fn agent_memory_mb(machine_kb: u64, set_bytes: Option<u64>) -> u32 {
+    let mb = match set_bytes {
+        Some(bytes) => bytes / (1024 * 1024),
+        None => machine_kb / 1024 / 2,
+    };
+    u32::try_from(mb.max(LEAST_MEMORY_MB)).unwrap_or(u32::MAX)
+}
+
+/// The memory of the machine, in kilobytes, from the text of `/proc/meminfo`: none where it does not say.
+#[must_use]
+pub fn machine_memory_kb(meminfo: &str) -> Option<u64> {
+    meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|number| number.parse().ok())
+}

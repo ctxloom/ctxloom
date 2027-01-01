@@ -59,8 +59,22 @@ pub struct Process {
     pub pid: u32,
     /// The start time as the platform spells it; only compared for equality.
     pub started: String,
-    /// Where the program runs, as the adapter names it (a scope, a group); empty when nowhere in particular.
+    /// Where the program runs, as the adapter names it (a scope, a group); empty when nowhere in particular. In a container: the
+    /// word `container:` and the container's name, by which the agent is known there (see [`Process::container`]).
     pub place: String,
+}
+
+/// What [`Process::place`] starts with for an agent in a container.
+pub const IN_CONTAINER: &str = "container:";
+
+impl Process {
+    /// The container that the agent runs in, by its name, if it runs in one: the process that is told is then the runtime's own, and
+    /// the container is what ends the agent and is cleared away after a crash.
+    pub fn container(&self) -> Option<&str> {
+        self.place
+            .strip_prefix(IN_CONTAINER)
+            .filter(|name| !name.is_empty())
+    }
 }
 
 /// Where the agent dials, and the key it shows. The key is a secret: it is in no `Debug`.

@@ -146,6 +146,9 @@ message RecordAgentStarted {
   string conversation = 1;
   uint32 pid = 2;
   string process_started = 3;
+  // An agent in a container is known by the container's name, in place of the process number and the start time (4 is the mailbox's
+  // `empty`).
+  string container = 5;
 }
 
 message RecordMessageGiven {
@@ -301,6 +304,9 @@ message AgentStarted {
   string process_started = 3;
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 4;
+  // 5 is the mailbox's `empty`. An agent in a container: its container's name, and then no process number and no start time: the process
+  // that the runner sees is the runtime's, and its end says nothing of the agent.
+  string container = 6;
 }
 
 message MessagePosted {

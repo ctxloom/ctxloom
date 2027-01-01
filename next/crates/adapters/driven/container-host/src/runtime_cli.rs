@@ -41,6 +41,8 @@ struct CliBox {
     piped: run_within::Piped,
     /// How the box ended, once it has been waited for and removed: the same answer ever after.
     ended: std::sync::Mutex<Option<Option<i32>>>,
+    /// Whether the runtime ended a program of it for want of memory, as it said before the box was removed.
+    out_of_memory: std::sync::atomic::AtomicBool,
 }
 
 impl CliBox {
@@ -49,6 +51,16 @@ impl CliBox {
         &self,
         waited: Result<Option<i32>, RuntimeError>,
     ) -> Result<Option<i32>, RuntimeError> {
+        // Asked before the box is removed: what the runtime knows of it goes with it.
+        let oom = self.program.run(
+            &args::oom_killed(&self.name),
+            ASK_WITHIN,
+            "ask whether a box ran out of memory",
+        );
+        if oom.is_ok_and(|ran| ran.code == Some(0) && ran.stdout.trim() == "true") {
+            self.out_of_memory
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         let removed = self.program.ok(
             &args::remove_container(self.program.runtime, &self.name),
             REMOVE_WITHIN,
@@ -100,6 +112,10 @@ impl RunningBox for CliBox {
         self.finish(waited)
     }
 
+    fn out_of_memory(&self) -> bool {
+        self.out_of_memory.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn try_wait(&self) -> Result<Option<Option<i32>>, RuntimeError> {
         if let Some(code) = self.already() {
             return Ok(Some(code));
@@ -132,6 +148,14 @@ impl CliRuntime {
             fs,
             scratch,
         }
+    }
+
+    /// The file of Docker's list of system calls, which every container that this makes is given by its path.
+    fn seccomp(&self) -> Result<PathBuf, RuntimeError> {
+        crate::seccomp::put(&*self.fs, &self.scratch).map_err(|e| RuntimeError::Files {
+            path: self.scratch.display().to_string(),
+            ext_err_txt: e.to_string(),
+        })
     }
 
     fn unexpected(&self, what: String) -> RuntimeError {
@@ -272,11 +296,12 @@ impl ContainerRuntime for CliRuntime {
                 (file.clone(), dir, Some(made))
             }
         };
-        let built = self.program.run(
-            &args::build(self.program.runtime, build, &file, &context),
-            BUILD_WITHIN,
-            "build the image",
-        );
+        // The steps of a build are given the list too where the runtime lets them have one: podman does; docker's builder has no such switch.
+        let mut words = args::build(self.program.runtime, build, &file, &context);
+        if self.program.runtime == Runtime::Podman {
+            words = args::secured(words, &self.seccomp()?);
+        }
+        let built = self.program.run(&words, BUILD_WITHIN, "build the image");
         if let Some(dir) = scratch {
             let _ = self.fs.remove_dir_all(&dir);
         }
@@ -337,11 +362,13 @@ impl ContainerRuntime for CliRuntime {
 
     fn run_box(&self, run: &BoxRun) -> Result<BoxOutcome, RuntimeError> {
         // The runtime is told, as it makes the box, to pass nothing of the person's environment in (`args::create_box`).
-        let made = self.program.ok(
-            &args::create_box(self.program.runtime, run),
-            ASK_WITHIN,
-            "make a box",
-        );
+        let made = self.seccomp().and_then(|seccomp| {
+            self.program.ok(
+                &args::secured(args::create_box(self.program.runtime, run), &seccomp),
+                ASK_WITHIN,
+                "make a box",
+            )
+        });
         let ran = made.and_then(|_| {
             self.program
                 .run(&args::start_attached(&run.name), run.wait, "run a box")
@@ -384,7 +411,10 @@ impl ContainerRuntime for CliRuntime {
         // The values are not given to the runtime at all: they go to the box's first process on its input once it runs.
         let env_input = args::env_file(&agent.env)?;
         self.program.ok(
-            &args::create_agent(runtime, agent, user_of_the_person()),
+            &args::secured(
+                args::create_agent(runtime, agent, user_of_the_person()),
+                &self.seccomp()?,
+            ),
             ASK_WITHIN,
             "make a box",
         )?;
@@ -419,6 +449,7 @@ impl ContainerRuntime for CliRuntime {
                 program: self.program.clone(),
                 piped,
                 ended: std::sync::Mutex::new(None),
+                out_of_memory: std::sync::atomic::AtomicBool::new(false),
             }),
             AgentPipes {
                 stdin: Box::new(pipes.stdin),
@@ -442,7 +473,10 @@ impl ContainerRuntime for CliRuntime {
         }
         let runtime = self.program.runtime;
         self.program.ok(
-            &args::create_stream(runtime, run, user_of_the_person()),
+            &args::secured(
+                args::create_stream(runtime, run, user_of_the_person()),
+                &self.seccomp()?,
+            ),
             ASK_WITHIN,
             "make a box",
         )?;
@@ -497,7 +531,17 @@ impl ContainerRuntime for CliRuntime {
     }
 
     fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
-        for command in args::service_commands(self.program.runtime, service) {
+        let seccomp = self.seccomp()?;
+        for (n, command) in args::service_commands(self.program.runtime, service)
+            .into_iter()
+            .enumerate()
+        {
+            // The first is the creation; the rest join it to its networks and start it.
+            let command = if n == 0 {
+                args::secured(command, &seccomp)
+            } else {
+                command
+            };
             self.program
                 .ok(&command, ASK_WITHIN, "start a box that stays")?;
         }

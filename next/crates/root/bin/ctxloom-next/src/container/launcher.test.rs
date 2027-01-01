@@ -88,6 +88,7 @@ impl BoxStart for Start {
                 env: vec![("HTTPS_PROXY".to_owned(), "http://proxy:4750".to_owned())],
                 work_dir: "/w".into(),
                 command: words,
+                memory_mb: 1024,
             },
             runtime: self.runtime.clone(),
             after: Box::new(move || {
@@ -234,4 +235,64 @@ fn with_no_start_everything_is_the_host_s_and_with_one_a_turn_or_a_terminal_is_r
         .detail
         .contains("pipes"));
     assert_eq!(host.asked.lock().unwrap().len(), 4);
+}
+
+/// An ending over the host's: for an agent in a box the place that is told is the container by its name; for one on the host it is
+/// what the host said.
+#[test]
+fn an_agent_in_a_box_is_told_by_its_containers_name_and_one_on_the_host_as_the_host_says() {
+    use worker_ports::{CannotEnd, CannotIdentify, Ended, Ending, Process};
+    struct Host;
+    impl Ending for Host {
+        fn identify(&self, pid: u32) -> Result<Process, CannotIdentify> {
+            Ok(Process {
+                pid,
+                started: "t".to_owned(),
+                place: String::new(),
+            })
+        }
+        fn end(&self, _: &Process, _: std::time::Duration) -> Result<Ended, CannotEnd> {
+            Ok(Ended::Gone)
+        }
+    }
+    struct Named;
+    impl BoxStart for Named {
+        fn program(&self, command: &TurnCommand) -> String {
+            command.program.clone()
+        }
+        fn start(&self, _: &TurnCommand) -> Result<Started, String> {
+            Err("not here".to_owned())
+        }
+        fn end(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn box_name(&self) -> Option<String> {
+            Some("ctxloom-next-o1-agent".to_owned())
+        }
+    }
+    let setup: SharedSetup = Arc::new(OnceLock::new());
+    let ending = super::BoxEnding::over(Arc::new(Host), Arc::clone(&setup));
+    let on_host = ending.identify(5).unwrap();
+    assert_eq!(on_host.container(), None);
+    assert_eq!((on_host.pid, on_host.started.as_str()), (5, "t"));
+    let _ = setup.set(Arc::new(Named));
+    let boxed = ending.identify(5).unwrap();
+    assert_eq!(boxed.container(), Some("ctxloom-next-o1-agent"));
+}
+
+/// A program of the box that the runtime ended for want of memory: the box's end says "memory" and the limit's name, so that the person
+/// knows what to change; a box that ended in another way says nothing.
+#[test]
+fn an_agent_whose_box_ran_out_of_memory_has_an_end_that_says_memory() {
+    // (the runtime's word, how the agent's box ended, what the end says): a program that was ended while the agent went on and ended well
+    // is not the agent's end.
+    for (oom, code, says) in [(true, 137, true), (false, 137, false), (true, 0, false)] {
+        let (runtime, _host, launcher, _) = made();
+        runtime.state().agent_out_of_memory = oom;
+        runtime.state().agent_says = (String::new(), String::new(), Some(code));
+        let piped = launcher.launch_piped(&command()).expect("started");
+        let waited = piped.process.wait().expect("ended");
+        assert_eq!(waited.detail.contains("memory"), says, "{waited:?}");
+        assert_eq!(waited.exit.code, Some(code));
+    }
 }

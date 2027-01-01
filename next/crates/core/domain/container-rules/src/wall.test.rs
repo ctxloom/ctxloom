@@ -168,3 +168,28 @@ fn another_runs_own_address_takes_the_place_of_the_walled_ones_and_where_there_i
     assert_eq!(other[0], made[0]);
     assert_eq!(with_own(&made, None), made);
 }
+
+const GIB_KB: u64 = 1024 * 1024;
+
+/// What a box is given: half of the machine's unless the person's own settings say, whatever else is set anywhere.
+#[test]
+fn the_memory_of_a_box_is_half_of_the_machines_or_what_the_persons_settings_say() {
+    // No setting: 16 GiB of 32. Her own: 6 GiB. (A trusted project's 30 GiB is never passed in: only her file is read.)
+    assert_eq!(agent_memory_mb(32 * GIB_KB, None), 16 * 1024);
+    assert_eq!(
+        agent_memory_mb(32 * GIB_KB, Some(6 * 1024 * 1024 * 1024)),
+        6 * 1024
+    );
+    // A tiny machine and a tiny setting are taken up to what a program can start in.
+    assert_eq!(agent_memory_mb(GIB_KB / 4, None), 256);
+    assert_eq!(agent_memory_mb(32 * GIB_KB, Some(1024)), 256);
+}
+
+/// The machine's memory is the one line of the system's list that says so.
+#[test]
+fn the_machines_memory_is_read_from_the_systems_own_list() {
+    let text = "MemTotal:       32768000 kB\nMemFree:         1000 kB\n";
+    assert_eq!(machine_memory_kb(text), Some(32_768_000));
+    assert_eq!(machine_memory_kb("MemFree: 1 kB\n"), None);
+    assert_eq!(machine_memory_kb("MemTotal: many kB\n"), None);
+}

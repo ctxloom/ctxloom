@@ -99,12 +99,13 @@ impl Whereabouts {
                 .worker_home(&self.worker)
                 .map_err(|e| e.to_string())?,
         };
+        // Her own settings, and nobody else's: what the memory of the box is and what companions she leaves out.
+        let settings =
+            crate::real::FileConfig::new(Arc::clone(&self.fs), self.places.root().to_owned())
+                .settings_read()
+                .map_err(|_| "her settings cannot be read now".to_owned())?;
         let registered = {
             let libraries = self.at.libraries(&launch.library_home);
-            let settings =
-                crate::real::FileConfig::new(Arc::clone(&self.fs), self.places.root().to_owned())
-                    .settings_read()
-                    .map_err(|_| "her settings cannot be read now".to_owned())?;
             let left_out = settings.companions_left_out_for(&launch.opening.role);
             libraries
                 .registered_companions(&project, &libraries.home_for(""), launch.trusted, left_out)
@@ -126,6 +127,7 @@ impl Whereabouts {
             home,
             companions,
         )?;
+        start.memory_mb = self.memory_mb(settings.container_memory);
         start.stand_in = self.stand_in.clone();
         start.moments = Arc::clone(&self.moments);
         start.moments.reached(crate::container::CLAIMED);
@@ -157,6 +159,18 @@ impl Whereabouts {
         start.record = Some(self.record.clone());
         start.user_home = self.env.home().map(PathBuf::from);
         Ok(Arc::new(start))
+    }
+
+    /// How much memory the box of the agent may use: what her own settings say, else half of the machine's.
+    fn memory_mb(&self, set: Option<u64>) -> u32 {
+        let total = self
+            .fs
+            .read_to_string(Path::new("/proc/meminfo"))
+            .ok()
+            .and_then(|text| container_rules::wall::machine_memory_kb(&text));
+        // A machine that does not say how much it has is given what the box had before a limit was named: the person's setting, or a
+        // size that nothing can quarrel with.
+        container_rules::wall::agent_memory_mb(total.unwrap_or(2 * 1024 * 1024), set)
     }
 
     /// The programs that the hooks and the servers of the companions call, which run inside the box. ctxloom's own callbacks are not

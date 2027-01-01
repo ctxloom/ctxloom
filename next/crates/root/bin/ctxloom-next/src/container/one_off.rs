@@ -96,6 +96,8 @@ pub(crate) struct OneOffBox {
     pub person_env: Vec<(String, String)>,
     /// The programs that the companions' hooks and servers call, which run inside.
     pub needs: Vec<Needed>,
+    /// How much memory the agent's box may use, in megabytes: half of the machine's, or what the person's own settings say.
+    pub memory_mb: u32,
     /// What a test mounts besides: the directories of its stand-in agent (read-only) and of its home (writable), and the stand-in's path.
     pub stand_in: Option<StandIn>,
     shared: Arc<Shared>,
@@ -139,6 +141,9 @@ struct Shared {
 /// How long the end of a request waits for a step of its start to be over, at most: each step is bounded, so this is longer than any.
 const STEP_WAIT: Duration = Duration::from_secs(120);
 
+/// The memory of a box where nothing says otherwise: a test's, which makes no real box. The program sets it from the machine's.
+const DEFAULT_MEMORY_MB: u32 = 1024;
+
 const BROKEN_OFF: &str = "the request was broken off before its box was started";
 
 impl OneOffBox {
@@ -168,6 +173,7 @@ impl OneOffBox {
             home,
             companions,
             needs: Vec::new(),
+            memory_mb: DEFAULT_MEMORY_MB,
             moments: Arc::new(worker_ports::NoMoments),
             record: None,
             watch_pace: None,
@@ -187,6 +193,11 @@ impl OneOffBox {
     /// the companions' hooks and servers call. Never what a living request made. A guard's missing program refuses the start.
     fn before_making(&self) -> Result<(), String> {
         crate::tell::line(&self.header());
+        // The agent reads the project's version control settings: a password that stands in them is said, by the remote and never by value.
+        let common = self.site.orchestrator_dir.join(".git");
+        for line in super::passwords::warnings(&self.git, &self.site.orchestrator_dir, &common) {
+            crate::tell::line(&self.told(&line));
+        }
         // What an earlier request left, and whose owner is gone, goes first; never what a living request made.
         let clearing = Clearing {
             containers: &self.containers,
@@ -464,6 +475,7 @@ impl OneOffBox {
             command: std::iter::once(self.program(command))
                 .chain(command.args.iter().cloned())
                 .collect(),
+            memory_mb: self.memory_mb,
         };
         // The proxy is kept up for as long as the way is there.
         proxy_watch::spawn(
@@ -517,6 +529,10 @@ impl BoxStart for OneOffBox {
 
     fn box_started(&self) {
         self.moments.reached(BOX_STARTED);
+    }
+
+    fn box_name(&self) -> Option<String> {
+        Some(OneOffBox::box_name(self))
     }
 
     fn end(&self) -> Vec<String> {

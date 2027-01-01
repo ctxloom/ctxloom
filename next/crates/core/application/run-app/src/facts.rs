@@ -449,12 +449,18 @@ impl RunRecord for Facts {
                     process,
                 } => {
                     let id = format!("{}/started", self.run);
+                    // An agent in a container is known by the container's name, in place of the runtime's process and its start.
+                    let (pid, started, container) = match process.container() {
+                        Some(name) => (0, String::new(), name.to_owned()),
+                        None => (process.pid, process.started.clone(), String::new()),
+                    };
                     self.until_taken(|| async {
                         self.client
                             .record_agent_started(self.root())
                             .conversation(conversation.to_string())
-                            .pid(process.pid)
-                            .process_started(process.started.clone())
+                            .pid(pid)
+                            .process_started(started.clone())
+                            .container(container.clone())
                             .send(&id, WITHIN)
                             .await
                             .map(drop)

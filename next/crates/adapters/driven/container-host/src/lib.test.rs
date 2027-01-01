@@ -179,7 +179,12 @@ fn an_image_is_built_from_text_in_a_folder_that_is_made_for_it_and_taken_away_ag
         .fs
         .read_dir(&os::fixture("/scratch"))
         .unwrap_or_default();
-    assert!(left.is_empty(), "the folder of the build is gone: {left:?}");
+    // Podman's build is given Docker's list of system calls, which lies in the scratch place as a file of its own; the folder is gone.
+    assert!(
+        left.iter()
+            .all(|e| e.name.to_string_lossy().starts_with("seccomp-")),
+        "the folder of the build is gone: {left:?}"
+    );
 }
 
 #[test]
@@ -249,7 +254,8 @@ fn a_box_says_what_it_said_and_is_removed_after_it() {
     assert_eq!(outcome.stderr.trim(), "oops");
     let log = lab.logged();
     assert!(
-        log[0].starts_with("create --name ctxloom-next-b1 "),
+        log[0].starts_with("create --security-opt=seccomp=")
+            && log[0].contains(" --name ctxloom-next-b1 "),
         "{log:?}"
     );
     assert_eq!(log[1], "start --attach ctxloom-next-b1");
@@ -532,6 +538,7 @@ mod agent {
             env: vec![("PLAN_TOKEN".into(), "test-secret-value".into())],
             work_dir: PathBuf::from("/trees/a"),
             command: vec!["claude".into()],
+            memory_mb: 1024,
         }
     }
 
@@ -721,7 +728,8 @@ fn a_stream_box_writes_what_it_says_into_the_sink_and_is_removed_after_it() {
     assert!(outcome.cut.is_none());
     let log = lab.logged();
     assert!(
-        log[0].starts_with("create --name ctxloom-next-o1-second "),
+        log[0].starts_with("create --security-opt=seccomp=")
+            && log[0].contains(" --name ctxloom-next-o1-second "),
         "{log:?}"
     );
     assert_eq!(
@@ -818,4 +826,52 @@ fn a_stream_box_with_a_path_that_an_option_could_misread_is_refused_before_it_is
         "{refused:?}"
     );
     assert!(lab.logged().is_empty(), "{:?}", lab.logged());
+}
+
+/// Every container that ctxloom makes (a check's box, an agent's, the second box, a proxy) is created with Docker's list of system calls
+/// named, by a file that holds exactly that list; and so is the build of an image on podman.
+#[test]
+fn every_container_is_made_with_dockers_list_of_system_calls_named() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        &format!("case \"$1\" in start) cat >/dev/null;; image) echo '{IMAGE_JSON}';; esac"),
+    );
+    let runtime = lab.runtimes().open(Runtime::Podman);
+    runtime.run_box(&a_box(Duration::from_secs(30))).unwrap();
+    runtime
+        .run_stream(&a_stream(1000, Duration::from_secs(30)), &mut Vec::new())
+        .unwrap();
+    runtime
+        .build(
+            &ImageBuild {
+                tag: "t:1".into(),
+                containerfile: Containerfile::Text("FROM scratch\n".into()),
+                context: BuildContext::Nothing,
+                target: None,
+                args: vec![],
+                labels: vec![],
+            },
+            &mut |_| {},
+        )
+        .expect("built");
+    let log = lab.logged();
+    let named: Vec<&String> = log
+        .iter()
+        .filter(|l| l.starts_with("create ") || l.starts_with("build "))
+        .collect();
+    assert_eq!(named.len(), 3, "{log:?}");
+    for line in named {
+        let option = line
+            .split(' ')
+            .find(|w| w.starts_with("--security-opt=seccomp="))
+            .unwrap_or_else(|| panic!("no list named: {line}"));
+        let file = std::path::PathBuf::from(option.trim_start_matches("--security-opt=seccomp="));
+        // The file is where the runtime was told, and is Docker's list.
+        let bytes = lab
+            .fs
+            .read(&file)
+            .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        assert_eq!(bytes, include_bytes!("../seccomp/default.json"));
+    }
 }

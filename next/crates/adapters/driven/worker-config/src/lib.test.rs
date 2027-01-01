@@ -678,3 +678,39 @@ fn a_way_out_setting_that_says_what_it_may_not_is_an_error_naming_the_key() {
         );
     }
 }
+
+/// The memory of an agent's container is set in the person's own settings, in bytes; nothing says "half of the machine's".
+#[test]
+fn the_memory_of_an_agents_container_is_the_persons_setting_in_bytes_and_none_means_half_of_the_machines(
+) {
+    let dir = TestDir::new("worker-config-memory");
+    let unset = settings_with(&dir, None);
+    assert_eq!(unset.container_memory, None);
+    let listed = unset.listing();
+    let one = listed
+        .iter()
+        .find(|s| s.name == "container.memory")
+        .unwrap();
+    assert!(one.file.is_none());
+    let dir = TestDir::new("worker-config-memory-set");
+    let set = settings_with(&dir, Some(r#"{"container.memory":6442450944}"#));
+    assert_eq!(set.container_memory, Some(6_442_450_944));
+    let listed = set.listing();
+    let one = listed
+        .iter()
+        .find(|s| s.name == "container.memory")
+        .unwrap();
+    assert_eq!(one.value, SettingValue::Bytes(6_442_450_944));
+    assert!(one.file.is_some());
+    for text in [
+        r#"{"container.memory":"6g"}"#,
+        r#"{"container.memory":0}"#,
+        r#"{"container.memory":-1}"#,
+    ] {
+        let dir = TestDir::new("worker-config-memory-bad");
+        write(&dir, "config.json", text);
+        let error = read_settings(&fs(), dir.path()).unwrap_err();
+        assert_eq!(error.code(), "worker-config-bad-value", "{text}");
+        assert_eq!(error.parts().1, "container.memory", "{text}");
+    }
+}

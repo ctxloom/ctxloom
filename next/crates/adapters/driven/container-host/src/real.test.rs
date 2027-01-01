@@ -191,6 +191,7 @@ fn real_podman_a_variable_of_the_outside_is_in_no_box_though_the_runtimes_own_co
         env: vec![("GIVEN_BY_CTXLOOM".to_owned(), "given".to_owned())],
         work_dir: PathBuf::from("/"),
         command: vec!["env".to_owned()],
+        memory_mb: 1024,
     };
     let (running, mut pipes) = runtime.start_agent(&agent).expect("the agent's box");
     drop(pipes.stdin);
@@ -280,6 +281,7 @@ fn real_podman_the_value_of_a_variable_is_nowhere_in_the_runtimes_storage_nor_in
         ]
         .map(str::to_owned)
         .to_vec(),
+        memory_mb: 1024,
     };
     let (running, mut pipes) = runtime.start_agent(&agent).expect("the agent's box");
 
@@ -363,6 +365,7 @@ fn real_podman_the_end_of_a_box_is_waited_for_and_heard_when_it_comes_and_a_box_
         env: Vec::new(),
         work_dir: PathBuf::from("/"),
         command: ["sleep", "3"].map(str::to_owned).to_vec(),
+        memory_mb: 1024,
     };
     let (running, _pipes) = runtime.start_agent(&agent).expect("the agent's box");
     // The runtime's own wait returns at once for a box that is made and not yet started, which the start of an attached box is for a
@@ -424,6 +427,7 @@ fn real_podman_an_agents_output_reaches_the_attached_streams_and_the_runtime_kee
         command: ["sh", "-c", "echo said-out; echo said-err >&2; sleep 2"]
             .map(str::to_owned)
             .to_vec(),
+        memory_mb: 1024,
     };
     let (running, mut pipes) = runtime.start_agent(&agent).expect("the agent's box");
     drop(pipes.stdin);
@@ -438,4 +442,255 @@ fn real_podman_an_agents_output_reaches_the_attached_streams_and_the_runtime_kee
     running.wait().expect("its end");
     // Removed: a look says it does not run, and does not fail.
     assert!(!runtime.is_running(&agent.name).expect("a look"));
+}
+
+// ---- the wall of a box that is made: Docker's list of system calls, the memory, the temporary directories
+
+/// What an agent's box of ctxloom's says and how it ended, for a script run in it on a closed network.
+struct Ran {
+    exit: Option<i32>,
+    said: String,
+    out_of_memory: bool,
+}
+
+fn in_agent(
+    runtime: &CliRuntime,
+    lab: &Lab,
+    network: &ClosedNetwork,
+    (image, memory_mb): (&str, u32),
+    script: &str,
+) -> Ran {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let agent = AgentBox {
+        name: format!("ctxloom-next-{}-a{n}-agent", lab.owner),
+        image: image.to_owned(),
+        network: network.clone(),
+        labels: lab.labels(),
+        mounts: Vec::new(),
+        env: Vec::new(),
+        work_dir: PathBuf::from("/"),
+        command: vec!["sh".to_owned(), "-c".to_owned(), script.to_owned()],
+        memory_mb,
+    };
+    let (running, mut pipes) = runtime.start_agent(&agent).expect("the agent's box");
+    drop(pipes.stdin);
+    let mut said = String::new();
+    pipes.stdout.read_to_string(&mut said).expect("its output");
+    let exit = running.wait().expect("its end");
+    Ran {
+        exit,
+        said,
+        out_of_memory: running.out_of_memory(),
+    }
+}
+
+/// The same script in a box that is made as a person would make one by hand, without the list: what has to succeed for the attempt to
+/// mean anything.
+fn by_hand(lab: &Lab, script: &str) -> Option<i32> {
+    Command::new("podman")
+        .args([
+            "run",
+            "--rm",
+            "--network=none",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--userns=keep-id",
+            "--label",
+        ])
+        .arg(format!("{LABEL_OWNER}={}", lab.owner))
+        .arg(IMAGE)
+        .args(["sh", "-c", script])
+        .env_clear()
+        .envs(outside(&lab.config))
+        .output()
+        .expect("podman")
+        .status
+        .code()
+}
+
+fn a_closed_network(runtime: &CliRuntime, lab: &Lab) -> ClosedNetwork {
+    let made = runtime
+        .make_network(&NetworkMake {
+            name: format!("ctxloom-next-{}-in", lab.owner),
+            labels: lab.labels(),
+            subnet: None,
+            kind: NetworkKind::Closed,
+        })
+        .expect("a network");
+    ClosedNetwork::of(&made).expect("a closed network")
+}
+
+/// What podman's own list lets through and Docker's does not (a new namespace, a mount in it, a socket of the kernel's encryption) fails
+/// in a box of ctxloom's and succeeds by hand; a program that writes a file and ends succeeds; an attempt by UDP and one by ICMP, out of a
+/// box on a closed network, end in no answer.
+#[test]
+#[ignore = "makes real boxes of its own: NEXT_REAL_CONTAINERS=1, run by hand"]
+fn real_podman_what_dockers_list_refuses_does_not_succeed_in_a_box_and_does_by_hand_and_udp_and_icmp_reach_nothing(
+) {
+    if !asked() || !podman_has_the_image() {
+        return;
+    }
+    let lab = Lab::new();
+    let runtime = lab.runtime();
+    let network = a_closed_network(&runtime, &lab);
+    let udp = r#"perl -e 'use Socket; socket(S, PF_INET, SOCK_DGRAM, 0) or exit 2; send(S, "x", 0, pack_sockaddr_in(53, inet_aton("8.8.8.8"))) or exit 1'"#;
+    let icmp_raw = r#"perl -e 'use Socket; socket(S, PF_INET, SOCK_RAW, 1) or exit 1'"#;
+    let icmp_ping = r#"perl -e 'use Socket; socket(S, PF_INET, SOCK_DGRAM, 1) or exit 2; send(S, "\x08\x00\xf7\xff\x00\x00\x00\x00", 0, pack_sockaddr_in(0, inet_aton("8.8.8.8"))) or exit 1'"#;
+    let rows: [(&str, &str, bool); 7] = [
+        ("makes a namespace for users", "unshare -U true", false),
+        (
+            "mounts a directory",
+            "unshare -Urm sh -c 'mount -t tmpfs none /mnt'",
+            false,
+        ),
+        (
+            "opens a socket to the kernel's encryption",
+            r#"perl -e 'use Socket; socket(S, 38, SOCK_SEQPACKET, 0) or exit 1'"#,
+            false,
+        ),
+        (
+            "starts a program that writes a file and exits",
+            "echo ok > /tmp/ok && cat /tmp/ok",
+            true,
+        ),
+        ("sends by UDP", udp, false),
+        ("opens a raw socket for ICMP", icmp_raw, false),
+        ("sends an ICMP echo", icmp_ping, false),
+    ];
+    for (row, script, succeeds) in rows {
+        let ran = in_agent(&runtime, &lab, &network, (IMAGE, 1024), script);
+        assert_eq!(
+            ran.exit == Some(0),
+            succeeds,
+            "{row}: {ran_exit:?} {}",
+            ran.said,
+            ran_exit = ran.exit
+        );
+    }
+    // The control: by hand, without the list, the namespace and the mount and the socket succeed, so that the refusals above are the list's.
+    for script in [
+        "unshare -U true",
+        "unshare -Urm sh -c 'mount -t tmpfs none /mnt'",
+        r#"perl -e 'use Socket; socket(S, 38, SOCK_SEQPACKET, 0) or exit 1'"#,
+    ] {
+        assert_eq!(by_hand(&lab, script), Some(0), "{script}");
+    }
+}
+
+/// A program of the box that wants more than the box may have is ended and the box goes on; when it is the agent that is ended, the box
+/// says that the memory ran out.
+#[test]
+#[ignore = "makes real boxes of its own: NEXT_REAL_CONTAINERS=1, run by hand"]
+fn real_podman_a_program_that_wants_more_memory_than_the_box_has_is_ended_and_the_box_goes_on() {
+    if !asked() || !podman_has_the_image() {
+        return;
+    }
+    let lab = Lab::new();
+    let runtime = lab.runtime();
+    let network = a_closed_network(&runtime, &lab);
+    // A program that fills 600 MB in a box of 256: the program is ended, the shell that started it goes on.
+    let ran = in_agent(
+        &runtime,
+        &lab,
+        &network,
+        (IMAGE, 256),
+        r#"perl -e '$x = "a" x 600000000'; echo after"#,
+    );
+    assert_eq!(ran.exit, Some(0), "{}", ran.said);
+    assert!(ran.said.contains("after"), "the box went on: {}", ran.said);
+    // The runtime says that a program of the box was ended; the box itself ended well, and it is the end that the person is told of.
+    assert!(
+        ran.out_of_memory,
+        "the runtime does not say that a program was ended for memory"
+    );
+    // The same as the box's own program: it is the agent that is ended, and the runtime says why.
+    let ran = in_agent(
+        &runtime,
+        &lab,
+        &network,
+        (IMAGE, 256),
+        r#"exec perl -e '$x = "a" x 600000000'"#,
+    );
+    assert_ne!(ran.exit, Some(0), "{}", ran.said);
+    assert!(
+        ran.out_of_memory,
+        "the runtime does not say that the memory ran out: {ran_exit:?}",
+        ran_exit = ran.exit
+    );
+    // `/tmp` has a size, and a fill of it is refused at its size.
+    let ran = in_agent(
+        &runtime,
+        &lab,
+        &network,
+        (IMAGE, 4096),
+        "dd if=/dev/zero of=/tmp/big bs=1M count=1500 2>/dev/null; echo $?",
+    );
+    assert!(!ran.said.trim().ends_with('0'), "{}", ran.said);
+}
+
+/// What the image has in a temporary directory is not there; what it has elsewhere is; and the box can write in `/tmp`.
+#[test]
+#[ignore = "makes a real image and boxes of its own: NEXT_REAL_CONTAINERS=1, run by hand"]
+fn real_podman_what_the_image_has_in_a_temporary_directory_is_not_in_the_box() {
+    if !asked() || !podman_has_the_image() {
+        return;
+    }
+    let lab = Lab::new();
+    let runtime = lab.runtime();
+    let network = a_closed_network(&runtime, &lab);
+    let tag = format!("localhost/leaf-seeded-{}:1", std::process::id());
+    let mut build = Command::new("podman")
+        .args(["build", "--quiet", "--tag", &tag, "--label"])
+        .arg(format!("{LABEL_OWNER}={}", lab.owner))
+        .args(["-f", "-", "/"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .env_clear()
+        .envs(outside(&lab.config))
+        .spawn()
+        .expect("podman");
+    build
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            format!("FROM {IMAGE}\nRUN mkdir -p /opt && touch /tmp/seed.txt /var/tmp/seed.txt /opt/seed.txt\n").as_bytes(),
+        )
+        .unwrap();
+    assert!(build.wait().unwrap().success());
+    let ran = in_agent(
+        &runtime,
+        &lab,
+        &network,
+        (&tag, 1024),
+        "test -e /opt/seed.txt && ! test -e /tmp/seed.txt && ! test -e /var/tmp/seed.txt && echo written > /tmp/new && cat /tmp/new",
+    );
+    // The control: as podman makes a read-only box by itself, the image's files are copied into the temporary directories.
+    let by_itself = Command::new("podman")
+        .args([
+            "run",
+            "--rm",
+            "--read-only",
+            "--network=none",
+            &tag,
+            "test",
+            "-e",
+            "/tmp/seed.txt",
+        ])
+        .env_clear()
+        .envs(outside(&lab.config))
+        .status()
+        .expect("podman");
+    let _ = Command::new("podman")
+        .args(["rmi", "--force", &tag])
+        .env_clear()
+        .envs(outside(&lab.config))
+        .output();
+    assert_eq!(ran.exit, Some(0), "{}", ran.said);
+    assert!(ran.said.contains("written"), "{}", ran.said);
+    assert!(
+        by_itself.success(),
+        "without the switch the image's file is copied in: the test shows nothing"
+    );
 }

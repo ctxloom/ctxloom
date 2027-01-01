@@ -897,6 +897,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                     goes_on_as: String::new(),
                     reason: String::new(),
                     differs: vec![],
+                    conversation: String::new(),
                 })
             }),
         ))],
@@ -911,6 +912,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                     goes_on_as: String::new(),
                     reason: String::new(),
                     differs: vec![],
+                    conversation: String::new(),
                 })
             }),
         )],
@@ -1028,6 +1030,7 @@ fn runner_ends(queue: &str, run: &str, how: x::Ending, signal: i32, goes_on_as: 
             goes_on_as: goes_on_as.clone(),
             reason: String::new(),
             differs: vec![],
+            conversation: String::new(),
         })
     })
 }

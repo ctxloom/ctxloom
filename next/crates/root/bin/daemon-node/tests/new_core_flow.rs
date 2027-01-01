@@ -533,6 +533,8 @@ async fn a_daemon_stop_counts_the_runs_of_the_new_core_and_with_agents_ends_them
             .signal(0)
             .goes_on_as(String::new())
             .reason(String::new())
+            .differs(vec![])
+            .conversation(String::new())
             .run(RUN.to_owned())
             .send_with(angzarr_embedded::SendOptions::new("ended-by-stop").within(LIMIT))
             .await
@@ -555,6 +557,8 @@ async fn what_the_run_records_reaches_its_session_and_a_one_off_session_ends_wit
         .signal(0)
         .goes_on_as(String::new())
         .reason(String::new())
+        .differs(vec![])
+        .conversation(String::new())
         .run(RUN.to_owned())
         .send_with(angzarr_embedded::SendOptions::new("ended").within(LIMIT))
         .await
@@ -1438,6 +1442,8 @@ async fn a_post_to_a_run_that_is_over_is_refused_and_a_fact_to_it_records_nothin
         .signal(0)
         .goes_on_as(String::new())
         .reason(String::new())
+        .differs(vec![])
+        .conversation(String::new())
         .run(RUN.to_owned())
         .send_with(angzarr_embedded::SendOptions::new("ended").within(LIMIT))
         .await

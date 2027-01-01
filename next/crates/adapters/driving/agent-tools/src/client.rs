@@ -31,13 +31,15 @@ pub struct Patience {
 }
 
 impl Patience {
-    /// A hook holds up its agent: a few quick tries, and then it goes on without an answer. [inferred]
+    /// A hook holds up its agent: two tries, about 10 seconds in all, and then it goes on without an answer. Claude Code cancels a hook
+    /// at 30 seconds and sends the prompt without it (documented), and a reading of the files that takes over 3 seconds asks nothing.
+    /// [inferred]
     pub const fn hook() -> Self {
         Self {
-            attempts: 3,
+            attempts: 2,
             pause: Duration::from_millis(200),
-            connect: Duration::from_secs(2),
-            call: Duration::from_secs(20),
+            connect: Duration::from_secs(1),
+            call: Duration::from_secs(4),
         }
     }
 

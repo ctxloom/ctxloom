@@ -5,8 +5,8 @@ Feature: Runs: the agent at a person's terminal, and what a run leaves behind
   used at her terminal: what she may do while the program starts, what a signal
   means, what the command says while the agent runs and when it ends, and how and when
   a message reaches her agent. They say which messages count as answered, and
-  that one which was not taken up holds up no other. They say, too, that each
-  run has a record of its own, and what time counts while an ask waits.
+  that one which was not taken up holds up no other; and how an agent at work
+  learns that its guidance has changed. They say, too, that each run has a record of its own, and what time counts while an ask waits.
 
   Alice is the person. "amber-quiet-heron" is her own worker.
 
@@ -250,6 +250,101 @@ Feature: Runs: the agent at a person's terminal, and what a run leaves behind
       Then its agent has not been given "now the docs"
       When the limit has lifted, and its agent has ended another turn
       Then its agent has received "now the docs" once
+
+  @RUN-FEED-016 @pending
+  Rule: With its next prompt an agent is told, once, which guidance of its role was changed, added or taken out, and that the earlier text of it no longer holds; what cannot be read counts as unchanged.
+
+    An agent that has two texts of one rule may follow the old one. It is told
+    quietly: no turn begins for it, and Alice is told nothing. That only what
+    changed is given is RUN-FEED-011's. What a compaction takes is
+    RUN-FEED-006's and RUN-FEED-017's.
+
+    Scenario Outline: The library changes while the agent is idle
+      # new: from the owner's answer. One row for each kind of change, and one for what is no change. Two prompts show that it is told once.
+      Given a child "brisk-copper-moth" that was launched with the guidance "naming" and "errors", and is idle
+      When <the library changes>
+      Then no turn of its agent begins
+      When "brisk-copper-moth" is sent the wake "one", and after that turn the wake "two"
+      Then with "one" its agent was told <what it is told>
+      And with "two" it was told nothing of its guidance
+
+      Examples:
+        | the library changes                                  | what it is told                                                      |
+        | "naming" gets another text                           | that every earlier text of "naming" no longer holds, and the new one |
+        | "naming" gets another text, and then its first again | nothing of its guidance                                              |
+        | "tests" is added to the role                         | that "tests" is new and holds from now on, and its text              |
+        | "errors" is taken out of the role                    | that "errors" no longer holds and that nothing replaces it           |
+        | the bundle of "errors" can no longer be read         | nothing of its guidance                                              |
+
+    Scenario: A change is taken back after the agent was told of it
+      # new: the first text is due again, though the agent had it once.
+      Given a child "brisk-copper-moth" that was launched with the guidance "naming", and was told of another text of it
+      When "naming" gets its first text again
+      And "brisk-copper-moth" is sent the wake "one"
+      Then with "one" its agent was told that every earlier text of "naming" no longer holds, and the first text
+
+    Scenario: The runner is killed before the agent has been told
+      # new: it is on record by then (RUN-LIFE-001), and the conversation does not hold it.
+      Given a child "brisk-copper-moth" whose guidance "naming" has changed
+      And its runner will be killed outright after it has recorded the new text of "naming", before its agent has it
+      When "brisk-copper-moth" is sent the wake "one"
+      And the runner of "brisk-copper-moth" has been killed at that moment
+      Then the agent of the next run is told the new text of "naming" once
+
+  @RUN-FEED-017 @pending
+  Rule: What a compaction took of an agent's guidance in the middle of a turn is given to it again after its next tool call; any other change waits for the next prompt.
+
+    The text of the start survives a compaction and a later correction does
+    not, so the old rule would hold again until the turn ends.
+
+    Scenario: A compaction in a long turn
+      # new: from the owner's answer. The second change shows that only what was taken comes back early.
+      Given a child "brisk-copper-moth" that was launched with the guidance "naming" and "errors", and was told of a new text of "naming"
+      And its agent is held in a turn, and "errors" has changed since that turn began
+      When its agent compacts its conversation, which removes the new text of "naming"
+      And its agent makes 2 more tool calls in that turn
+      Then it was told the new text of "naming" once, after the first of them, and nothing of "errors"
+      When that turn has ended, and "brisk-copper-moth" is sent the wake "one"
+      Then with "one" its agent was told the new text of "errors", and nothing of "naming"
+
+  @RUN-FEED-018 @pending
+  Rule: A changed text that is too long for one answer comes in parts, one with each prompt, and the earlier text holds until the last part has come.
+
+    Half a rule is none. The program says how long an answer may be.
+
+    Scenario: A text in three parts
+      # new: from the trial with the real program.
+      Given a child "brisk-copper-moth" that was launched with the guidance "naming"
+      And "naming" gets a text that needs 3 answers of its program
+      When "brisk-copper-moth" is sent the wakes "one", "two" and "three", each after the turn before it
+      Then with "one" and "two" its agent was given a part each, and told that the earlier text of "naming" still holds
+      And with "three" it was given the last part, and told that the new text holds and the earlier one no longer
+
+    Scenario: The text changes again between two parts
+      # new: parts of two texts must not be mixed.
+      Given a child "brisk-copper-moth" that has been given the first of 3 parts of a new text of "naming"
+      When "naming" gets another text, which fits into one answer
+      And "brisk-copper-moth" is sent the wake "two"
+      Then with "two" its agent was told that every earlier text of "naming" no longer holds, and the last text
+
+  @RUN-FEED-019 @pending
+  Rule: After a clear that Alice types, the first prompt of the new conversation brings the guidance that has changed since her agent was started, and no message waits for it.
+
+    The program goes on with the guidance that it was started with. That the new
+    conversation begins empty is RUN-FEED-009's.
+
+    Scenario Outline: The first prompt after the clear
+      # new: a prompt of Alice's and a message, and the daemon is not needed for either.
+      Given Alice's own worker "amber-quiet-heron" whose guidance "naming" has changed since its agent was started
+      And its agent was told of that before the clear
+      When Alice types her program's own clear in her terminal, and the daemon cannot be reached
+      And <the first prompt>
+      Then with it the agent was told the new text of "naming" once
+
+      Examples:
+        | the first prompt                                                        |
+        | Alice types "go on"                                                     |
+        | the wake "now the docs", which had reached the program before the clear |
 
   @RUN-ASK-008 @pending
   Rule: Time in which the computer sleeps does not count towards the time that an ask waits for an answer.

@@ -227,7 +227,7 @@ for every worker of that program, and what she has answered about one is not ask
 
 ## How a leftover agent is known
 opencode keeps no file for a running process. A child ends by itself once its runner is gone, since its input is then closed. For what does not, the
-runner has the process's number and its start time from the moment it started it, and records both; the runner that settles a lost run compares them with the system `[inferred]`.
+runner has the process's number and its start time from the moment it started it, and records both; the runner that settles a lost run compares them with the system `[inferred]`. For an agent in a container the container's name takes their place (Runs).
 
 ## Relies on
 - **Library** for the items, **Runs** for when each question is asked, **Isolation** for where the program runs and what it may see.

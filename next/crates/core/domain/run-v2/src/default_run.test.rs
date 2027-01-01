@@ -118,11 +118,7 @@ fn over_ev() -> RunEvent {
 }
 
 fn prepared_fact(servers: Vec<Server>, differs: Vec<String>) -> RecordPrepared {
-    RecordPrepared {
-        servers,
-        differs,
-        launch: launch(),
-    }
+    RecordPrepared { servers, differs }
 }
 
 fn begun(l: Launch) -> RunEvent {
@@ -2800,10 +2796,47 @@ fn a_one_off_requests_turn_ends_the_request_in_the_same_step_but_a_limit_does_no
 }
 
 #[test]
-fn the_launch_is_carried_by_the_run_prepared_and_not_kept() {
-    let r = run(vec![begun(launch())]);
+fn the_launch_is_kept_by_the_run_from_its_start_until_it_is_prepared_and_then_let_go() {
+    // The fact does not bring the launch back: what a later event carries, an earlier fold has kept.
+    let started_with = Launch {
+        model: "from-the-start".to_owned(),
+        ..launch()
+    };
+    let r = run(vec![begun(started_with.clone())]);
+    assert_eq!(r.launch.as_ref(), Some(&started_with));
     let events = r.prepared(&prepared_fact(vec![], vec![]));
-    assert!(matches!(&events[..], [RunEvent::RunPrepared(p)] if p.launch == launch()));
+    assert!(matches!(&events[..], [RunEvent::RunPrepared(p)] if p.launch == started_with));
+    let after = run(then(vec![begun(started_with)], events));
+    assert_eq!(after.launch, None, "RunPrepared lets the launch go");
+    // A run that took over is prepared already: there is no RunPrepared to come, and nothing is kept for it.
+    assert_eq!(run(vec![typed_clear_begun()]).launch, None);
+}
+
+#[test]
+fn an_interrupt_posted_before_the_turn_began_asks_for_the_cut_with_that_turns_start() {
+    // m1 is on its way and no turn runs: the interrupt waits behind it and asks for no cut yet (section 4 of the design).
+    let e = play(idle(), &[F::Post("m1", Urgency::Wake)]);
+    let e = play(e, &[F::Post("m2", Urgency::Interrupt)]);
+    assert_eq!(
+        names_of(&e[e.len() - 1..]),
+        ["MessagePosted"],
+        "no turn runs: no cut yet"
+    );
+    // The turn of m1 begins: in the same step the cut is asked for.
+    let begin = last_of(e.clone(), &[F::Started(&["m1"], "")]);
+    assert_eq!(names_of(&begin), ["TurnStarted", "CutAsked"]);
+    let e = play(e, &[F::Started(&["m1"], "")]);
+    // Once for the turn: what joins it asks for no second cut, and the turn's end hands the interrupt over as before.
+    let joins = last_of(e.clone(), &[F::Started(&[], "")]);
+    assert_eq!(names_of(&joins), ["TurnStarted"]);
+    let end = last_of(e, &[F::Ended(TurnHow::Cut, &[], "")]);
+    assert_eq!(names_of(&end), ["TurnEnded", "MessageHandedOver"]);
+    // A turn that begins with no interrupt waiting asks for none.
+    let plain = last_of(
+        play(idle(), &[F::Post("m1", Urgency::Wake)]),
+        &[F::Started(&["m1"], "")],
+    );
+    assert_eq!(names_of(&plain), ["TurnStarted"]);
 }
 
 #[test]

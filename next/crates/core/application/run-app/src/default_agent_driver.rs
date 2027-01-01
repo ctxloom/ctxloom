@@ -68,14 +68,14 @@ impl AgentDriver for DefaultAgentDriver {
             event.launch.clone(),
         );
         drop(driving.runtime.spawn(async move {
-            let (servers, passed_on) = (launch.servers.clone(), launch.clone());
+            let servers = launch.servers.clone();
             let differs = tokio::task::spawn_blocking(move || reading.differs(&launch))
                 .await
                 // A comparison that fails (a panic) refuses the start: a guard never fails open.
                 .unwrap_or_else(
                     |_| vec!["the comparison of the start's servers failed".to_owned()],
                 );
-            facts.prepared(servers, differs, passed_on).await
+            facts.prepared(servers, differs).await
         }));
         Ok(nothing())
     }

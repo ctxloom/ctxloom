@@ -206,7 +206,6 @@ impl Facts {
         &self,
         servers: Vec<words_v2::domain::Server>,
         differs: Vec<String>,
-        launch: words_v2::domain::Launch,
     ) -> Result<(), RecordError> {
         let id = format!("{}/prepared", self.run);
         self.until_taken(|| async {
@@ -214,7 +213,6 @@ impl Facts {
                 .record_prepared(self.root())
                 .servers(servers.clone())
                 .differs(differs.clone())
-                .launch(launch.clone())
                 .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
                 .map(drop)

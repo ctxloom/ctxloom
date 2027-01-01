@@ -139,9 +139,9 @@ message RecordPrepared {
   reserved "held", "answered";
   // Names of the servers that are not the one that was judged.
   repeated string differs = 4;
-  // The launch, whole, as the reactor read it from RunBegun: the run keeps no text of the start, and RunPrepared carries it on for the
-  // reactor, which has no fold.
-  ctxloom.next.words.v2.Launch launch = 5;
+  // 5 was the launch: the run's fold keeps it from RunBegun until RunPrepared, and what a later event carries, an earlier fold has kept.
+  reserved 5;
+  reserved "launch";
 }
 
 message RecordAgentStarted {
@@ -193,6 +193,7 @@ message RecordTurnStarted {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     TurnStarted turn_started = 1;
+    CutAsked cut_asked = 2;
   }
   repeated string took = 1;
   string typed = 2;

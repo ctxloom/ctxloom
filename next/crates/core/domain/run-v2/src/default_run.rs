@@ -64,6 +64,8 @@ pub enum Where {
 pub struct DefaultRun {
     /// The run's own name, from its launch.
     name: String,
+    /// The launch, kept from RunBegun until RunPrepared carries it on for the reactor, which has no fold; then let go.
+    launch: Option<words_v2::domain::Launch>,
     begun: bool,
     prepared: bool,
     agent_ready: bool,
@@ -305,6 +307,7 @@ impl DefaultRun {
 
     fn fold_prepared(&mut self, _: &RunPrepared) {
         self.prepared = true;
+        self.launch = None;
     }
 
     fn fold_handed_over(&mut self, e: &MessageHandedOver) {
@@ -508,6 +511,8 @@ impl DefaultRun {
 
     fn fold_begun(&mut self, e: &RunBegun) {
         self.begun = true;
+        // A run that took over is prepared already: no RunPrepared comes to carry the launch on.
+        self.launch = (e.took_over == TookOver::default()).then(|| e.launch.clone());
         self.name = e.launch.run.clone();
         self.ways = e.launch.ways.clone();
         self.model = e.launch.model.clone();
@@ -939,10 +944,14 @@ impl DefaultRun {
             return tx.done();
         }
         if fact.differs.is_empty() {
+            // Kept from RunBegun of a run that began here; a run that took over is prepared already and never comes to this.
+            let Some(launch) = self.launch.clone() else {
+                return Vec::new();
+            };
             tx.push(RunPrepared {
                 run: self.name.clone(),
                 servers: fact.servers.clone(),
-                launch: fact.launch.clone(),
+                launch,
             });
         } else {
             let ended =
@@ -1045,15 +1054,19 @@ impl DefaultRun {
         } else {
             self.turn + 1
         };
-        vec![TurnStarted {
+        let mut tx = Tx::new(self);
+        tx.push(TurnStarted {
             run: self.name.clone(),
             turn,
             took: fact.took.clone(),
             typed: fact.typed.clone(),
             beginning: if first_words { words } else { String::new() },
             prompt: fact.prompt.clone(),
-        }
-        .into()]
+        });
+        // An interrupt that was posted before this turn began waited behind the message on its way: the cut is asked for now, in the
+        // same step (it was handed over before the turn began, so it is written as `now`, which cuts by itself).
+        tx.cut_if_needed();
+        tx.done()
     }
 
     /// RecordTurnEnded. The words of the program are what ends a turn, and nothing else: one for a prompt that does not run, or when no
@@ -1374,7 +1387,7 @@ impl Run for DefaultRun {
         f: &RecordTurnStarted,
         _: &Context,
     ) -> Result<RecordTurnStartedEmits, Bug> {
-        emits!(RunEvent, RecordTurnStartedEmits, TurnStarted)(self.turn_started(f))
+        emits!(RunEvent, RecordTurnStartedEmits, TurnStarted, CutAsked)(self.turn_started(f))
     }
     fn record_turn_ended(
         &self,

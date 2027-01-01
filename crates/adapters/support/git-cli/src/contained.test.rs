@@ -219,6 +219,7 @@ fn a_contained_git_hashes_the_bytes_of_the_file_whatever_filter_the_repository_n
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), raw);
 }
 
+/// An object that a replacement ref names in place of another is not read in its place: the contained git ignores replacements.
 #[test]
 fn a_replacement_of_an_object_is_not_read_by_a_contained_git() {
     let dir = root();

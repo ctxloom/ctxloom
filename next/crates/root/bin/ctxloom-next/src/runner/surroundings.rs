@@ -29,6 +29,23 @@ pub fn clear_secret_files(fs: &dyn Fs, home: &std::path::Path) {
     }
 }
 
+/// What the reading of the start brings: nothing where the order has none. A reading that is not of the type that this host makes is a
+/// start that does not happen: an agent must not run without the hooks, the denials and the servers that it was to have.
+fn surfaces_of_read(
+    read: Option<&worker_ports::Read>,
+) -> Result<engine_ports::LaunchSurfaces, StartError> {
+    let Some(read) = read else {
+        return Ok(engine_ports::LaunchSurfaces::default());
+    };
+    let brought = read
+        .0
+        .downcast_ref::<super::brought::Brought>()
+        .ok_or_else(|| {
+            StartError::new("the reading of the start is not one that this host can use".to_owned())
+        })?;
+    brought.surfaces().map_err(StartError::new)
+}
+
 pub struct HostSurroundings {
     pub places: Places,
     pub fs: Arc<dyn Fs>,
@@ -50,14 +67,7 @@ impl Surroundings for HostSurroundings {
         }
         // What the role brings besides its guidance is what the start read and compared, which its order carries; none where the order
         // has no library.
-        let surfaces = match order
-            .read
-            .as_ref()
-            .and_then(|read| read.0.downcast_ref::<super::brought::Brought>())
-        {
-            Some(brought) => brought.surfaces().map_err(|e| failed(&e))?,
-            None => engine_ports::LaunchSurfaces::default(),
-        };
+        let surfaces = surfaces_of_read(order.read.as_ref())?;
         let made = self
             .homes
             .make_with(&*self.engine, order, &self.user_home, surfaces)

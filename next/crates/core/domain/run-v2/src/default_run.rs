@@ -177,17 +177,13 @@ impl Tx {
     }
 
     /// Records the hand-over of `item`: the way it is given in and, if the program may hold it already, where to look first.
-    fn hand(&mut self, mut item: Item) {
+    fn hand(&mut self, item: Item) {
         let way = self.state.lowered(item.urgency);
         let look = if item.passed_before || self.state.looks.contains(&item.id) {
             self.state.conversations.clone()
         } else {
             Vec::new()
         };
-        // The reactor of today still reads the item's own mark: it says the same.
-        if !look.is_empty() {
-            item.passed_before = true;
-        }
         let directory = if look.is_empty() {
             String::new()
         } else {

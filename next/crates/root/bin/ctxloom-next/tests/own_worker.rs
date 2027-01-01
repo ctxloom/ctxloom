@@ -1874,6 +1874,73 @@ fn start_and_wait_until_recorded(world: &mut World, line: &str) {
         .expect("released");
 }
 
+/// The order that the test above leaves to chance, forced: the runner that settles is held where it begins, and the resume's call is held
+/// where it is about to be sent. A resume must not be sent while it is unknown whether the record of the run before can be read; it is
+/// sent (or refused) after the settling has found out, and is then refused for the damage.
+#[test]
+fn a_resume_is_not_sent_while_the_run_before_is_still_being_settled_and_is_refused_for_its_damaged_record(
+) {
+    let mut world = world();
+    everything_killed_in_a_turn(&mut world);
+    spoil_the_record(&world);
+    world.d.moments.hold("runner-before-lock").expect("held");
+    world.d.moments.hold("door-before-resume").expect("held");
+    world.cmd("ctxloom worker list").expect("the list");
+    world
+        .d
+        .wait_held("runner-before-lock", 1)
+        .expect("the settling runner is held");
+    let refused = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    // Her command says that the run before is being cleaned up: the door has read the session, which is settling.
+    let began = std::time::Instant::now();
+    while !refused.screen().contains("being cleaned up") {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the resume does not wait for the run before: {}",
+            refused.screen()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    // Its call is not at the point where the resume is sent: the record of the run before is not yet known to be readable.
+    let at_the_send = std::fs::read_dir(world.d.test.join("moments/door-before-resume.held"))
+        .map_or(0, Iterator::count);
+    assert_eq!(
+        at_the_send, 0,
+        "the resume was about to be sent while the run before was still being settled"
+    );
+    world
+        .d
+        .moments
+        .release("runner-before-lock")
+        .expect("released");
+    world
+        .d
+        .wait_held("door-before-resume", 1)
+        .expect("the call comes to the send once the settling is over");
+    world
+        .d
+        .moments
+        .release("door-before-resume")
+        .expect("released");
+    let began = std::time::Instant::now();
+    while !refused.screen().contains("set-aside-record") {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "a resume that came after the settling is not refused for the damaged record: {}",
+            refused.screen()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(
+        world.agent(PLACE).events_of("ready").len(),
+        1,
+        "a start went on"
+    );
+}
+
 /// A runner that does not react at all (frozen) cannot end its agent when she stops the worker: when the time of the stop is over, the
 /// daemon ends the runner by force, and the agent goes with it.
 #[test]

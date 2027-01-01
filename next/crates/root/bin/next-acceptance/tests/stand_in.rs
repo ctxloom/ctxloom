@@ -607,6 +607,10 @@ fn the_end_of_stdin_ends_the_agent_after_its_turn() {
 // --- the terminal form ---------------------------------------------------------------------------------------------
 
 fn start_terminal(id: &str, config: &Value) -> (Running, UnixStream) {
+    start_terminal_with(id, config, &[])
+}
+
+fn start_terminal_with(id: &str, config: &Value, extra: &[&str]) -> (Running, UnixStream) {
     let dir = TestDir::new("stand-in-terminal");
     let home = dir.path().to_path_buf();
     let handle = AgentHandle::new(&home, id);
@@ -614,6 +618,7 @@ fn start_terminal(id: &str, config: &Value) -> (Running, UnixStream) {
     let socket = home.join("claude.sock");
     let mut child = Command::new(exe())
         .args(["--messaging-socket-path", socket.to_str().expect("utf8")])
+        .args(extra)
         .env("CTXLOOM_NEXT_TEST_HOME", &home)
         .env("STAND_IN_ID", id)
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
@@ -839,4 +844,195 @@ fn the_agent_leaves_a_key_file_beside_its_process_file_as_the_real_one_does() {
     let text = std::fs::read_to_string(agent.home.join("claude/sessions").join(name))
         .expect("the key file");
     assert!(text.starts_with("test-"), "{text}");
+}
+
+// --- what was measured with the real program (Claude Code 2.1.358) -----------------------------------------------------------
+
+/// Measured (6 of 6): told to go on, with a last turn that is over, it says nothing: no `init`, no `result`. The first line that it
+/// writes is the `init` of the first message that it is given.
+#[test]
+fn a_resumed_agent_told_to_go_on_whose_last_turn_is_over_is_silent_until_it_is_written_to() {
+    let mut first = start("m1", &json!({}), &[]);
+    first.user("m1", "check the tests", None);
+    first.result();
+    let dir = first.crash();
+    let mut second = start_in(
+        dir,
+        "m1",
+        &json!({}),
+        &["--resume", "S1"],
+        &[(GO_ON, "1")],
+        &[],
+    );
+    second.user("m2", "now the docs", None);
+    let opening = second.lines.recv_timeout(LINE_DEADLINE).expect("a line");
+    assert_eq!(opening["subtype"], "init", "{opening}");
+    assert_eq!(
+        opening["user_message_uuids"],
+        json!(["m2"]),
+        "the first thing it said was not the init of the message: {opening}"
+    );
+    assert!(
+        second.handle.events_of("turn-continued").is_empty(),
+        "nothing was gone on with"
+    );
+}
+
+/// Measured (130 of 130): every turn begins with an `init` that names the messages it takes, and the echo comes after it.
+#[test]
+fn every_turn_begins_with_an_init_that_names_the_messages_it_takes() {
+    let mut agent = start("m2", &json!({}), &[]);
+    agent.user("m1", "check the tests", None);
+    let mut lines = Vec::new();
+    lines.push(agent.line_where("the first init", |l| l["subtype"] == "init"));
+    agent.result();
+    agent.user("m2", "now the docs", None);
+    lines.push(agent.line_where("the second init", |l| l["subtype"] == "init"));
+    agent.result();
+    assert_eq!(lines[0]["user_message_uuids"], json!(["m1"]));
+    assert_eq!(lines[1]["user_message_uuids"], json!(["m2"]));
+}
+
+/// Measured (17 of 17): an id that the agent has, given again, makes no second turn: only a bare echo, with no `init`. Another text under
+/// the same id is dropped without a word.
+#[test]
+fn an_id_given_again_is_echoed_bare_and_makes_no_turn_and_another_text_under_it_is_dropped() {
+    let mut agent = start("m3", &json!({}), &[]);
+    agent.user("m1", "check the tests", None);
+    agent.result();
+    agent.user("m1", "check the tests", None);
+    let echo = agent.line_where("the bare echo", |l| {
+        l["isReplay"] == true && l["uuid"] == "m1"
+    });
+    assert_eq!(echo["uuid"], "m1");
+    agent.user("m1", "another text", None);
+    agent.user("m2", "now the docs", None);
+    // What came after the bare echo and before the next turn's init: nothing (another text was dropped without a word).
+    let next = agent.lines.recv_timeout(LINE_DEADLINE).expect("a line");
+    assert_eq!(next["subtype"], "init", "{next}");
+    assert_eq!(next["user_message_uuids"], json!(["m2"]), "{next}");
+    agent.result();
+    assert_eq!(agent.handle.events_of("turn-begun").len(), 2);
+    assert_eq!(
+        agent.handle.events_of("dropped").len(),
+        1,
+        "another text under an id that it has is dropped"
+    );
+}
+
+/// Measured (2 of 2, and 6 of 6 for the next message): the id of a message that the conversation holds, unanswered, and that the agent
+/// did not go on with, is swallowed without a word: not even an echo. Its next message works at once. An id that was answered is echoed,
+/// also after a restart.
+#[test]
+fn after_a_restart_an_id_that_the_conversation_holds_unanswered_is_swallowed_and_an_answered_one_is_echoed_bare(
+) {
+    let mut first = start("m4", &json!({"held": true}), &[]);
+    first.user("m1", "check the tests", None);
+    first.handle.wait_for("turn-begun", 1).expect("begins");
+    let dir = first.crash();
+    let mut second = start_in(dir, "m4", &json!({}), &["--resume", "S1"], &[], &[]);
+    second.handle.wait_for("cut-turn-left", 1).expect("waits");
+    second.user("m1", "check the tests", None);
+    second.user("m2", "now the docs", None);
+    let opening = second.lines.recv_timeout(LINE_DEADLINE).expect("a line");
+    assert_eq!(
+        opening["user_message_uuids"],
+        json!(["m2"]),
+        "the swallowed id said something first: {opening}"
+    );
+    assert_eq!(second.result()["result"], "re: now the docs");
+    assert_eq!(second.handle.events_of("swallowed").len(), 1);
+    // m2 is answered now: it is echoed bare, after another restart too.
+    let dir = second.crash();
+    let mut third = start_in(dir, "m4", &json!({}), &["--resume", "S1"], &[], &[]);
+    third.user("m2", "now the docs", None);
+    let echo = third.lines.recv_timeout(LINE_DEADLINE).expect("a line");
+    assert_eq!(echo["isReplay"], true, "{echo}");
+    assert_eq!(echo["uuid"], "m2", "{echo}");
+    // The two turns of the lives before are all that the record has: the repeat made none.
+    assert_eq!(third.handle.events_of("turn-begun").len(), 2);
+}
+
+/// Measured (5 of 5): Esc at a terminal ends the turn with the hook `Interrupt` and the `prompt_id` of the turn that ended; no `Stop`
+/// comes. Every turn has a `prompt_id` of its own.
+#[test]
+fn esc_at_a_terminal_ends_the_turn_by_the_interrupt_hook_of_its_prompt_and_no_stop() {
+    let home = TestDir::new("hooks-esc");
+    let log = home.path().join("hooks.log");
+    let settings = home.path().join("settings.json");
+    let mut hooks = serde_json::Map::new();
+    for event in ["UserPromptSubmit", "Stop", "Interrupt", "Notification"] {
+        hooks.extend(
+            json!({event: [{"hooks": [{"type":"command",
+                "command": format!("cat >> {}; echo >> {}", log.display(), log.display())}]}]})
+            .as_object()
+            .expect("object")
+            .clone(),
+        );
+    }
+    std::fs::write(&settings, json!({"hooks": hooks}).to_string()).expect("settings");
+    let (agent, mut stream) = start_terminal_with(
+        "m5",
+        &json!({"held": true}),
+        &["--settings", settings.to_str().expect("utf8")],
+    );
+    post(&mut stream, "check the tests", "later");
+    agent.handle.wait_for("turn-begun", 1).expect("begins");
+    agent.handle.order(&json!({"op":"esc"})).expect("order");
+    agent.handle.wait_for("turn-ended", 1).expect("ended");
+    agent
+        .handle
+        .wait("the hook", |e| e.iter().any(|x| x["event"] == "Interrupt"))
+        .expect("the interrupt hook");
+    post(&mut stream, "now the docs", "later");
+    agent.handle.wait_for("turn-begun", 2).expect("begins");
+    agent.handle.order(&json!({"op":"idle"})).expect("order");
+    agent
+        .handle
+        .wait("the hook", |e| {
+            e.iter().any(|x| x["event"] == "Notification")
+        })
+        .expect("the idle hook");
+    let calls: Vec<Value> = std::fs::read_to_string(log)
+        .expect("the log")
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| serde_json::from_str(l).expect("a payload"))
+        .collect();
+    let of = |event: &str| -> Vec<&Value> {
+        calls
+            .iter()
+            .filter(|c| c["hook_event_name"] == event)
+            .collect()
+    };
+    assert_eq!(of("Stop").len(), 0, "an Esc has no Stop: {calls:?}");
+    let submits = of("UserPromptSubmit");
+    assert_eq!(submits.len(), 2);
+    assert_ne!(submits[0]["prompt_id"], submits[1]["prompt_id"]);
+    assert_eq!(of("Interrupt")[0]["prompt_id"], submits[0]["prompt_id"]);
+    let idle = of("Notification");
+    assert_eq!(idle[0]["notification_type"], "idle_prompt");
+    assert_eq!(idle[0]["prompt_id"], submits[1]["prompt_id"]);
+}
+
+/// Measured (3 of 3): a typed clear with a message in the agent's queue leaves the queue: the message begins a turn in the new conversation.
+#[test]
+fn the_queue_of_a_terminal_agent_survives_a_typed_clear_and_the_message_begins_a_turn_in_the_new_conversation(
+) {
+    let (mut agent, mut stream) = start_terminal("m6", &json!({"held": true}));
+    post(&mut stream, "check the tests", "later");
+    agent.handle.wait_for("turn-begun", 1).expect("begins");
+    post(&mut stream, "now the docs", "later");
+    agent.handle.wait_for("received", 2).expect("queued");
+    let stdin = agent.stdin.as_mut().expect("typing");
+    writeln!(stdin, "/clear").expect("typed");
+    agent.handle.wait_for("cleared", 1).expect("cleared");
+    agent
+        .handle
+        .wait_for("turn-begun", 2)
+        .expect("the queued message begins a turn");
+    let began = agent.handle.events_of("turn-begun");
+    assert_eq!(began[1]["texts"], json!(["now the docs"]));
+    let cleared = agent.handle.events_of("cleared");
+    assert_eq!(began[1]["session"], cleared[0]["session"]);
 }

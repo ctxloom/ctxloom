@@ -3,10 +3,15 @@
 
 use serde_json::{json, Value};
 
-/// `system/init`, as recorded.
-pub fn init(session: &str, cwd: &str) -> Value {
-    json!({"type":"system","subtype":"init","cwd":cwd,"session_id":session,"tools":["Bash"],"mcp_servers":[],
-           "model":"claude-haiku-5-5","permissionMode":"default"})
+/// `system/init`, as recorded. Every turn begins with one, and it names the messages that the turn takes (measured, 2.1.358: 130 of
+/// 130); a turn of its own, say after a background command, names none.
+pub fn init(session: &str, cwd: &str, takes: &[String]) -> Value {
+    let mut line = json!({"type":"system","subtype":"init","cwd":cwd,"session_id":session,"tools":["Bash"],"mcp_servers":[],
+           "model":"claude-haiku-5-5","permissionMode":"default"});
+    if !takes.is_empty() {
+        line["user_message_uuids"] = json!(takes);
+    }
+    line
 }
 
 /// The echo of a user message that began a turn or joined one (`--replay-user-messages`), as recorded.
@@ -63,7 +68,7 @@ pub fn interrupted(session: &str, in_tool: bool) -> Vec<Value> {
 pub fn cleared(old: &str, new: &str, cwd: &str) -> Vec<Value> {
     vec![
         json!({"type":"conversation_reset","new_conversation_id":new,"trigger":"clear","session_id":old}),
-        init(new, cwd),
+        init(new, cwd, &[]),
         json!({"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","session_id":new}),
     ]
 }

@@ -33,6 +33,16 @@ pub enum Found {
     },
 }
 
+/// What a conversation holds of a message id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holds {
+    No,
+    /// It is in a turn that ended.
+    Answered,
+    /// It is in the last turn, which was cut.
+    Unanswered,
+}
+
 /// claude's name for the folder of a working directory.
 fn folder_of(cwd: &str) -> String {
     cwd.chars()
@@ -137,6 +147,24 @@ impl Transcript {
     pub fn interrupted(&self) {
         self.append(&json!({"type":"user","message":{
             "role":"user","content":"[Request interrupted by user]"},"interrupt":true}));
+    }
+
+    /// Whether the file holds the message `id`, and whether the turn that took it ended.
+    pub fn holds(&self, id: &str) -> Holds {
+        let Some(text) = self.path().and_then(|p| read(&p)) else {
+            return Holds::No;
+        };
+        let named = text.lines().any(|line| {
+            serde_json::from_str::<Value>(line)
+                .is_ok_and(|line| line["uuid"] == id || line["attachment"]["source_uuid"] == id)
+        });
+        match (named, self.found()) {
+            (false, _) => Holds::No,
+            (true, Found::Cut { ids, .. }) if ids.iter().any(|held| held == id) => {
+                Holds::Unanswered
+            }
+            (true, _) => Holds::Answered,
+        }
     }
 
     /// What the file says of the last turn.

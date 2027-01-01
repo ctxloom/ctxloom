@@ -19,13 +19,19 @@ pub struct HookAnswer {
 }
 
 /// The payload of `event`, as the recorded ones are built: the session, the event's name, and what is the event's own.
-pub fn payload(session: &str, event: &str, own: &Value) -> Value {
+pub fn payload(session: &str, prompt_id: &str, event: &str, own: &Value) -> Value {
     let mut payload = json!({"session_id": session, "hook_event_name": event});
     if matches!(
         event,
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolBatch" | "Stop"
+        "UserPromptSubmit"
+            | "PreToolUse"
+            | "PostToolUse"
+            | "PostToolBatch"
+            | "Stop"
+            | "Interrupt"
+            | "Notification"
     ) {
-        payload["prompt_id"] = Value::from("00000000-0000-4000-8000-0000000000a1");
+        payload["prompt_id"] = Value::from(prompt_id);
         payload["permission_mode"] = Value::from("default");
     }
     if let (Some(into), Some(from)) = (payload.as_object_mut(), own.as_object()) {

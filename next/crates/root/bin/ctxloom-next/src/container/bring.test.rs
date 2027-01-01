@@ -1702,6 +1702,15 @@ fn more_than_a_hundred_other_branches_keep_the_repository_and_say_so() {
         why.contains("not brought in") || why.contains("more"),
         "{brought:?}"
     );
+    // The next start goes on where this one stopped: a branch that is in does not count, so the three that are left come, and it ends.
+    let again = rig.bring();
+    assert_eq!(again.stays, None, "{again:?}");
+    let numbered = rig.project_git(&[
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/heads/ctxloom/swift-otter-*",
+    ]);
+    assert_eq!(numbered.lines().count(), 103, "each of them once");
 }
 
 /// A tree of three objects that holds a billion paths (each of a thousand entries names the same tree below it): what `read-tree` would

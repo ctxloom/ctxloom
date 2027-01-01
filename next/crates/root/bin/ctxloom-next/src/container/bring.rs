@@ -888,15 +888,10 @@ impl Bring<'_> {
             )
             .unwrap_or_default();
         let known: Vec<&str> = known.lines().collect();
-        let mut number = 1usize;
-        let total = all.len();
-        for (index, (_, name)) in all.into_iter().enumerate() {
-            if index >= OTHERS_MAX {
-                return Err(format!(
-                    "{} more of its branches and stash entries were not brought in: {OTHERS_MAX} at most come in at once",
-                    total - OTHERS_MAX
-                ));
-            }
+        // What is to be brought: a ref that names no commit is named and skipped, and it blocks none of the others; what is in already is
+        // no work, and does not count against the limit of one start.
+        let mut pending: Vec<(String, String)> = Vec::new();
+        for (_, name) in all {
             let rest = name.strip_prefix(&format!("{theirs}/")).unwrap_or(name);
             let what = match rest.split_once('/') {
                 Some(("b", branch)) => format!("its branch {branch}"),
@@ -905,7 +900,6 @@ impl Bring<'_> {
                 }
                 _ => "the commit that its HEAD was on".to_owned(),
             };
-            // A ref that names no commit is named and skipped: it blocks none of the others.
             let Ok(id) = self.git_text(
                 project,
                 &[
@@ -920,8 +914,18 @@ impl Bring<'_> {
                     .push(format!("{what} names no commit, and was skipped"));
                 continue;
             };
-            if known.contains(&id.as_str()) {
-                continue;
+            if !known.contains(&id.as_str()) {
+                pending.push((what, id));
+            }
+        }
+        let total = pending.len();
+        let mut number = 1usize;
+        for (index, (what, id)) in pending.into_iter().enumerate() {
+            if index >= OTHERS_MAX {
+                return Err(format!(
+                    "{} more of its branches and stash entries were not brought in: {OTHERS_MAX} at most come in at once; the next start goes on with them",
+                    total - OTHERS_MAX
+                ));
             }
             self.numbered(&id, &what, &mut number, brought)?;
         }

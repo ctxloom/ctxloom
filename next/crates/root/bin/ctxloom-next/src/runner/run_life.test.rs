@@ -779,6 +779,50 @@ async fn the_guards_and_servers_that_were_judged_reach_the_agent_and_a_server_th
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_servers_of_the_run_before_are_read_from_its_own_record_and_the_one_that_is_not_in_a_launch_is_gone(
+) {
+    let dir = TestDir::new("life-earlier-probe");
+    let env = EnvSnapshot::of([("HOME", dir.path().display().to_string())]);
+    let work = dir.path().join("work");
+    library_of(&work);
+    let (hooks, servers) = judged(&env, &work);
+    drop(dir);
+    let rig = Rig::with(
+        "life-earlier",
+        Fake {
+            role: "scribe",
+            hooks,
+            servers,
+            ..Fake::default()
+        },
+    )
+    .await;
+    let work = rig.dir.path().join("work");
+    library_of(&work);
+    let mut params = rig.params();
+    params.directory = work;
+    let done = serve(params, rig.host(), Box::pin(std::future::pending()))
+        .await
+        .expect("served");
+    assert_eq!(done.ending(), Some(Ending::Closed), "{:?}", done.events);
+    // The end of that run cleared what of its home holds a secret: what it was prepared with is in its record. A run of the session
+    // after it looks in the places before it.
+    let fs: Arc<dyn file_system::Fs> = fs();
+    let next = WorkerName::from(format!("{SESSION}_2"));
+    let dirs = crate::runner::earlier_run::run_dirs(&rig.places, &next);
+    let names = crate::runner::earlier_run::servers_of_last_run(&fs, &dirs, "call-1.2.1")
+        .await
+        .expect("a run before was prepared");
+    assert!(names.iter().any(|n| n == "search"), "{names:?}");
+    // The run itself is not its own run before, and nowhere else is there one.
+    assert_eq!(
+        crate::runner::earlier_run::servers_of_last_run(&fs, &dirs, &rig.opened.run).await,
+        None
+    );
+    rig.end().await;
+}
+
 /// The store of this process takes nothing more: the limit of a file's size is nought for it. The program ignores the signal that a write
 /// beyond the limit would end it by (a test-support seam, as the old runner had), and says no to the write.
 fn no_room() {
@@ -1028,6 +1072,7 @@ mod reading {
             fs: Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap()),
             worker: worker_ports::WorkerName::from("w"),
             home: None,
+            earlier: Vec::new(),
             at: at(root, bin).0,
             noted: crate::runner::run_life::Noted(Vec::new()),
         }
@@ -1091,10 +1136,6 @@ mod reading {
                 json!({"type":"attachment","attachment":{"type":"hook_additional_context","content":[hook]}}),
             )),
         );
-        put(
-            &home.join(engine_claude::MCP_CONFIG_FILE),
-            r#"{"mcpServers":{"search":{"command":"s"},"ledger":{"command":"l"},"ctxloom":{"command":"c"}}}"#,
-        );
         let (project, bin) = world(dir.path(), &dir.path().join("account/.ctxloom"));
         let mut launch = launch(dir.path(), &project, &bin);
         launch.conversation = session.into();
@@ -1119,10 +1160,10 @@ mod reading {
             ],
             "told changed, and told that it no longer holds"
         );
-        assert_eq!(
-            holds.gone,
-            ["search"],
-            "the server that the start before had and this has not"
+        assert!(
+            holds.gone.is_empty(),
+            "no run before it, and the home's file is no record of one: {:?}",
+            holds.gone
         );
         // A run with no conversation, or one that cannot be read, holds nothing of its own.
         launch.conversation = String::new();

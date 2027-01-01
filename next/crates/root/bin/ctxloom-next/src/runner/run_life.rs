@@ -460,6 +460,8 @@ struct Reader {
     fs: Arc<dyn file_system::Fs>,
     worker: WorkerName,
     home: Option<WorkerHome>,
+    /// The folders of the run stores that hold the runs before this one, the nearest first: where the servers of the start before are read.
+    earlier: Vec<PathBuf>,
     at: crate::asked::Where,
     /// What the person was told already of the start.
     noted: Noted,
@@ -524,11 +526,17 @@ impl Reading for Reader {
                 .into_iter()
                 .map(|(name, block)| (name, block.map(|b| id(&b)).unwrap_or_default()))
                 .collect(),
-            gone: held
-                .servers
-                .into_iter()
-                .filter(|name| !now.contains(&name.as_str()))
-                .collect(),
+            // The servers of the start before are those that the run before was prepared with, by its own record: the home's file of them
+            // is cleared when a run ends, since it can hold a secret.
+            gone: super::earlier_run::servers_of_last_run_blocking(
+                &self.fs,
+                &self.earlier,
+                &launch.run,
+            )
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|name| !now.contains(&name.as_str()))
+            .collect(),
         }
     }
 
@@ -1092,6 +1100,7 @@ async fn assemble(
             .worker_home(&params.worker())
             .ok()
             .map(WorkerHome),
+        earlier: super::earlier_run::run_dirs(host.places, &params.worker()),
         noted: Noted(params.noted.clone()),
     };
     let _ = hooks.set(Arc::new(super::body_hooks::BodyHooks(

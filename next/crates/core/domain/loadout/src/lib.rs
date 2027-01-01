@@ -15,6 +15,7 @@
 //! an engine or a file.
 
 pub mod collect;
+pub mod guidance;
 pub mod input;
 pub mod item;
 pub mod order;

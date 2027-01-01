@@ -115,6 +115,8 @@ pub struct Runner {
     drain_grace: Duration,
     env: Arc<EnvSnapshot>,
     contained: bool,
+    /// The most of each output that is kept; none: the default of `run-within`.
+    cap: Option<usize>,
 }
 
 /// One invocation: its working directory (the process's where none), its
@@ -145,6 +147,8 @@ impl<'a> Invocation<'a> {
 pub struct Ran {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// More was written than the runner's output cap: the first part is here and the rest was thrown away.
+    pub truncated: bool,
 }
 
 /// Why an invocation did not succeed.
@@ -189,6 +193,7 @@ impl Runner {
             drain_grace: DRAIN_GRACE,
             env,
             contained: false,
+            cap: None,
         }
     }
 
@@ -203,6 +208,12 @@ impl Runner {
     /// The same, with `timeout` as the limit of each invocation: the runner of a step that is given more or less time than the rest.
     pub fn limited(mut self, timeout: Duration) -> Runner {
         self.timeout = timeout;
+        self
+    }
+
+    /// The same, keeping at most `bytes` of each output: what a git writes that grows with the data it reads is read for its first part.
+    pub fn output_capped(mut self, bytes: usize) -> Runner {
+        self.cap = Some(bytes);
         self
     }
 
@@ -269,7 +280,10 @@ impl Runner {
         if let Some(bytes) = invocation.stdin {
             spec = spec.stdin(bytes);
         }
-        let within = Within::new(self.timeout).drain_grace(self.drain_grace);
+        let mut within = Within::new(self.timeout).drain_grace(self.drain_grace);
+        if let Some(cap) = self.cap {
+            within = within.max_bytes(cap);
+        }
         let output = run_within(&spec, &within).map_err(Failure::Spawn)?;
         let Some(status) = output.status else {
             return Err(Failure::TimedOut(self.timeout));
@@ -278,6 +292,7 @@ impl Runner {
             Ok(Ran {
                 stdout: output.stdout,
                 stderr: output.stderr,
+                truncated: output.truncated,
             })
         } else {
             Err(Failure::Exited {

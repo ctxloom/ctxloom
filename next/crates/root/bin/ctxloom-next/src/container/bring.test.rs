@@ -1556,3 +1556,112 @@ fn more_than_a_hundred_other_branches_keep_the_repository_and_say_so() {
         "{brought:?}"
     );
 }
+
+/// A tree of three objects that holds a billion paths (each of a thousand entries names the same tree below it): what `read-tree` would
+/// spread over the disk and the memory. It is counted in the quarantine, with a limit, before the branch is moved.
+fn bomb(rig: &Rig) {
+    let id_bytes = |id: &str| -> Vec<u8> {
+        (0..id.len() / 2)
+            .map(|i| u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    };
+    let blob = plumbing(rig, &["hash-object", "-w", "--stdin"], b"x");
+    let mut below = blob;
+    let mut mode = "100644";
+    for level in 0..3 {
+        let mut tree = Vec::new();
+        for n in 0..1000 {
+            tree.extend(format!("{mode} e{n:04}\0").into_bytes());
+            tree.extend(id_bytes(&below));
+        }
+        below = plumbing(
+            rig,
+            &["hash-object", "-w", "-t", "tree", "--literally", "--stdin"],
+            &tree,
+        );
+        mode = "40000";
+        let _ = level;
+    }
+    let parent = plumbing(rig, &["rev-parse", "refs/heads/ctxloom/swift-otter"], b"");
+    let commit = plumbing(
+        rig,
+        &["commit-tree", &below, "-p", &parent, "-m", "bomb"],
+        b"",
+    );
+    plumbing(
+        rig,
+        &["update-ref", "refs/heads/ctxloom/swift-otter", &commit],
+        b"",
+    );
+}
+
+/// A tree that holds far more paths than it weighs is refused in the quarantine: the branch does not move, the project has nothing of
+/// it, the tree outside is not read into, and the repository stays.
+#[test]
+fn a_tree_that_holds_a_billion_paths_is_refused_before_the_branch_moves() {
+    let rig = rig(&[]);
+    bomb(&rig);
+    let before = rig.project_state();
+    let tip = rig.branch_tip("ctxloom/swift-otter");
+    let started = std::time::Instant::now();
+    let brought = rig.bring_with(Limits {
+        tree_within: Duration::from_secs(3),
+        ..Limits::default()
+    });
+    let why = brought.stays.clone().unwrap_or_default();
+    assert!(
+        why.contains("paths") && why.contains("repository"),
+        "{brought:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert_eq!(rig.branch_tip("ctxloom/swift-otter"), tip);
+    assert_eq!(rig.project_state(), before);
+}
+
+/// A tree of an ordinary size is counted and passes.
+#[test]
+fn an_ordinary_tree_passes_the_count() {
+    let rig = rig(&[]);
+    for n in 0..50 {
+        rig.commit(&format!("f{n}"));
+    }
+    assert_eq!(rig.bring().stays, None);
+}
+
+/// An `index.lock` that an earlier bring-in of ours left (the mark that it was moving is there) is removed and said; one that may be the
+/// person's git is not removed, and the branch is not moved.
+#[test]
+fn an_index_lock_of_ours_is_removed_and_one_that_may_be_hers_is_said_and_left() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    let lock = std::path::PathBuf::from(rig.w.run(
+        rig.tree.folder(),
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "index.lock",
+        ],
+    ));
+    // Hers: no mark.
+    rig.w.put(&lock, "");
+    let tip = rig.branch_tip("ctxloom/swift-otter");
+    let brought = rig.bring();
+    assert!(
+        brought
+            .stays
+            .as_deref()
+            .is_some_and(|s| s.contains("index.lock")),
+        "{brought:?}"
+    );
+    assert!(lock.exists(), "hers is not removed");
+    assert_eq!(rig.branch_tip("ctxloom/swift-otter"), tip);
+    // Ours: the mark is there, and the lock came after it.
+    rig.w.put(&rig.tree.repository().dir().join("moving"), "");
+    rig.w.put(&lock, "");
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert!(said(&brought).contains("index.lock"), "{brought:?}");
+    assert!(!lock.exists());
+    assert_ne!(rig.branch_tip("ctxloom/swift-otter"), tip);
+}

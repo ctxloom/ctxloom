@@ -347,3 +347,25 @@ fn gits_list_is_taken_only_when_it_succeeded_and_named_some() {
     assert_eq!(super::listed(false, b"GIT_DIR\n"), None);
     assert_eq!(super::listed(true, b"  \n"), None);
 }
+
+/// A runner with an output cap keeps the first part of what git wrote and says that the rest was cut; without a cap nothing is cut.
+#[test]
+fn a_runner_with_an_output_cap_keeps_the_first_part_and_says_that_the_rest_was_cut() {
+    if !runs_scripts() {
+        return;
+    }
+    let (dir, git) = stub(
+        "#!/bin/sh\nhead -c 100000 /dev/zero | tr '\\0' 'a'\n",
+        Duration::from_secs(60),
+    );
+    let whole = git
+        .run(&Invocation::new(Some(dir.root()), &["big"]))
+        .unwrap();
+    assert_eq!((whole.stdout.len(), whole.truncated), (100_000, false));
+    let cut = git
+        .clone()
+        .output_capped(1000)
+        .run(&Invocation::new(Some(dir.root()), &["big"]))
+        .unwrap();
+    assert_eq!((cut.stdout.len(), cut.truncated), (1000, true));
+}

@@ -28,6 +28,10 @@ pub(crate) struct Limits {
     pub bytes: u64,
     pub second_box: Duration,
     pub git: Duration,
+    /// The count of the paths of a tree that is to be spread over the tree outside: how long it has, and how many bytes of paths it may
+    /// list at most.
+    pub tree_within: Duration,
+    pub tree_bytes: usize,
 }
 
 impl Default for Limits {
@@ -36,6 +40,8 @@ impl Default for Limits {
             bytes: 1 << 30,
             second_box: Duration::from_secs(60),
             git: Duration::from_secs(120),
+            tree_within: Duration::from_secs(20),
+            tree_bytes: 32 << 20,
         }
     }
 }
@@ -427,6 +433,12 @@ impl Bring<'_> {
         args.extend(specs.iter().map(String::as_str));
         self.git_text(&quarantine, &args)
             .map_err(|e| format!("git refused what its repository gave: {e}"))?;
+        // A tree of the agent's own branch is spread over the tree outside; what it holds is counted while it is still in the quarantine.
+        if name == "own" {
+            for (_, to) in refs {
+                self.count_paths(&quarantine, to)?;
+            }
+        }
         // Only from there, and only the refs of ours that were made.
         let quarantine_arg = quarantine.display().to_string();
         let local: Vec<String> = refs.iter().map(|(_, to)| format!("+{to}:{to}")).collect();
@@ -438,6 +450,32 @@ impl Bring<'_> {
                 format!("what its repository gave could not be fetched into the project: {e}")
             })?;
         Ok(())
+    }
+
+    /// The paths of the tree of `reference` in the quarantine, counted by a read that is bounded in bytes and in time: a few objects can
+    /// name a billion paths (one tree below a thousand entries, three deep), and `read-tree` would write them all. Above the limit the
+    /// bring-in is refused.
+    fn count_paths(&self, quarantine: &Path, reference: &str) -> Result<(), String> {
+        let too_many = || {
+            format!(
+                "its tree holds more paths than are taken ({} MiB of names, or what is read in {} s); its repository stays",
+                self.limits.tree_bytes >> 20,
+                self.limits.tree_within.as_secs()
+            )
+        };
+        match self
+            .git()
+            .output_capped(self.limits.tree_bytes)
+            .limited(self.limits.tree_within)
+            .run(&Invocation::new(
+                Some(quarantine),
+                &["ls-tree", "-r", "-t", "-z", "--name-only", reference],
+            )) {
+            Ok(ran) if ran.truncated => Err(too_many()),
+            Ok(_) => Ok(()),
+            Err(Failure::TimedOut(_)) => Err(too_many()),
+            Err(e) => Err(failure(&e, self.limits.tree_within)),
+        }
     }
 
     /// A repository of ctxloom's own that is empty but for the project's refs and its borrowed objects, made to be fetched into: with
@@ -508,6 +546,9 @@ impl Bring<'_> {
         // good by the next bring-in, which finds the branch where it should be and the mark still there.
         let mark = self.repository.dir().join("moving");
         let unfinished = self.fs.symlink_metadata(&mark).is_ok();
+        if (now != tip || unfinished) && self.fs.symlink_metadata(self.folder).is_ok() {
+            self.index_lock(unfinished, brought)?;
+        }
         if now != tip || unfinished {
             self.fs
                 .write_atomic(&mark, b"", Perms::Exact(Mode::FILE))
@@ -531,6 +572,38 @@ impl Bring<'_> {
                 self.base.chars().take(8).collect::<String>()
             ));
         }
+        Ok(())
+    }
+
+    /// A lock on the index of the tree outside: one that an earlier bring-in of ours left (its mark says that it was moving, and no git of
+    /// ours lives: the lock of the bring-in is ours) is removed and said; another may be the person's git at work, and is left and said.
+    fn index_lock(&self, ours: bool, brought: &mut Brought) -> Result<(), String> {
+        let lock = self.git_text(
+            self.folder,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "index.lock",
+            ],
+        )?;
+        let lock = PathBuf::from(lock);
+        if self.fs.symlink_metadata(&lock).is_err() {
+            return Ok(());
+        }
+        if !ours {
+            return Err(format!(
+                "{} is there, and a git of hers may be at work in the tree; take it away if none is, and the next start goes on; its repository stays",
+                lock.display()
+            ));
+        }
+        self.fs
+            .remove_file(&lock)
+            .map_err(|e| format!("{}: {e}", lock.display()))?;
+        brought.lines.push(format!(
+            "{} was left by an earlier bring-in that was ended, and is taken away",
+            lock.display()
+        ));
         Ok(())
     }
 

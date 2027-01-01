@@ -1825,3 +1825,65 @@ impl Rig {
         self.branch_tip("ctxloom/swift-otter")
     }
 }
+
+/// Both new repositories (the box's and the quarantine) are made with files for their refs, whatever the person's own settings say; and
+/// a project whose refs are in reftables has its agent's commits brought in, with the refs of the repositories written by ctxloom.
+#[test]
+fn a_project_with_reftables_and_a_person_who_asks_for_them_still_has_the_agents_commits_brought_in()
+{
+    let w = crate::container::test_world::world_with_global(Some(
+        "[init]\n\tdefaultRefFormat = reftable\n",
+    ));
+    let project = w.project(&["--ref-format=reftable"]);
+    assert_eq!(
+        w.run(&project, &["rev-parse", "--show-ref-format"]),
+        "reftable"
+    );
+    let tree = w.make(&project);
+    let repository = tree.repository().path();
+    assert!(repository.join("packed-refs").exists());
+    assert!(
+        !repository.join("reftable").exists(),
+        "the box's repository has files"
+    );
+    let fake = Arc::new(FakeRuntime::new(Runtime::Podman));
+    host_second_box(&fake, w.root.path().join("scratch"), Arc::default());
+    w.put(&tree.folder().join("c.txt"), "c");
+    w.inside(&tree, &["add", "c.txt"]);
+    w.inside(&tree, &["commit", "-q", "-m", "inside"]);
+    w.inside(&tree, &["branch", "side"]);
+    w.inside(&tree, &["switch", "-q", "side"]);
+    w.put(&tree.folder().join("d.txt"), "d");
+    w.inside(&tree, &["add", "d.txt"]);
+    w.inside(&tree, &["commit", "-q", "-m", "on side"]);
+    let site = w.site(&project);
+    let brought = Bring {
+        fs: &w.fs,
+        git: &w.git,
+        runtime: &*fake,
+        image: "sha256:image",
+        owner: "o1",
+        site: &site,
+        repository: tree.repository(),
+        folder: tree.folder(),
+        branch: tree.branch(),
+        base: tree.base(),
+        limits: Limits::default(),
+    }
+    .run();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    assert_eq!(
+        w.run(
+            &project,
+            &["log", "-1", "--format=%s", "ctxloom/swift-otter"]
+        ),
+        "inside"
+    );
+    assert_eq!(
+        w.run(
+            &project,
+            &["log", "-1", "--format=%s", "ctxloom/swift-otter-2"]
+        ),
+        "on side"
+    );
+}

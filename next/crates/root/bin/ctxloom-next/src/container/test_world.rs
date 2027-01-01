@@ -29,6 +29,11 @@ pub(super) struct World {
 }
 
 pub(super) fn world() -> World {
+    world_with_global(None)
+}
+
+/// The same, with a file of the person's own settings of git that new repositories are made under.
+pub(super) fn world_with_global(global: Option<&str>) -> World {
     let root = TestDir::new("box-repository");
     let os = os::host();
     let fs: Arc<dyn Fs> =
@@ -40,7 +45,17 @@ pub(super) fn world() -> World {
     let vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
         ("PATH".into(), path),
         ("HOME".into(), home.into_os_string()),
-        ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
+        (
+            "GIT_CONFIG_GLOBAL".into(),
+            global.map_or_else(
+                || "/dev/null".into(),
+                |text| {
+                    let at = root.path().join("global-gitconfig");
+                    std::fs::write(&at, text).unwrap();
+                    at.into_os_string()
+                },
+            ),
+        ),
         ("GIT_CONFIG_SYSTEM".into(), "/dev/null".into()),
         ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
         ("GIT_AUTHOR_NAME".into(), "t".into()),

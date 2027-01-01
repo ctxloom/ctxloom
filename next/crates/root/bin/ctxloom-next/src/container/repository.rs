@@ -216,6 +216,9 @@ impl BoxRepository {
                 "--quiet",
                 "--bare",
                 "--template=",
+                // Files for its refs, whatever the person's own settings ask for: ctxloom writes them (`packed-refs`), and the second box
+                // reads them.
+                "--ref-format=files",
                 &format_arg,
                 &branch_arg,
                 &repository_arg,

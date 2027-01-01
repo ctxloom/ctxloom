@@ -83,7 +83,7 @@ others)
   # What is to be brought is named anew in a repository of its own that only borrows: a branch, a stash entry or HEAD by what it
   # peels to, so that the bundle holds commits and no other kind of object, whatever the box made its refs point at.
   o="$t/o"
-  git init -q --bare --template= --object-format="$(git rev-parse --show-object-format)" "$o" || exit 2
+  git init -q --bare --template= --ref-format=files --object-format="$(git rev-parse --show-object-format)" "$o" || exit 2
   printf '%s\n' "$GIT_DIR/objects" > "$o/objects/info/alternates"
   refs=""
   add() {
@@ -548,6 +548,7 @@ impl Bring<'_> {
                 "--quiet",
                 "--bare",
                 "--template=",
+                "--ref-format=files",
                 &format!("--object-format={format}"),
                 &dir_arg,
             ],

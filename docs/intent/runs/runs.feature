@@ -90,6 +90,13 @@ Feature: Runs: the agent at a person's terminal, and what a run leaves behind
         | in a turn             | urgent    | been given, at once, ending that turn at its next point, |
         | in a turn             | interrupt | been given, at once, with that turn cut,                 |
 
+    Scenario: A steer comes while the word that the message before was given is still on its way
+      # new: the turn has begun, so the steer need not wait for that word.
+      Given Alice's own worker "amber-quiet-heron" has been given "check the tests", and the word of it is held on its way
+      And its agent is held in a turn on "check the tests"
+      When "brisk-copper-moth" sends it "now the docs" by the way steer
+      Then its agent has been given "now the docs" in that turn, before that word is let go
+
   @RUN-TERMINAL-005 @pending
   Rule: While an agent runs, ctxloom writes nothing about its own connection to the person's terminal; it goes into a log beside the run's record, and after the end she is told in one plain sentence only what concerns her.
 

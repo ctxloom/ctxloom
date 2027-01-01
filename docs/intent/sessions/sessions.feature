@@ -54,3 +54,23 @@ Feature: Sessions: when an agent is started, and when a start is given up
       And Alice has stopped "brisk-copper-moth", whose runner does not react
       When the daemon is killed, and is back after 10 minutes
       Then the agent of "brisk-copper-moth" is ended as soon as the runners have had their short time to connect
+
+  @SESSION-START-002 @pending
+  Rule: No agent is started with a server whose entry is not the one that was judged; the start is made anew, and if the entry differs each time it is refused, naming that server.
+
+    Between the judging and the start the entry can change, and it says what is run
+    on the machine. Three starts at most `[inferred]`. An entry can hold a secret, so
+    nothing of it is shown.
+
+    Scenario Outline: A server's entry changes between the judging and the start
+      # new: a change that is over by the next start, and one that never ends.
+      Given the role of "brisk-copper-moth" brings the server "search", whose entry holds "made-up" as a secret
+      When "brisk-copper-moth" is started, and the entry of "search" is changed after the judging <how often>
+      Then <what follows>
+      And no agent was started with an entry that had not been judged
+      And "made-up" stands in nothing that Alice reads of it
+
+      Examples:
+        | how often           | what follows                                                                  |
+        | once                | its agent is started with the entry as it is now                              |
+        | at each of 3 starts | the start is refused, and the inbox says that the server "search" had changed |

@@ -201,6 +201,12 @@ Feature: Workers: whose messages wait, who is asked for an answer, when a child 
       And its agent begins a turn on "now the docs" in the new conversation, before ctxloom gives it anything there
       Then the agent received "now the docs" once in all
 
+    Scenario: The old conversation has read a message and not answered it
+      # new: that the old conversation holds it is not enough; the new one knows nothing of it.
+      Given Alice's own worker "amber-quiet-heron", whose turn on "check the tests" has failed with an error of the provider
+      When Alice types her program's own clear in her terminal
+      Then the agent received "check the tests" once in the new conversation
+
   @WORKER-MAIL-002 @pending
   Rule: A message that is sent to a child whose agent is being ended is given to its next run, and that run starts for it.
 

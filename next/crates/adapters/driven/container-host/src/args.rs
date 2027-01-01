@@ -94,8 +94,9 @@ pub fn build(runtime: Runtime, build: &ImageBuild, file: &Path, context: &Path) 
 
 /// `create`: a box that keeps the wall but for the network it is given: no right of an administrator, no new right, nothing writable but
 /// a small scratch, a few processes and little memory, IPv6 off. Nothing of the machine is mounted and nothing of the environment is
-/// given but the home, which is the scratch: what the box has is what its image says.
-pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
+/// given but the home, which is the scratch: what the box has is what its image says. `limit_memory` is whether the runtime can hold a
+/// limit on memory at all: where it cannot, the box is made with none.
+pub fn create_box(runtime: Runtime, run: &BoxRun, limit_memory: bool) -> Vec<String> {
     let mut args = words(&["create", "--name", &run.name]);
     for (name, value) in &run.labels {
         args.extend(["--label".to_owned(), format!("{name}={value}")]);
@@ -110,7 +111,9 @@ pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
         "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
     ]));
     args.push(tmpfs(runtime, "/tmp", "64m"));
-    args.extend(memory(512));
+    if limit_memory {
+        args.extend(memory(512));
+    }
     if runtime == Runtime::Podman {
         // An ordinary user of the person's own number, as the design has it.
         args.push("--userns=keep-id".to_owned());
@@ -196,7 +199,12 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
 /// and nothing else of the machine, no environment but a home in its scratch, and a small memory and few processes, which are the same
 /// whatever the agent's box has. What it says is carried by the attached streams and kept by the runtime nowhere. `user` is the person's
 /// own user and group.
-pub fn create_stream(runtime: Runtime, run: &StreamBox, user: (u32, u32)) -> Vec<String> {
+pub fn create_stream(
+    runtime: Runtime,
+    run: &StreamBox,
+    user: (u32, u32),
+    limit_memory: bool,
+) -> Vec<String> {
     let mut args = words(&["create", "--name", &run.name]);
     for (name, value) in &run.labels {
         args.push(format!("--label={name}={value}"));
@@ -213,7 +221,9 @@ pub fn create_stream(runtime: Runtime, run: &StreamBox, user: (u32, u32)) -> Vec
         "--log-driver=none",
     ]));
     args.push(tmpfs(runtime, "/tmp", "64m"));
-    args.extend(memory(512));
+    if limit_memory {
+        args.extend(memory(512));
+    }
     match runtime {
         Runtime::Podman => {
             args.push("--userns=keep-id".to_owned());
@@ -308,7 +318,11 @@ pub fn network_create(runtime: Runtime, make: &NetworkMake) -> Vec<String> {
 /// What it takes to start a box that stays, in the order that it is run: made, joined to its other networks (docker joins them one by
 /// one, podman names them all when it makes the box), started. It has the wall of every box and no environment at all; what it sees of
 /// the machine is the folders that it is given, read-only.
-pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<String>> {
+pub fn service_commands(
+    runtime: Runtime,
+    service: &ServiceBox,
+    limit_memory: bool,
+) -> Vec<Vec<String>> {
     let mut create = words(&["create", "--name", &service.name]);
     for (name, value) in &service.labels {
         create.extend(["--label".to_owned(), format!("{name}={value}")]);
@@ -332,7 +346,9 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
     if runtime == Runtime::Docker {
         create.push("--log-opt=max-file=2".to_owned());
     }
-    create.extend(memory(service.memory_mb));
+    if limit_memory {
+        create.extend(memory(service.memory_mb));
+    }
     create.push(tmpfs(runtime, "/tmp", "32m"));
     create.push(format!("--cpus={}", service.cpus));
     create.push(format!("--pids-limit={}", service.pids));

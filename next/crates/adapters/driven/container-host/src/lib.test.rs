@@ -70,6 +70,14 @@ impl Lab {
     }
 }
 
+/// What the runtime was asked to do, less the questions that it was asked of itself (whether it can hold a limit on memory).
+fn without_questions(lab: &Lab) -> Vec<String> {
+    lab.logged()
+        .into_iter()
+        .filter(|l| !l.starts_with("info "))
+        .collect()
+}
+
 const IMAGE_JSON: &str = r#"[{"Id":"sha256:aa11","RepoTags":["t:1"],"Created":"2026-12-29T00:00:00Z","Size":7,"Config":{"Labels":{"io.ctxloom.next.image":"base"}}}]"#;
 
 #[test]
@@ -242,7 +250,7 @@ fn a_box_says_what_it_said_and_is_removed_after_it() {
     let lab = Lab::new();
     lab.runtime(
         "podman",
-        "case \"$1\" in inspect) echo '[\"PATH=/bin\",\"HOME=/tmp\"]';; start) echo '2.1.334 (Claude Code)'; echo oops >&2; exit 3;; esac",
+        "case \"$1\" in info) echo '[memory]';; inspect) echo '[\"PATH=/bin\",\"HOME=/tmp\"]';; start) echo '2.1.334 (Claude Code)'; echo oops >&2; exit 3;; esac",
     );
     let outcome = lab
         .runtimes()
@@ -252,7 +260,7 @@ fn a_box_says_what_it_said_and_is_removed_after_it() {
     assert_eq!(outcome.exit, Some(3));
     assert_eq!(outcome.stdout.trim(), "2.1.334 (Claude Code)");
     assert_eq!(outcome.stderr.trim(), "oops");
-    let log = lab.logged();
+    let log = without_questions(&lab);
     assert!(
         log[0].starts_with("create --security-opt=seccomp=")
             && log[0].contains(" --name ctxloom-next-b1 "),
@@ -713,7 +721,7 @@ fn a_stream_box_writes_what_it_says_into_the_sink_and_is_removed_after_it() {
     let lab = Lab::new();
     lab.runtime(
         "podman",
-        "case \"$1\" in start) cat >/dev/null; printf 'bundle\\000bytes'; echo oops >&2; exit 3;; esac",
+        "case \"$1\" in info) echo '[memory]';; start) cat >/dev/null; printf 'bundle\\000bytes'; echo oops >&2; exit 3;; esac",
     );
     let mut sink: Vec<u8> = Vec::new();
     let outcome = lab
@@ -726,7 +734,7 @@ fn a_stream_box_writes_what_it_says_into_the_sink_and_is_removed_after_it() {
     assert_eq!(outcome.bytes, 12);
     assert_eq!(outcome.stderr.trim(), "oops");
     assert!(outcome.cut.is_none());
-    let log = lab.logged();
+    let log = without_questions(&lab);
     assert!(
         log[0].starts_with("create --security-opt=seccomp=")
             && log[0].contains(" --name ctxloom-next-o1-second "),
@@ -873,6 +881,62 @@ fn every_container_is_made_with_dockers_list_of_system_calls_named() {
             .read(&file)
             .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         assert_eq!(bytes, include_bytes!("../seccomp/default.json"));
+    }
+}
+
+/// Where the runtime cannot hold a limit on memory (a rootless podman whose user has no memory controller), no box that ctxloom makes
+/// asks for one: not the probe, not the box that reads the agent's repository, not the proxy. A runtime that can, is asked to hold each.
+#[test]
+fn where_the_runtime_cannot_limit_memory_no_box_asks_for_a_limit_and_where_it_can_each_does() {
+    for (controllers, asks) in [("[cpu pids]", false), ("[cpu memory pids]", true)] {
+        let lab = Lab::new();
+        lab.runtime(
+            "podman",
+            &format!(
+                "case \"$1\" in info) echo '{controllers}';; inspect) echo '[\"PATH=/bin\"]';; start) cat >/dev/null;; esac"
+            ),
+        );
+        let runtime = lab.runtimes().open(Runtime::Podman);
+        runtime.run_box(&a_box(Duration::from_secs(30))).unwrap();
+        runtime
+            .run_stream(&a_stream(1024, Duration::from_secs(30)), &mut Vec::new())
+            .unwrap();
+        runtime.start_service(&a_proxy()).unwrap();
+        let creates: Vec<String> = lab
+            .logged()
+            .into_iter()
+            .filter(|l| l.contains("create "))
+            .collect();
+        assert_eq!(creates.len(), 3, "{creates:?}");
+        for create in &creates {
+            assert_eq!(
+                create.contains("--memory="),
+                asks,
+                "{controllers}: {create}"
+            );
+            assert_eq!(create.contains("--memory-swap="), asks, "{create}");
+        }
+    }
+}
+
+fn a_proxy() -> container_ports::ServiceBox {
+    container_ports::ServiceBox {
+        name: "ctxloom-next-o1-proxy".into(),
+        image: "sha256:feed".into(),
+        labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+        networks: vec![container_ports::ServiceNetwork {
+            name: "closed".into(),
+            ip: None,
+        }],
+        read_only: Vec::new(),
+        command: vec![
+            "--config-file".into(),
+            "/etc/smokescreen/config.yaml".into(),
+        ],
+        memory_mb: 256,
+        cpus: 1,
+        pids: 256,
+        host_name: false,
     }
 }
 

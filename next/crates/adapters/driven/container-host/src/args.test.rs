@@ -38,7 +38,7 @@ fn has(args: &[String], word: &str) -> bool {
 #[test]
 fn a_box_has_no_rights_nothing_writable_and_no_environment_of_the_machine_on_both_runtimes() {
     for runtime in Runtime::PREFERENCE {
-        let args = create_box(runtime, &a_run(BoxNetwork::Nothing, false));
+        let args = create_box(runtime, &a_run(BoxNetwork::Nothing, false), true);
         for kept in [
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
@@ -79,6 +79,7 @@ fn the_command_follows_the_image_and_the_image_follows_every_option() {
     let args = create_box(
         Runtime::Docker,
         &a_run(BoxNetwork::Closed(a_closed("net1")), false),
+        true,
     );
     let image = args.iter().position(|a| a == "sha256:abc").unwrap();
     assert_eq!(args[image + 1..], ["sh", "-c", "true"]);
@@ -91,29 +92,29 @@ fn the_command_follows_the_image_and_the_image_follows_every_option() {
 #[test]
 fn podman_makes_the_agent_an_ordinary_user_and_docker_asks_for_nothing_of_the_kind() {
     assert!(has(
-        &create_box(Runtime::Podman, &a_run(BoxNetwork::Nothing, false)),
+        &create_box(Runtime::Podman, &a_run(BoxNetwork::Nothing, false), true),
         "--userns=keep-id"
     ));
     assert!(!has(
-        &create_box(Runtime::Docker, &a_run(BoxNetwork::Nothing, false)),
+        &create_box(Runtime::Docker, &a_run(BoxNetwork::Nothing, false), true),
         "--userns=keep-id"
     ));
 }
 
 #[test]
 fn the_default_network_is_the_one_that_is_not_named() {
-    let args = create_box(Runtime::Podman, &a_run(BoxNetwork::Default, false));
+    let args = create_box(Runtime::Podman, &a_run(BoxNetwork::Default, false), true);
     assert!(!args.iter().any(|a| a.starts_with("--network")), "{args:?}");
 }
 
 #[test]
 fn docker_is_told_the_machines_name_and_podman_has_it_already() {
-    let docker = create_box(Runtime::Docker, &a_run(BoxNetwork::Default, true));
+    let docker = create_box(Runtime::Docker, &a_run(BoxNetwork::Default, true), true);
     assert!(
         has(&docker, "--add-host=host.docker.internal:host-gateway"),
         "{docker:?}"
     );
-    let podman = create_box(Runtime::Podman, &a_run(BoxNetwork::Default, true));
+    let podman = create_box(Runtime::Podman, &a_run(BoxNetwork::Default, true), true);
     assert!(
         !podman.iter().any(|a| a.starts_with("--add-host")),
         "{podman:?}"
@@ -276,7 +277,7 @@ fn a_service() -> container_ports::ServiceBox {
 #[test]
 fn a_service_is_made_with_the_wall_of_every_box_an_empty_environment_and_one_folder_read_only() {
     for runtime in Runtime::PREFERENCE {
-        let commands = service_commands(runtime, &a_service());
+        let commands = service_commands(runtime, &a_service(), true);
         let create = &commands[0];
         assert_eq!(&create[..2], ["create", "--name"], "{create:?}");
         for kept in [
@@ -316,7 +317,7 @@ fn a_service_is_made_with_the_wall_of_every_box_an_empty_environment_and_one_fol
 
 #[test]
 fn podman_names_each_network_in_the_one_call_and_docker_joins_the_others_before_the_start() {
-    let podman = service_commands(Runtime::Podman, &a_service());
+    let podman = service_commands(Runtime::Podman, &a_service(), true);
     assert_eq!(podman.len(), 2, "{podman:?}");
     assert!(
         has(&podman[0], "--network=closed:ip=10.231.7.18"),
@@ -326,7 +327,7 @@ fn podman_names_each_network_in_the_one_call_and_docker_joins_the_others_before_
     assert!(has(&podman[0], "--network=outward"), "{:?}", podman[0]);
     assert!(has(&podman[0], "--userns=keep-id"));
 
-    let docker = service_commands(Runtime::Docker, &a_service());
+    let docker = service_commands(Runtime::Docker, &a_service(), true);
     assert_eq!(docker.len(), 3, "{docker:?}");
     assert!(has(&docker[0], "--network=closed"), "{:?}", docker[0]);
     assert!(has(&docker[0], "--ip=10.231.7.18"), "{:?}", docker[0]);
@@ -341,12 +342,12 @@ fn podman_names_each_network_in_the_one_call_and_docker_joins_the_others_before_
 #[test]
 fn a_service_gets_the_runtimes_name_for_the_machine_only_when_it_is_asked_to() {
     let mut service = a_service();
-    assert!(!service_commands(Runtime::Docker, &service)[0]
+    assert!(!service_commands(Runtime::Docker, &service, true)[0]
         .iter()
         .any(|a| a.starts_with("--add-host")));
     service.host_name = true;
     assert!(has(
-        &service_commands(Runtime::Docker, &service)[0],
+        &service_commands(Runtime::Docker, &service, true)[0],
         "--add-host=host.docker.internal:host-gateway"
     ));
 }
@@ -417,7 +418,7 @@ fn a_container_is_looked_at_by_its_id_field_which_both_runtimes_have_podman_has_
 fn what_a_service_says_is_kept_to_a_size_on_both_runtimes_so_that_an_agent_cannot_fill_the_disk_with_its_log(
 ) {
     for runtime in Runtime::PREFERENCE {
-        let create = &service_commands(runtime, &a_service())[0];
+        let create = &service_commands(runtime, &a_service(), true)[0];
         assert!(
             has(create, "--log-opt=max-size=16m"),
             "{runtime:?}: {create:?}"
@@ -429,7 +430,7 @@ fn what_a_service_says_is_kept_to_a_size_on_both_runtimes_so_that_an_agent_canno
         assert!(has(create, driver), "{runtime:?}: {create:?}");
     }
     assert!(has(
-        &service_commands(Runtime::Docker, &a_service())[0],
+        &service_commands(Runtime::Docker, &a_service(), true)[0],
         "--log-opt=max-file=2"
     ));
 }
@@ -437,7 +438,7 @@ fn what_a_service_says_is_kept_to_a_size_on_both_runtimes_so_that_an_agent_canno
 #[test]
 fn podman_is_told_not_to_hand_the_persons_proxy_variables_to_a_service() {
     assert!(has(
-        &service_commands(Runtime::Podman, &a_service())[0],
+        &service_commands(Runtime::Podman, &a_service(), true)[0],
         "--http-proxy=false"
     ));
 }
@@ -448,8 +449,8 @@ fn podman_is_told_to_pass_nothing_of_the_persons_environment_into_any_box_whatev
     // `--env-host=false` and `--http-proxy=false` override a `containers.conf` that says the opposite; docker passes nothing of its own.
     let run = a_run(BoxNetwork::Nothing, false);
     let podman = [
-        create_box(Runtime::Podman, &run),
-        service_commands(Runtime::Podman, &a_service())[0].clone(),
+        create_box(Runtime::Podman, &run, true),
+        service_commands(Runtime::Podman, &a_service(), true)[0].clone(),
         agent::create(Runtime::Podman),
     ];
     for args in &podman {
@@ -459,7 +460,7 @@ fn podman_is_told_to_pass_nothing_of_the_persons_environment_into_any_box_whatev
         );
     }
     for args in [
-        create_box(Runtime::Docker, &run),
+        create_box(Runtime::Docker, &run, true),
         agent::create(Runtime::Docker),
     ] {
         assert!(!has(&args, "--env-host=false"), "{args:?}");
@@ -725,7 +726,7 @@ mod stream {
     #[test]
     fn the_second_box_has_no_network_no_environment_and_sees_only_what_it_is_given_read_only() {
         for runtime in Runtime::PREFERENCE {
-            let args = create_stream(runtime, &a_stream(), (1000, 1000));
+            let args = create_stream(runtime, &a_stream(), (1000, 1000), true);
             assert!(has(&args, "--network=none"), "{args:?}");
             assert!(has(&args, "--cap-drop=ALL"), "{args:?}");
             assert!(has(&args, "--security-opt=no-new-privileges"), "{args:?}");
@@ -764,12 +765,12 @@ mod stream {
             let at = args.iter().position(|a| a == "sha256:abc").unwrap();
             assert_eq!(&args[at + 1..], ["sh", "-c", "git bundle create -"]);
         }
-        let podman = create_stream(Runtime::Podman, &a_stream(), (1000, 1000));
+        let podman = create_stream(Runtime::Podman, &a_stream(), (1000, 1000), true);
         assert!(
             has(&podman, "--env-host=false") && has(&podman, "--http-proxy=false"),
             "{podman:?}"
         );
-        let docker = create_stream(Runtime::Docker, &a_stream(), (1000, 1001));
+        let docker = create_stream(Runtime::Docker, &a_stream(), (1000, 1001), true);
         assert!(has(&docker, "--user=1000:1001"), "{docker:?}");
     }
 }
@@ -814,9 +815,9 @@ fn every_box_has_its_swap_counted_in_its_memory() {
     let run = a_run(BoxNetwork::Nothing, false);
     for runtime in Runtime::PREFERENCE {
         for args in [
-            create_box(runtime, &run),
-            service_commands(runtime, &a_service())[0].clone(),
-            crate::args::create_stream(runtime, &stream_of(), (1, 1)),
+            create_box(runtime, &run, true),
+            service_commands(runtime, &a_service(), true)[0].clone(),
+            crate::args::create_stream(runtime, &stream_of(), (1, 1), true),
         ] {
             let memory = args.iter().find(|a| a.starts_with("--memory=")).unwrap();
             let swap = args

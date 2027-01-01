@@ -74,20 +74,34 @@ others)
   cat > "$t/start"
   git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags refs/stash > "$t/now" || exit 2
   grep -vxFf "$t/start" "$t/now" > "$t/changed"
+  # What is to be brought is named anew in a repository of its own that only borrows: a branch, a stash entry or HEAD by what it
+  # peels to, so that the bundle holds commits and no other kind of object, whatever the box made its refs point at.
+  o="$t/o"
+  git init -q --bare --template= --object-format="$(git rev-parse --show-object-format)" "$o" || exit 2
+  printf '%s\n' "$GIT_DIR/objects" > "$o/objects/info/alternates"
   refs=""
+  add() {
+    c=$(git rev-parse --verify --quiet "$2^{commit}") || { note "skip $1"; return; }
+    git --git-dir="$o" update-ref "$1" "$c" && refs="$refs $1"
+  }
   while read -r id name; do
     case "$name" in
       "refs/heads/$branch") ;;
-      refs/heads/*|refs/stash) refs="$refs $name" ;;
+      refs/heads/*) add "refs/b/${name#refs/heads/}" "$id" ;;
       refs/tags/*) note "tag ${name#refs/tags/}" ;;
     esac
   done < "$t/changed"
-  git symbolic-ref --quiet HEAD >/dev/null || refs="$refs HEAD"
+  n=0
+  for id in $(git rev-list -g refs/stash 2>/dev/null | tac); do
+    add "refs/s/$(printf %04d "$n")" "$id"
+    n=$((n + 1))
+  done
+  git symbolic-ref --quiet HEAD >/dev/null || add refs/h "$(git rev-parse HEAD)"
   [ -n "$refs" ] || exit 0
   cut -d' ' -f1 "$t/start" > "$t/not"
-  n=$(git rev-list --count $refs --not "$last" $(cat "$t/not")) || exit 2
+  n=$(git --git-dir="$o" rev-list --count $refs --not "$last" $(cat "$t/not")) || exit 2
   [ "$n" = 0 ] && exit 0
-  exec git bundle create - $refs --not "$last" $(cat "$t/not")
+  exec git --git-dir="$o" bundle create - $refs --not "$last" $(cat "$t/not")
   ;;
 *) exit 2 ;;
 esac
@@ -125,6 +139,8 @@ pub(crate) struct Bring<'a> {
 struct Report {
     tip: Option<String>,
     tags: Vec<String>,
+    /// What the box named that is no commit: skipped in the box.
+    skipped: Vec<String>,
     half_done: bool,
 }
 
@@ -201,6 +217,7 @@ impl Bring<'_> {
         brought.lines = brought.lines.iter().map(|l| visible(l, 2000)).collect();
         brought.stays = brought.stays.map(|s| visible(&s, 2000));
         self.clear_scratch();
+        self.clear_theirs();
         brought
     }
 
@@ -275,6 +292,14 @@ impl Bring<'_> {
                 "its tags are not brought in: {}",
                 names(&others.tags)
             ));
+        }
+        for name in &others.skipped {
+            let shown = name
+                .strip_prefix("refs/b/")
+                .map_or_else(|| name.clone(), |b| format!("its branch {b}"));
+            brought
+                .lines
+                .push(format!("{shown} names no commit, and was skipped"));
         }
         if let Some(path) = bundle {
             self.others_in(&path, &format, brought)?;
@@ -521,33 +546,100 @@ impl Bring<'_> {
         }
     }
 
-    /// The other branches, the stash and a detached HEAD: as branches beside its own, numbered.
+    /// The refs of ours that hold what the box gave, for this request alone: a name space of its own, so that requests that end together
+    /// take nothing of each other's.
+    fn theirs(&self) -> String {
+        format!("refs/ctxloom/theirs/{}", self.site.worker)
+    }
+
+    /// Everything in the name space of this request goes: before its bring-in, and after it, whatever came of it.
+    fn clear_theirs(&self) {
+        let project = &self.site.orchestrator_dir;
+        let Ok(listed) = self.git_text(
+            project,
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                &format!("{}/", self.theirs()),
+            ],
+        ) else {
+            return;
+        };
+        for name in listed.lines() {
+            let _ = self.git_text(project, &["update-ref", "-d", name]);
+        }
+    }
+
+    /// The next branch of ours, numbered beside the request's own, that no branch has yet: made at `id`, and said as `what`.
+    fn numbered(
+        &self,
+        id: &str,
+        what: &str,
+        number: &mut usize,
+        brought: &mut Brought,
+    ) -> Result<(), String> {
+        let project = &self.site.orchestrator_dir;
+        let ours = loop {
+            *number += 1;
+            let candidate = format!("{}-{number}", self.branch);
+            let exists = self
+                .git()
+                .run(&Invocation::new(
+                    Some(project),
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "--quiet",
+                        &format!("refs/heads/{candidate}"),
+                    ],
+                ))
+                .is_ok();
+            if !exists {
+                break candidate;
+            }
+        };
+        self.git_text(
+            project,
+            &["update-ref", &format!("refs/heads/{ours}"), id, ""],
+        )
+        .map_err(|e| format!("{what} could not be made a branch: {e}"))?;
+        brought
+            .lines
+            .push(format!("{what} came in as the branch {ours}"));
+        Ok(())
+    }
+
+    /// The other branches, every stash entry (oldest first) and a detached HEAD: as branches beside its own, numbered.
     fn others_in(&self, bundle: &Path, format: &str, brought: &mut Brought) -> Result<(), String> {
         let head = self.head_of(bundle, format)?;
         let taken: Vec<&(String, String)> = head
             .refs
             .iter()
-            .filter(|(_, n)| n == "HEAD" || n == "refs/stash" || n.starts_with("refs/heads/"))
+            .filter(|(_, n)| n == "refs/h" || n.starts_with("refs/s/") || n.starts_with("refs/b/"))
             .collect();
         if taken.is_empty() {
             return Ok(());
         }
-        let theirs = "refs/ctxloom/theirs";
+        let theirs = self.theirs();
+        self.clear_theirs();
         let mut specs: Vec<(String, String)> = Vec::new();
-        if taken.iter().any(|(_, n)| n == "HEAD") {
-            specs.push(("HEAD".to_owned(), format!("{theirs}/HEAD")));
+        if taken.iter().any(|(_, n)| n == "refs/h") {
+            specs.push(("refs/h".to_owned(), format!("{theirs}/h")));
         }
-        if taken.iter().any(|(_, n)| n == "refs/stash") {
-            specs.push(("refs/stash".to_owned(), format!("{theirs}/stash")));
+        if taken.iter().any(|(_, n)| n.starts_with("refs/s/")) {
+            specs.push(("refs/s/*".to_owned(), format!("{theirs}/s/*")));
         }
-        if taken.iter().any(|(_, n)| n.starts_with("refs/heads/")) {
-            specs.push(("refs/heads/*".to_owned(), format!("{theirs}/heads/*")));
+        if taken.iter().any(|(_, n)| n.starts_with("refs/b/")) {
+            specs.push(("refs/b/*".to_owned(), format!("{theirs}/b/*")));
         }
         let refs: Vec<(&str, &str)> = specs
             .iter()
             .map(|(a, b)| (a.as_str(), b.as_str()))
             .collect();
-        let called: Vec<String> = taken.iter().map(|(_, n)| n.clone()).collect();
+        let called: Vec<String> = taken
+            .iter()
+            .map(|(_, n)| n.trim_start_matches("refs/b/").to_owned())
+            .collect();
         if let Err(why) = self.take_in(bundle, format, "others", &refs) {
             brought.lines.push(format!(
                 "these of its repository could not be brought in: {}",
@@ -558,12 +650,22 @@ impl Bring<'_> {
         let project = &self.site.orchestrator_dir;
         let listed = self.git_text(
             project,
-            &[
-                "for-each-ref",
-                "--format=%(objectname) %(refname)",
-                &format!("{theirs}/"),
-            ],
+            &["for-each-ref", "--format=%(refname)", &format!("{theirs}/")],
         )?;
+        // Branches first, then the stash (oldest first, as the box numbered it), then the commit that HEAD alone is on.
+        let mut all: Vec<(u8, &str)> = listed
+            .lines()
+            .filter_map(|line| {
+                let rest = line.strip_prefix(&format!("{theirs}/"))?;
+                let kind = match rest.split('/').next()? {
+                    "b" => 0,
+                    "s" => 1,
+                    _ => 2,
+                };
+                Some((kind, line))
+            })
+            .collect();
+        all.sort();
         // What a bring-in that was killed and is made again has brought in already is not brought in twice.
         let known = self
             .git_text(
@@ -577,60 +679,41 @@ impl Bring<'_> {
             .unwrap_or_default();
         let known: Vec<&str> = known.lines().collect();
         let mut number = 1usize;
-        for (index, line) in listed.lines().enumerate() {
-            let Some((id, name)) = line.split_once(' ') else {
-                continue;
-            };
+        let total = all.len();
+        for (index, (_, name)) in all.into_iter().enumerate() {
             if index >= OTHERS_MAX {
-                brought.lines.push(format!(
-                    "{} more were not brought in",
-                    listed.lines().count() - OTHERS_MAX
+                return Err(format!(
+                    "{} more of its branches and stash entries were not brought in: {OTHERS_MAX} at most come in at once",
+                    total - OTHERS_MAX
                 ));
-                break;
             }
-            let what = match name.strip_prefix(&format!("{theirs}/")) {
-                Some("HEAD") => "the commit that its HEAD was on".to_owned(),
-                Some("stash") => "its stash entry".to_owned(),
-                Some(heads) => format!("its branch {}", heads.trim_start_matches("heads/")),
-                None => continue,
+            let rest = name.strip_prefix(&format!("{theirs}/")).unwrap_or(name);
+            let what = match rest.split_once('/') {
+                Some(("b", branch)) => format!("its branch {branch}"),
+                Some(("s", n)) => {
+                    format!("its stash entry {}", n.parse::<u32>().map_or(0, |n| n + 1))
+                }
+                _ => "the commit that its HEAD was on".to_owned(),
             };
-            if known.contains(&id) {
+            // A ref that names no commit is named and skipped: it blocks none of the others.
+            let Ok(id) = self.git_text(
+                project,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{name}^{{commit}}"),
+                ],
+            ) else {
+                brought
+                    .lines
+                    .push(format!("{what} names no commit, and was skipped"));
+                continue;
+            };
+            if known.contains(&id.as_str()) {
                 continue;
             }
-            // The next number that no branch has.
-            let ours = loop {
-                number += 1;
-                let candidate = format!("{}-{number}", self.branch);
-                let exists = self
-                    .git()
-                    .run(&Invocation::new(
-                        Some(project),
-                        &[
-                            "rev-parse",
-                            "--verify",
-                            "--quiet",
-                            &format!("refs/heads/{candidate}"),
-                        ],
-                    ))
-                    .is_ok();
-                if !exists {
-                    break candidate;
-                }
-            };
-            self.git_text(
-                project,
-                &["update-ref", &format!("refs/heads/{ours}"), id, ""],
-            )
-            .map_err(|e| format!("{what} could not be made a branch: {e}"))?;
-            brought
-                .lines
-                .push(format!("{what} came in as the branch {ours}"));
-        }
-        // The throwaway refs go: the branches keep what they name.
-        for line in listed.lines() {
-            if let Some((_, name)) = line.split_once(' ') {
-                let _ = self.git_text(project, &["update-ref", "-d", name]);
-            }
+            self.numbered(&id, &what, &mut number, brought)?;
         }
         Ok(())
     }
@@ -700,6 +783,8 @@ fn report_of(stderr: &str) -> Report {
             report.half_done = true;
         } else if let Some(tag) = said.strip_prefix("tag ") {
             report.tags.push(tag.to_owned());
+        } else if let Some(name) = said.strip_prefix("skip ") {
+            report.skipped.push(name.to_owned());
         }
     }
     report

@@ -363,7 +363,7 @@ fn damage_in_another_branch_does_not_hold_up_its_own() {
     let out = Command::new("sh")
         .args([
             "-c",
-            "git bundle create - refs/heads/try-two --not refs/heads/main",
+            "git update-ref refs/b/try-two refs/heads/try-two && git bundle create - refs/b/try-two --not refs/heads/main",
         ])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -1344,4 +1344,215 @@ fn real_an_image_that_is_gone_keeps_the_repository_until_it_is_there_again() {
         "the repository has gone"
     );
     assert_eq!(real_boxes_left(&images, "leaf-real-g"), "");
+}
+
+// ---- the mends after the third outside read
+
+/// A second request in the same project, as a tree of its own: the worker's name, the tree, and what it commits inside.
+struct Other {
+    tree: OneOffTree,
+    site: tree_ports::WorkerSite,
+}
+
+impl Rig {
+    fn other(&self, worker: &str) -> Other {
+        let site = tree_ports::WorkerSite {
+            worker: worker.to_owned(),
+            ..self.site()
+        };
+        let tree = OneOffTree::make(&self.w.trees, &self.w.fs, &self.w.git, &site).unwrap();
+        Other { tree, site }
+    }
+
+    fn bring_other(&self, other: &Other, owner: &str) -> Brought {
+        Bring {
+            fs: &self.w.fs,
+            git: &self.w.git,
+            runtime: &*self.fake,
+            image: "sha256:image",
+            owner,
+            site: &other.site,
+            repository: other.tree.repository(),
+            folder: other.tree.folder(),
+            branch: other.tree.branch(),
+            base: other.tree.base(),
+            limits: Limits::default(),
+        }
+        .run()
+    }
+}
+
+impl Other {
+    fn inside(&self, rig: &Rig, args: &[&str]) -> String {
+        rig.w.inside(&self.tree, args)
+    }
+
+    /// A branch `fix` with a commit of `what`, and two stash entries, in its repository.
+    fn work(&self, rig: &Rig, what: &str) {
+        self.inside(rig, &["branch", "fix", "main"]);
+        self.inside(rig, &["switch", "-q", "fix"]);
+        rig.w
+            .put(&self.tree.folder().join(format!("{what}.txt")), what);
+        self.inside(rig, &["add", "-A"]);
+        self.inside(rig, &["commit", "-q", "-m", what]);
+        for n in 1..=2 {
+            rig.w.put(
+                &self.tree.folder().join(format!("{what}-stash{n}.txt")),
+                what,
+            );
+            self.inside(rig, &["add", "-A"]);
+            self.inside(rig, &["stash", "-q"]);
+        }
+        self.inside(rig, &["switch", "-q", self.tree.branch()]);
+    }
+}
+
+fn subjects(rig: &Rig, prefix: &str) -> Vec<String> {
+    rig.project_git(&[
+        "branch",
+        "--list",
+        &format!("{prefix}*"),
+        "--format=%(refname:short)",
+    ])
+    .lines()
+    .map(|b| rig.project_git(&["log", "-1", "--format=%s", b]))
+    .collect()
+}
+
+/// Two requests that end together, each with a branch `fix` and two stash entries, take nothing of each other's, and a ref that another
+/// request's bring-in left mid-way is neither taken nor deleted.
+#[test]
+fn two_requests_that_end_together_each_bring_in_their_own_and_nothing_of_the_others() {
+    let rig = rig(&[]);
+    let one = Other {
+        tree: OneOffTree::make(
+            &rig.w.trees,
+            &rig.w.fs,
+            &rig.w.git,
+            &tree_ports::WorkerSite {
+                worker: "calm-heron".to_owned(),
+                ..rig.site()
+            },
+        )
+        .unwrap(),
+        site: tree_ports::WorkerSite {
+            worker: "calm-heron".to_owned(),
+            ..rig.site()
+        },
+    };
+    let mine = Other {
+        tree: OneOffTree::make(
+            &rig.w.trees,
+            &rig.w.fs,
+            &rig.w.git,
+            &tree_ports::WorkerSite {
+                worker: "brisk-moth".to_owned(),
+                ..rig.site()
+            },
+        )
+        .unwrap(),
+        site: tree_ports::WorkerSite {
+            worker: "brisk-moth".to_owned(),
+            ..rig.site()
+        },
+    };
+    one.work(&rig, "aaa");
+    mine.work(&rig, "bbb");
+    let main = rig.project_git(&["rev-parse", "main"]);
+    rig.project_git(&["update-ref", "refs/ctxloom/theirs/heads/foreign", &main]);
+    let (first, second) = std::thread::scope(|s| {
+        let a = s.spawn(|| rig.bring_other(&one, "oa"));
+        let b = s.spawn(|| rig.bring_other(&mine, "ob"));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert_eq!(first.stays, None, "{first:?}");
+    assert_eq!(second.stays, None, "{second:?}");
+    let mut a = subjects(&rig, "ctxloom/calm-heron-");
+    let mut b = subjects(&rig, "ctxloom/brisk-moth-");
+    a.sort();
+    b.sort();
+    // The branch and the two stash entries each (a stash entry's subject is git's own words, and holds the commit's).
+    assert_eq!(a.len(), 3, "{a:?}");
+    assert_eq!(b.len(), 3, "{b:?}");
+    assert!(a.iter().all(|s| !s.contains("bbb")), "{a:?}");
+    assert!(b.iter().all(|s| !s.contains("aaa")), "{b:?}");
+    // The ref of another is as it was; what ours made is gone.
+    assert_eq!(
+        rig.project_git(&[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/ctxloom/theirs/"
+        ]),
+        "refs/ctxloom/theirs/heads/foreign"
+    );
+    assert_eq!(
+        rig.project_git(&["branch", "--list", "ctxloom/*foreign*"]),
+        ""
+    );
+}
+
+/// Every stash entry comes along, numbered, oldest first; a branch that points at an annotated tag is brought as the commit it peels to;
+/// one that points at no commit is named and skipped, and does not block the ones after it.
+#[test]
+fn every_stash_entry_comes_oldest_first_and_a_branch_on_a_tag_or_a_tree_blocks_none() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    for n in 1..=3 {
+        rig.w.put(
+            &rig.tree.folder().join(format!("s{n}.txt")),
+            &format!("s{n}"),
+        );
+        rig.inside(&["add", "-A"]);
+        rig.inside(&["stash", "-q"]);
+    }
+    rig.inside(&["tag", "-a", "-m", "note", "annotated", "main"]);
+    let tag = rig.inside(&["rev-parse", "annotated"]);
+    let tree_id = rig.inside(&["rev-parse", "main^{tree}"]);
+    let heads = rig.tree.repository().path().join("refs/heads");
+    rig.w.put(&heads.join("aaa-on-a-tag"), &format!("{tag}\n"));
+    rig.w
+        .put(&heads.join("bbb-on-a-tree"), &format!("{tree_id}\n"));
+    rig.inside(&["branch", "zzz-last", "main"]);
+    let brought = rig.bring();
+    assert_eq!(brought.stays, None, "{brought:?}");
+    let said = said(&brought);
+    assert!(
+        said.contains("bbb-on-a-tree") && said.contains("skipped"),
+        "{said}"
+    );
+    let branches = rig.project_git(&[
+        "branch",
+        "--list",
+        "ctxloom/swift-otter-*",
+        "--format=%(refname:short)",
+    ]);
+    // A tag's commit (main) is nothing new: the branch on it and the last branch carry nothing beyond the project's own, so only the
+    // stash entries, in the order that they were made, are new.
+    let stashed: Vec<String> = branches
+        .lines()
+        .map(|b| rig.project_git(&["show", "--stat", "--format=%s", b]))
+        .filter(|t| t.contains("s1.txt") || t.contains("s2.txt") || t.contains("s3.txt"))
+        .collect();
+    assert_eq!(stashed.len(), 3, "{branches}\n{said}");
+    for (n, text) in stashed.iter().enumerate() {
+        assert!(text.contains(&format!("s{}.txt", n + 1)), "{n}: {text}");
+    }
+}
+
+/// More than a hundred other branches: a hundred come, the rest is not deleted, the repository stays and says so.
+#[test]
+fn more_than_a_hundred_other_branches_keep_the_repository_and_say_so() {
+    let rig = rig(&[]);
+    rig.commit("c1");
+    // Each has a commit of its own, so that each is new.
+    for n in 0..103 {
+        rig.inside(&["switch", "-q", "-c", &format!("many-{n:03}"), "main"]);
+        rig.commit(&format!("f{n}"));
+    }
+    let brought = rig.bring();
+    let why = brought.stays.clone().unwrap_or_default();
+    assert!(
+        why.contains("not brought in") || why.contains("more"),
+        "{brought:?}"
+    );
 }

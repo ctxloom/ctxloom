@@ -333,6 +333,10 @@ impl Rig {
             .record_prepared(root())
             .servers(vec![])
             .differs(vec![])
+            .from_conversation(false)
+            .from_start(vec![])
+            .by_hooks(vec![])
+            .gone(vec![])
             .send_with(angzarr_embedded::SendOptions::new("prepared").within(LIMIT))
             .await
             .expect("prepared");

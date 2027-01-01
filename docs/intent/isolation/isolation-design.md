@@ -53,7 +53,8 @@ A **one-off request in a container**, with Claude Code and podman: `ctxloom run 
 
 **The first layer has**
 - the check before a start, and the steps under "A one-off request in a container"
-- the worktree, version control's directory and the protected files, as told below
+- the worktree, the agent's own repository and the protected files, as told below
+- what the agent committed, brought into the project at the end, and after a crash at the next start
 - a fresh home that goes afterwards, the person's own Claude plugins, a token, the name for commits
 - the registered companions that the person has not left out for the role: their programs, their hooks and servers, and what they ask for
 - the closed network with smokescreen, and the whole internet through it
@@ -88,7 +89,7 @@ It does not have ports, a list of sites, docker, opencode, an ask for a change o
 ## What an agent in a container has
 | What | How | Why |
 |---|---|---|
-| **Its worktree** | read and write: a directory of its own with a branch of its own, made by ctxloom (see "The worktree"). Version control's directory beside it is read-only as a whole, but where commits go | it is what the agent is there for |
+| **Its worktree** | read and write: a directory of its own with a branch of its own, made by ctxloom (see "The worktree"). It commits into a repository of its own; the project's version control beside it is read-only as a whole (see "Version control") | it is what the agent is there for |
 | **The project's protected files** (below) | read-only | they make programs run outside the container |
 | **A home** | fresh, written by ctxloom for each run. A worker's conversation and memory stay from run to run; the adapter of the agent's program names the places. A one-off request keeps neither | a session can be resumed, and nothing else that was planted there reaches the next run |
 | **A directory for downloaded packages** | read and write: one for each worker, kept from start to start, gone when the worker is closed. The user's own settings, for a project, can put a directory of hers in its place, read-only unless the entry says "write". The role's variables point the tools at it, such as `CARGO_HOME` where the image keeps that in the read-only system; ctxloom knows no tool | without it every start fetches everything again; one shared by several workers could be used to plant something for another |
@@ -107,6 +108,8 @@ It does not have ports, a list of sites, docker, opencode, an ask for a change o
 It has nothing else of the machine: not the user's home, other projects, ctxloom's records and keys, or the container runtime, which would be as good
 as an administrator's account. The agent has no right of an administrator, in the container too, and its files belong to the user. A runtime may still call it
 the administrator inside: docker without administrator's rights does, where that name stands for the user outside; podman makes it an ordinary user.
+
+**What the wall does not protect from:** a fault in the machine's kernel, which every container shares. Through one an agent could get out. Accepted by the owner.
 
 The user may add any directory: the whole home, with the program's login files and the user's keys in it, and a parent of the project, which holds the
 directory that the person works in with its protected files. Everything is allowed, and each start warns, naming what the entry opens. ctxloom's own
@@ -138,7 +141,7 @@ Otherwise the agent could have ctxloom fetch a secret for it.
 |---|---|
 | `.ctxloom` | ctxloom |
 | `.mcp.json`, `.claude/`, `opencode.json`, `opencode.jsonc`, `tui.json`, `tui.jsonc`, `.opencode/` `[inferred: the list]` | every assistant that has an adapter, whichever one runs in the container |
-| version control's own directory (`.git`), all of it but what a commit needs to write; and the file `.git` of a worktree | git |
+| the project's version control directory (`.git`), all of it; and the file `.git` of a worktree | git |
 
 A protected file that does not exist yet cannot be made either: an empty read-only stand-in lies in its place, which ctxloom clears away when no
 container uses it, and keeps out of version control inside (see "What follows"). The directories of the assistants' settings (`.claude`, `.opencode`) are
@@ -147,23 +150,60 @@ one with a hook of its own. opencode writes a `.gitignore` into each `.opencode`
 read-only `.opencode`; it starts when the file is there). So the read-only `.opencode`, the project's own or the stand-in, always has that file `[inferred: how]`. Users and permissions do not help there: the agent runs as the user, and an owner may rename. Instruction files such as
 `CLAUDE.md` stay writable.
 
-### Version control's directory
-Version control's directory is mounted read-only **as a whole**, and in it only `objects`, `refs` and `logs` are writable. For a worktree, its own directory
-under `worktrees` is writable too, except the files `commondir`, `gitdir` and `config.worktree` and the directory `modules`; and the worktree's `.git` file is read-only. Tried
-in rootless podman, in a worktree: adding, committing, amending, switching, stashing, merging, rebasing, resetting, tagging and fetching work.
-Configuration, hooks and `commondir` stay closed, also while `git config`, `git gc` and `git pack-refs` run outside meanwhile. This replaces mounting
-the directory onto itself: a read-only directory cannot be renamed, whatever is written to it outside, and no list of git's inner files has to be kept
-current.
+### Version control
+**An agent in a container has a repository of its own.** The project's version control directory is mounted read-only **as a whole**, without an exception. Git outside never runs in what the agent wrote
+there; its work comes into the project only as a stream that is checked. That is git's own rule for a repository that somebody else wrote: it "must be re-cloned through the transport layer rather than trusted in
+place" (gitsecurityboundary(7)). Docker's sandboxes have the same shape in their clone mode.
 
-- **`config.worktree`.** Git reads the worktree's own configuration file only when `extensions.worktreeConfig` is on. A person's `git sparse-checkout
-  init` turns it on, and then git reads a command to run (`core.fsmonitor`) from that file; checked with git 2.47.3. The file is therefore protected like
-  the rest, with an empty stand-in when there is none (git takes an empty file). Cost: commands that write it, such as `git sparse-checkout`, fail inside.
-- **Fails inside:** `git branch -D`, `git gc`, `git pack-refs`, and adding a worktree. ctxloom or the person does that outside. So do
-  commands that write version control's configuration, such as adding a remote or `git push -u`; renaming a branch (`git branch -m`) fails half done
-  `[inferred]`. `git init` at the worktree's root and removing its `.git` fail too. An agent is told this at its launch.
-- **Still possible inside:** a misled agent can move a branch to another commit, remove a branch's name by deleting its file in `refs`, drop a stash entry, and
-  damage `objects` and `logs`, which it has to write. What was never pushed anywhere else is then lost. Accepted; see the decisions.
-- **Submodules** keep their own repository in a directory `modules`, in version control's directory or in the worktree's own directory there. Both are read-only, so a commit in a submodule fails inside.
+| Where | What | Inside | Outside |
+|---|---|---|---|
+| `project/.git` | the person's | read-only | as always |
+| `trees/swift-otter/` | a real worktree of the project | read and write | the person looks at it with git as at any worktree |
+| `trees/swift-otter/.git` | the file that names the repository | read-only, and another file lies over it, which names the agent's own | names the project's |
+| `boxes/swift-otter/repository` | the agent's own | read and write | **no git ever runs in it** |
+| `refs/ctxloom/in/swift-otter` | in the project: the last commit brought in | read-only | ctxloom's |
+
+- **It is small.** It holds no copy of the project's history but borrows it from the project. Making it took 17 ms beside the worktree's 1.5 s, and 2 MB at most, in a project of 490 MB; a full clone took 11 s and as much disk as the project.
+- **It behaves like the project.** It takes the project's configuration, hooks and lists of ignored files `[inferred: the list that the person keeps in version control's directory too]`, and the person's name and e-mail address. Branches and tags are there under their own names, as
+  they were at the start. Later ones come with `git fetch project`. The person's stash is not listed, but what it holds can be read.
+- **Works inside** (tried with git 2.47.3 in rootless podman): status, diff, log, adding, committing, stashing, tagging, resetting, `git branch -D`, `git gc`, `git config` and adding a worktree. Not tried yet: switching, merging and rebasing.
+- **Fails inside:** whatever writes to the project's version control, and replacing or removing the worktree's `.git`. The agent is told at its launch that its commits lie in a repository of its own and how it gets later branches `[inferred]`.
+- **Other kinds of project:** shallow ones, ones with SHA-256 and ones with reftable work. A project that itself borrows from another one needs that directory as well, read-only; if it cannot be mounted, the start is refused.
+
+**How its work comes into the project.** One act, "bring in", the same for a living container, an ended one and after a crash:
+1. A **second container** of the same image, without a network, a worktree or a token, has the agent's repository read-only. It writes a bundle of the new commits to its output, and says where the agent's branch stands, so that a branch that was moved back is known too `[inferred]`.
+2. ctxloom reads that into a file of its own, with a limit of size and of time. Only a plain bundle is taken, by its first line.
+3. **Quarantine.** It is fetched, with all of git's checks on, into an empty throwaway repository of ctxloom's. Only from there does it go into the project, as `refs/ctxloom/in/swift-otter`. What does not pass leaves nothing in the project.
+4. The branch `ctxloom/swift-otter` is moved there from where it stood, and the worktree outside then shows just what is not committed.
+
+The agent's own branch goes first and alone, so that damage elsewhere does not hold it up. Then come the rest, in a second bundle:
+- **Other new branches, a last commit that is on no branch, and stash entries** come as `ctxloom/swift-otter-2` and so on. The names that the agent gave them are only said. **Tags** are only named.
+- **A history that does not come from the commit it started at** is brought in, and ctxloom says so.
+
+**What cannot be brought in stays.** If the image is gone, the runtime does not answer, a check refuses it or the time is up, the agent's repository stays where it is and is named, with the reason, and the next start tries again. ctxloom never deletes
+it then, and never has git read it outside. It lies in ctxloom's own directory, away from the worktrees, and no message tells the person to work in it: git run there would run what the agent configured. After a bring-in that succeeded, a one-off request's goes; a worker's stays until its close.
+
+**When.**
+
+| Moment | Why | From |
+|---|---|---|
+| at the end of the agent's work, and after a crash | nothing that was committed is lost | the first layer |
+| at the end of each turn | the person sees the commits | the second |
+| before a message of its leaves | whoever reads it finds the commits that it speaks of | the second |
+| before a child of its starts | the child starts at the commit that the agent is on | the second, for a child in a container that starts others |
+
+- **The command or the worker's runner brings in,** since it has the container. After a crash the next start does it for a one-off request, and for a worker the runner that settles the lost run; the old container has to be shown to be gone first. For one worker there is one at a time.
+- **Open, for the children's layer:** which step stands between the word and the bring-in. A message leaves by MessageSent, and an answer by TurnEnded; the work has to be in before. Recommended `[inferred]`: the runner brings in first and only then reports the turn's end or the message, or
+  passes on the call that opens a child. No event is needed for it, since nobody decides anything by it, and a repeat changes nothing. If it fails, the message leaves all the same and says that the commits are not there.
+- **A spawning agent in a container** sees a child's new commits after a `git fetch project` in its own container, which its runner runs before it hands over the child's message. One on the machine sees them at once.
+
+**What it costs.** Accepted by the owner on 31 December:
+- Commits are in the project when they are brought in, and no longer the moment they are made. The files of the worktree are seen live, as before.
+- What was *staged* shows outside as merely changed. A rebase that was half done cannot be continued outside; the end says that there was one.
+- **Tidying up outside can take what the agent still uses.** The agent borrows, so `git gc --prune=now` in the project could remove a commit that nothing there names any more. ctxloom keeps its `refs/ctxloom/in/` until no container that may use it lives. What remains: the person deletes
+  a branch of her own that an agent uses and prunes at once; by itself git waits two weeks.
+
+**Still possible inside:** a misled agent can spoil its own repository and its own branch, and nothing else: no other branch, no stash entry of the person's and nothing that the project keeps. What remains outside is git's own reading of a bundle, as with a fetch from a stranger's server.
 
 What follows from the protected files:
 - Changing to a branch, or merging one, in which a protected file differs fails inside. The person does that outside.
@@ -177,7 +217,7 @@ What follows from the protected files:
   moving it over the old, Linux drops the mount and the running container can write the file. This is rare now: nobody outside works in the agent's
   worktree, and version control's directory is mounted whole. Accepted `[inferred]`, with no restart.
 - Version control keeps the person's own files too. A stand-in that lies in place of a missing protected file would be taken by `git add -A`, so ctxloom
-  excludes the stand-ins from version control inside that container. A real new file of that name has to come by an ask.
+  excludes the stand-ins in the agent's own repository. A real new file of that name has to come by an ask.
 
 ### Repositories inside the project
 An agent can make a repository in a subdirectory, with a configuration and hooks of its own, and `git status` outside would run what stands there.
@@ -212,16 +252,16 @@ Everything else that the command says goes to standard error; the runner's techn
 1. **Check.** Before anything is made: the container runtime, the image, the proxy's program, the token, which is taken from the command's environment as on the host, and the role itself. Everything that is missing is
    named at once, with what to do. Nothing is built or fetched; at a terminal the build of the image is offered.
 2. **Read.** The role, the library and the trust are those of the directory where the person is, not of the worktree. The companions are asked there.
-3. **Make.** The session and the run, as on the host; then the worktree from the last commit, the closed network and the proxy.
+3. **Make.** The session and the run, as on the host; then the worktree from the last commit, the agent's own repository, the closed network and the proxy.
 4. **Start.** The agent's program starts in the container, with the guidance in its system prompt and the request on its input, as on the host. The program's settings hold the
    role's permissions.
 5. **Work.** In the first layer nobody is asked: what the permissions do not allow is declined at once. A role with its prompts off needs no leave in a container.
-6. **End.** The answer goes out. Container, proxy, network and home go. The worktree goes, and its branch with it, if nothing changed in it and nothing was
+6. **End.** The answer goes out. Container, proxy, network and home go. What the agent committed is brought in (see "Version control"), and its repository goes. The worktree goes, and its branch with it, if nothing changed in it and nothing was
    committed; else both stay, and the command names the branch and the directory. A file that version control ignores counts as at a worker's close (Workers): a small one outside the
    build directories is a change; build output and larger ones are not.
 
-Closing the command or pressing Ctrl-C ends the container, by its name. What a killed command left is cleared by the next start, which finds it by ctxloom's label;
-what was committed stays.
+Closing the command or pressing Ctrl-C ends the container, by its name. What a killed command left is cleared by the next start, which finds it by ctxloom's label,
+and brings in what was committed.
 
 ## A person's own worker in a container
 `ctxloom run planner` is the runner, as it is on the host. The person sees the agent's screen and nothing of the container.
@@ -245,12 +285,11 @@ worktree.
 Nothing is needed in the container for it. The agent uses ctxloom's tool; the call goes to its runner and on to the daemon, which starts the child's
 runner **outside**. The child gets a container of its own, beside its spawning worker's and not within it.
 
-- A spawning worker in a container sees the child's branch, because both share version control, but not the child's directory. It merges its children's
+- A spawning worker in a container sees the child's branch in the project's version control, once it is brought in and fetched, but not the child's directory. It merges its children's
   branches in its own worktree, and the person takes the result from the spawning worker's branch.
 - A child may not be less contained than its spawning worker without the person's yes. Less contained means for now: on the host. A
   child in a container that reaches more than its spawning worker needs no yes.
-- A child's directory does not exist inside its spawning worker's container, so git there would take the child's worktree for a leftover (`git worktree
-  prune`). Version control's directory is read-only there, so that command reports an error and clears away nothing (tried with git 2.47.3); no lock is needed for it.
+- Tidying up inside (`git worktree prune`) touches no child's worktree: the agent's own repository knows none, and the project's is read-only.
 
 ### A child on the host
 An agent on the host is not contained, and an agent in a container that starts one is asked about it, with the person's yes for that child.
@@ -262,10 +301,10 @@ An agent on the host is not contained, and an agent in a container that starts o
 
 ## The worktree
 Every agent in a container works in a worktree, orchestrators and the person's own workers too, on a branch of its own that starts at the last commit (a
-child's: at the commit its spawning worker is on). It has that worktree and version control's directory with all branches, as above. It does not have the directory
+child's: at the commit its spawning worker is on). It has that worktree, a repository of its own and the project's version control to read, with all branches, as above. It does not have the directory
 that the person works in, so files that were never handed to version control stay out of its reach. What was once staged or stashed is **in** version
-control, and the agent can read it. Where a worktree starts and what becomes of it is in WORKER-TREE-001 and -002; ctxloom makes it outside, since adding a
-worktree fails inside. The worktree of a one-off request starts at the last commit, and what becomes of it is told above.
+control, and the agent can read it. Where a worktree starts and what becomes of it is in WORKER-TREE-001 and -002; ctxloom makes it outside, as a
+worktree of the project's. The worktree of a one-off request starts at the last commit, and what becomes of it is told above.
 
 A role that says "same directory" (Workers says from when it can) gives a contained child its spawning worker's worktree, which the two then share. A project without version control, or
 without a commit, allows no worktree at all: the start in a container is refused, and the refusal names the commands that make a repository and a first
@@ -305,8 +344,8 @@ prove nothing about that refusal. A name that changes where it points, and a cha
 - **What does not work inside:** programs that know no proxy, and looking up names by themselves. git over ssh needs a helper. Programs on Node are told of the proxy by a
   variable of their own, which ctxloom sets.
 - **A start does not attack the wall.** It checks that what it needs is there, and ctxloom has no command that tries the wall. That the wall holds is shown by ctxloom's own tests, against a
-  container started as for any run: private addresses, the machine's services, other containers, and writing to the protected files, to version control's configuration and
-  hooks and to the directories of submodules.
+  container started as for any run: private addresses, the machine's services, other containers, and writing to the protected files and anywhere in the
+  project's version control directory.
 - **It all goes together.** Proxy and networks are made and removed with the run, and carry its label, by which the runner that settles a lost run finds what a dead one left and
   removes it. While the runtime does not answer, nothing is started.
 - **A proxy that dies is started again**, and the run goes on. Until it is there the agent reaches nothing. How the agent's program gets on meanwhile, and whether it connects again, is its own
@@ -369,8 +408,8 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | A child whose permission prompts are off, outside a container | Refused, unless a setting allows it; the setting is off by default, and each such start says so. **Only until containers are there**; the moment is asked again | Refused always; allowed always | Without containers a child could do little by itself at night. Accepted: an exception to the goal, which has to go again |
 | When a role's prompts are off, for a program that allows by default | When a shell command or an edit that the role does not name would run without asking | Only when the role says so in a word | A role that says nothing would act unasked (Agents) |
 | A role that allows a whole tool, such as all of Bash, on the host | Left to the role, without a notice | Refused like prompts that are off; a notice at the start | It is the program's own setting, and the person writes the role. Accepted: the setting for prompts protects less than its name says |
-| How much of the project an agent in a container may change | Nearly everything in its worktree; not `.ctxloom`, the assistants' settings, and version control's directory, which is read-only but for `objects`, `refs`, `logs` and the worktree's own directory in it | A clone for each container, whose branch ctxloom fetches; the project's own directory, with `.git` mounted onto itself | The project is what the agent is there for. Accepted: a misled agent can still move a branch, remove its name, drop a stash entry or damage objects and logs, and what was never pushed is then lost; `git branch -D`, `git gc`, `git pack-refs` and adding a worktree fail inside |
-| What an agent in a container sees of the project | Its worktree, and the project's version control as above | The directory the person works in as well, read-only | Uncommitted work and ignored files, such as secrets, stay outside. Accepted: something it needs that is not in version control has to be added in the settings |
+| How much of the project an agent in a container may change | Nearly everything in its worktree; not `.ctxloom`, the assistants' settings, and the project's version control directory, which is read-only as a whole | The project's own directory, with `.git` mounted onto itself; version control's directory with `objects`, `refs` and `logs` writable | The project is what the agent is there for. A misled agent can spoil its own branch and nothing else that the project keeps |
+| What an agent in a container sees of the project | Its worktree, and the project's version control, to read | The directory the person works in as well, read-only | Uncommitted work and ignored files, such as secrets, stay outside. Accepted: something it needs that is not in version control has to be added in the settings |
 | How the agent's program logs in inside a container | With a token made for it, from the daemon's environment; without one the start is refused, saying how to make it | The program's login file, read-only; a proxy that puts the login in outside | The file holds more than a token, and a login that cannot be renewed ends a long run. Such a proxy has to open the encrypted traffic. Accepted: one step to set up, and the agent can read the token and send it away |
 | Which token goes in | The person's choice for each role, the plan's token by default; the start says which | API keys only; the plan's token only | An API key can have a limit in money, and the plan is paid for already. Accepted: whoever takes the plan's token can use the plan until it is withdrawn |
 | A role that does not say where its agent runs | Refused, naming both places | A container; the host, as today | Neither place is chosen by accident. Accepted: a role without the entry has to be edited once |
@@ -382,11 +421,16 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | A child whose image is missing | It stays, not started, with its task; the user and the spawning agent are told what is missing and how to mend it. The owner, 30 December | The child is closed again | Nothing is given twice. Accepted: a child that cannot run stands in the list until somebody acts |
 | Downloaded packages | A directory for each worker; the user can put her own in its place. The owner, 30 December | One for each project; the user's own, read-only; none | No worker can plant a package for another. Accepted: each worker's first start fetches everything, and the disk fills with the number of workers |
 | An image that is older than ctxloom | Used, and the start says so | Refused | An upgrade in the evening must not cost the night. Accepted: agents may run an older program for a while |
-| How the directories of protected files are kept in place | The assistants' directories mounted onto themselves; version control's directory mounted read-only as a whole, with `objects`, `refs` and `logs` writable, and for a worktree its own directory in it writable but for `commondir`, `gitdir`, `config.worktree` and `modules`, and the worktree's `.git` file read-only | `.git` mounted onto itself; accepting that they can be renamed; other users and permissions | A read-only directory cannot be renamed, whatever is written to it outside, and no list of git's inner files has to be followed. Tried in rootless podman, also while `git config`, `git gc` and `git pack-refs` ran outside. Accepted: `git init` and removing `.git` fail inside, commits in a submodule too, and empty stand-ins can show for a while |
-| The worktree's own configuration file, `config.worktree` | Protected like the rest, with an empty stand-in when there is none | Left writable, since git reads it only when `extensions.worktreeConfig` is on | A person's `git sparse-checkout init` turns the extension on, and git then runs a command that the file names. Accepted: commands that write it fail inside |
+| How the directories of protected files are kept in place | The assistants' directories mounted onto themselves; the project's version control directory mounted read-only as a whole, and the worktree's `.git` file read-only | `.git` mounted onto itself; accepting that they can be renamed; other users and permissions | A read-only directory cannot be renamed, whatever is written to it outside, and no list of git's inner files has to be followed. Accepted: empty stand-ins for the assistants' files can show for a while |
+| Where an agent in a container commits | Into a repository of its own that borrows the project's history, beside a real worktree of the project. Git outside never runs in it | The project's version control, shared, with `objects`, `refs` and `logs` writable; a full clone | The owner, 31 December: "Yes, build it this way". What a shared directory lets an agent plant for git outside is an open list, and each look for it was one more hole; git's own rule is not to trust such a repository in place, and Docker's sandboxes do the same. The worktree stays the project's, so uncommitted work is seen live. Against the full clone: 11 s and the project's size again. Accepted: commits come later, staged work shows as changed, and `git gc --prune=now` outside can take what an agent borrows |
+| How its work comes into the project | A second container without a network writes a bundle; git checks it in a throwaway repository, and only what passes goes into the project | Git outside reading the agent's repository; a fetch straight into the project; a program that looks for planted things | What the agent wrote is read as one stream by git's own means. Hosts of repositories check what comes in likewise, and keep a push apart until it is checked. A refused fetch can leave pieces in the project, hence the throwaway one. Accepted: about a second more at each bring-in in a big project |
+| When its work comes into the project | At the end of a turn, before a message of its leaves, before a child of its starts, and at its end or after a crash | At each commit | Whoever reads its word finds the commits. Accepted: a commit is not seen the moment it is made |
+| What else the agent made in version control | Other branches and stash entries come along as `ctxloom/NAME-2` and so on, and their own names are said; tags are only named | Only its own branch | The owner, 31 December: "Branches and stashes come along". Nothing that it kept is lost, and it puts no name of its choice into the project |
+| A history that does not come from the commit it started at | Brought in, and ctxloom says so | Left in the agent's repository | Nothing is lost, and the person looks before she merges |
+| What cannot be brought in | The agent's repository stays and is named, and the next start tries again | Deleted; opened by git outside all the same | Nothing that was committed is lost, and nothing unchecked comes in. Accepted: it takes up disk until it is dealt with |
 | A project without version control, or without a commit | The start in a container is refused, naming the commands that make a repository and a first commit | The project's directory itself, writable; a start on the host | No worktree is possible, and the person's directory is not given to a contained agent. Accepted: one step before the first start |
 | Where an approved change to a protected file is written | Into the worker's worktree, onto its branch; it counts when the branch is merged | Into the directory that the person works in, where it counts at once | That directory may hold edits of the person's own. Accepted: a changed role has no effect before the merge |
-| Who has a worktree | Every agent in a container, orchestrators and the person's own workers too, on a branch of its own from the last commit, a child's from the commit its spawning worker is on; a spawning worker merges its children's branches there and the person takes the result | The person's own directory for the person's own workers | In that directory git could not even `add`, because the index lies in version control's directory. Accepted: the person's open editor shows no change, and unsaved work in it is not in the worktree |
+| Who has a worktree | Every agent in a container, orchestrators and the person's own workers too, on a branch of its own from the last commit, a child's from the commit its spawning worker is on; a spawning worker merges its children's branches there and the person takes the result | The person's own directory for the person's own workers | In that directory git could not even `add`, because the index lies in the project's version control directory. Accepted: the person's open editor shows no change, and unsaved work in it is not in the worktree |
 | A protected file at the worktree's root that somebody replaces outside while the agent runs | Not watched; an accepted cost `[inferred]` | The runner watches these files and restarts the run in a new container | It is rare now: nobody works in the agent's worktree, and version control's directory is mounted whole. Accepted: a short time in which the file is open |
 | Repositories inside the project | ctxloom's own calls of version control run no hook, no file watcher and no filter that comes from a project; for what the person runs there, an accepted cost, written down | Looking for such repositories after each turn and warning | Nothing of ctxloom's runs what the agent wrote. Accepted: `git status` that the person runs inside one runs what it holds |
 | The hook managers' files (lefthook, husky, pre-commit) | Not protected; accepted and documented, in this design and where users read about containers | Protected like the hooks that call them | Changing them would need a yes each time, and they are the project's code like a makefile. Accepted: a hook that the person's commit starts may run what the agent wrote there |
@@ -401,6 +445,7 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | A login for a person's own worker in a container | As for a child: a token, or the start is refused | Starting, and logging in there | One rule, and the full login never lies inside. Accepted: one step before the first worker |
 | Git's name and keys | The name and e-mail address, no keys | The keys as well; neither | A misled agent could push wherever the user can. Accepted: nothing is pushed at night unless a role has a token for it |
 | Which container runtime | Podman and docker, with the same wall; podman alone in the first layer. Podman before docker, both without administrator's rights; docker with them is tried first and then allowed; never the weaker one in place of the stronger | Podman alone for good; a setting only | Many people have docker. Rootless is the stronger wall |
+| How strong the wall around an agent is | A container, which shares the machine's kernel | A virtual machine for each agent, as Docker's sandboxes have it | The owner, 31 December: "we are going to want to avoid a full vm. the shared kernel is acceptable". Accepted: a fault in the kernel can let an agent out |
 | How an added directory is mounted | Read-only, unless its entry says otherwise | Writable | The safe one is what one gets by saying nothing |
 | What of the network an agent in a container reaches | The internet, or a list of sites for a project or a role from the user's own settings; never the machine or a private network | The local network as well; closed, with a list for everybody | The programs need the internet, and hardly ever the local network, where other machines trust their neighbours. Accepted: it can send out what it can read, its token included; a server in the local network is not reached |
 | How an agent in a container reaches the internet | Through a proxy in a container of its own, on a closed network made for the run | No network, and a socket file to a proxy on the machine; the runtime's own network with rules; a filter that ctxloom writes | It holds on docker and podman alike, with what they bring, and if the proxy fails nothing is reached. Accepted: programs that know no proxy have no network; a start takes about a second more |
@@ -419,9 +464,14 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 ## Open Questions & Future Decisions
 - **When does the setting go that allows prompts off outside a container (ISO-PROMPTS)?** That it goes is decided. After the person's own workers run in containers is recommended; the owner is
   asked before it is taken out.
+- **What if the person commits on an agent's branch meanwhile?** Then it no longer stands where it was last brought in. Recommended `[inferred]`: her commits stay, and the agent's work comes in beside them, as another branch, which ctxloom names.
+- **Commits in a submodule** lie in a repository of their own, which is not brought in. Recommended `[inferred]`: ctxloom says so, and the agent's repository stays.
+- **A child that shares its spawning worker's worktree** ("same directory"): recommended `[inferred]`: it shares that one's repository too, and the one branch is brought in.
+- **How does the person get rid of a repository that can never be brought in?** Each start tries again and says so. No command is planned for it yet.
 - **Where do each program's conversation and memory lie**, so that they can stay while the rest of the home goes? Agents has the question.
 
-To be tried before it is built: whether each agent's program starts with all protected files and stand-ins read-only, opencode at a terminal too, and works for hours
+To be tried before it is built: what the throwaway repository costs with a big project; switching, merging, rebasing and submodules in the agent's own repository, docker and other versions of git; whether a planted bundle is refused by the
+git that is there; whether each agent's program starts with all protected files and stand-ins read-only, opencode at a terminal too, and works for hours
 through the proxy with a real login. For the first layer: that Claude Code without ctxloom's tool for permissions declines by itself and does not hang; which variables the
 images set beyond those that ctxloom allows; and that taskloom's store can be written from inside and outside at once.
 

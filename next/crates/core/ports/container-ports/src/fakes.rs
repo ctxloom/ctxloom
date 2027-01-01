@@ -80,6 +80,13 @@ pub struct FakeState {
     /// The words of the refusal with which the runtime cannot say whether a box runs or has ended (its socket is out of reach): the
     /// looks and the waits fail with it, as they do on a real runtime that cannot answer.
     pub cannot_say: Option<String>,
+    /// The words of a refusal with which the runtime cannot end a box (`kill`), which then runs on.
+    pub refuse_kill: Option<String>,
+    /// The words with which the start of the next agent's box fails after the runtime made it: as a `start` that ran into its time does,
+    /// the box may run all the same.
+    pub refuse_start: Option<String>,
+    /// The names of boxes that run although their start failed.
+    pub running_after_failed_start: BTreeSet<String>,
 }
 
 pub struct FakeRuntime {
@@ -207,6 +214,14 @@ impl ContainerRuntime for FakeRuntime {
         let mut state = self.state();
         state.calls.push("start_agent".into());
         state.agents.push(agent.clone());
+        if let Some(last) = state.refuse_start.clone() {
+            state.running_after_failed_start.insert(agent.name.clone());
+            return Err(RuntimeError::Refused {
+                runtime: self.runtime.name().into(),
+                asked: "start a box".into(),
+                last,
+            });
+        }
         let (said, complained, exit) = state.agent_says.clone();
         let input = Arc::new(Mutex::new(Vec::new()));
         state
@@ -326,7 +341,8 @@ impl ContainerRuntime for FakeRuntime {
                 last,
             });
         }
-        Ok(state.services.iter().any(|s| s.name == name)
+        Ok((state.services.iter().any(|s| s.name == name)
+            || state.running_after_failed_start.contains(name))
             && !state.stopped.contains(name)
             && !state.gone.contains(name))
     }
@@ -344,6 +360,14 @@ impl ContainerRuntime for FakeRuntime {
         let mut state = self.state();
         state.calls.push("kill".into());
         state.killed.push(name.to_owned());
+        if let Some(last) = state.refuse_kill.clone() {
+            return Err(RuntimeError::Refused {
+                runtime: self.runtime.name().into(),
+                asked: "end a box".into(),
+                last,
+            });
+        }
+        state.stopped.insert(name.to_owned());
         Ok(())
     }
 

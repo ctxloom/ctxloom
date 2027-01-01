@@ -194,6 +194,19 @@ fn a_start_that_cannot_make_the_box_is_a_start_that_did_not_happen_with_its_word
 }
 
 #[test]
+fn a_start_of_the_box_that_failed_and_left_it_running_has_it_ended_before_what_was_made_for_it_is_taken_away(
+) {
+    use container_ports::ContainerRuntime as _;
+    let (runtime, _, launcher, after) = made();
+    runtime.state().refuse_start = Some("timed out".to_owned());
+    let refused = launcher.launch_piped(&command()).expect_err("refused");
+    assert!(refused.deterministic);
+    assert!(runtime.state().killed.contains(&"ctxloom-box-1".to_owned()));
+    assert_eq!(runtime.is_running("ctxloom-box-1"), Ok(false));
+    assert_eq!(after.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn with_no_start_everything_is_the_host_s_and_with_one_a_turn_or_a_terminal_is_refused() {
     let runtime = Arc::new(FakeRuntime::new(Runtime::Podman));
     let host = Arc::new(Host::default());

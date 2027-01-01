@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use container_ports::{AgentBox, ContainerRuntime, RunningBox};
+use container_ports::{AgentBox, ContainerRuntime, Kind, Labelled, RunningBox, LABEL_OWNER};
 use engine_ports::{
     Exit, LaunchFailure, Limits, PipedProcess, ProcessControl, ProcessError, ProgramNotFound,
     RunnerLauncher, Running, TurnCommand, Waited,
@@ -157,6 +157,9 @@ impl RunnerLauncher for BoxLauncher {
             Ok(started) => started,
             Err(e) => {
                 launched();
+                // A start that failed, or ran into its time, may have left the box running: it is looked at by its name and ended, before
+                // what was made for it is taken away.
+                end_if_running(&*runtime, &agent);
                 after();
                 return Err(not_started(e.to_string()));
             }
@@ -180,6 +183,22 @@ impl RunnerLauncher for BoxLauncher {
                 after: Mutex::new(Some(after)),
             }),
         })
+    }
+}
+
+/// Ends the box of `agent` by its name if the runtime says that it runs, and removes it; a runtime that cannot say is asked to end it all
+/// the same.
+fn end_if_running(runtime: &dyn ContainerRuntime, agent: &AgentBox) {
+    if runtime.is_running(&agent.name).unwrap_or(true) {
+        let _ = runtime.kill(&agent.name);
+    }
+    if let Some((_, owner)) = agent.labels.iter().find(|(k, _)| k == LABEL_OWNER) {
+        let _ = runtime.remove(&Labelled {
+            kind: Kind::Container,
+            id: agent.name.clone(),
+            name: agent.name.clone(),
+            owner: owner.clone(),
+        });
     }
 }
 

@@ -106,10 +106,9 @@ fn over_ev() -> RunEvent {
     .into()
 }
 
-fn prepared_fact(servers: Vec<Server>, differs: Vec<String>) -> RecordPrepared {
+fn prepared_fact(servers: Vec<Server>) -> RecordPrepared {
     RecordPrepared {
         servers,
-        differs,
         from_conversation: false,
         from_start: vec![],
         by_hooks: vec![],
@@ -288,6 +287,7 @@ fn run_ended_fact(how: Ending) -> RecordRunEnded {
         signal: 0,
         goes_on_as: String::new(),
         reason: String::new(),
+        differs: vec![],
     }
 }
 
@@ -387,7 +387,7 @@ fn what_is_found_prepared_after_an_end_was_asked_ends_the_run_and_starts_no_prog
         }
         .into(),
     ]);
-    let events = r.prepared(&prepared_fact(vec![], vec![]));
+    let events = r.prepared(&prepared_fact(vec![]));
     assert_eq!(events.len(), 1);
     assert!(matches!(&events[0], RunEvent::RunEnded(e) if e.how == Ending::Cleared));
 }
@@ -395,7 +395,7 @@ fn what_is_found_prepared_after_an_end_was_asked_ends_the_run_and_starts_no_prog
 #[test]
 fn what_is_found_prepared_after_a_stop_ends_the_run_as_stopped_and_starts_no_program() {
     let r = run(vec![begun(launch()), StopAsked {}.into()]);
-    let events = r.prepared(&prepared_fact(vec![], vec![]));
+    let events = r.prepared(&prepared_fact(vec![]));
     assert_eq!(events.len(), 1);
     assert!(matches!(&events[0], RunEvent::RunEnded(e) if e.how == Ending::Stopped));
 }
@@ -890,13 +890,10 @@ fn a_message_of_the_agent_over_the_limit_is_refused_at_once_with_its_size_and_th
 fn prepared_records_only_what_was_added_and_takes_nothing_off_what_waits() {
     let begun_with = then(vec![begun(launch())], posts(&["a", "b", "c"]));
     let r = run(begun_with.clone());
-    let events = r.prepared(&prepared_fact(
-        vec![Server {
-            name: "s".into(),
-            id: "x".into(),
-        }],
-        vec![],
-    ));
+    let events = r.prepared(&prepared_fact(vec![Server {
+        name: "s".into(),
+        id: "x".into(),
+    }]));
     assert_eq!(
         events,
         vec![RunPrepared {
@@ -919,17 +916,21 @@ fn prepared_records_only_what_was_added_and_takes_nothing_off_what_waits() {
 }
 
 #[test]
-fn prepared_with_a_server_that_differs_ends_the_run() {
-    let r = run(vec![begun(launch())]);
-    let events = r.prepared(&prepared_fact(vec![], vec!["db".into()]));
+fn an_end_that_names_the_servers_that_differ_carries_them_in_the_run_ended() {
+    let fact = RecordRunEnded {
+        differs: vec!["db".into()],
+        ..run_ended_fact(Ending::ServerDiffers)
+    };
+    let events = run(vec![begun(launch())]).run_over(&fact);
     assert!(
-        matches!(&events[..], [RunEvent::RunEnded(e)] if e.how == Ending::ServerDiffers && e.differs == ["db"])
+        matches!(&events[..], [RunEvent::RunEnded(e)] if e.how == Ending::ServerDiffers && e.differs == ["db"]),
+        "{events:?}"
     );
 }
 
 #[test]
 fn prepared_twice_before_the_start_or_after_the_end_records_nothing() {
-    let none = prepared_fact(vec![], vec![]);
+    let none = prepared_fact(vec![]);
     assert_eq!(run(vec![]).prepared(&none), vec![]);
     assert_eq!(
         run(vec![begun(launch()), prepared()]).prepared(&none),
@@ -1622,6 +1623,7 @@ fn the_end_after_a_typed_clear_names_the_run_that_goes_on() {
         signal: 0,
         goes_on_as: "x.2.1".into(),
         reason: String::new(),
+        differs: vec![],
     };
     assert!(
         matches!(&run(idle()).run_over(&fact)[..], [RunEvent::RunEnded(e)] if e.goes_on_as == "x.2.1")
@@ -2126,6 +2128,30 @@ fn a_steer_that_the_turn_reads_is_answered_by_the_same_end() {
 }
 
 #[test]
+fn a_steer_or_an_urgent_message_that_waited_behind_the_message_on_its_way_goes_when_the_turn_that_took_it_begins(
+) {
+    // m1 is on its way; the steer and the urgent message wait behind it, and the turn names m1 before the report of the hand-over
+    // comes: what may join a running turn goes now, in the same step, and does not wait for the turn's end.
+    for urgency in [Urgency::Steer, Urgency::Urgent] {
+        let e = play(
+            idle(),
+            &[F::Post("m1", Urgency::Wake), F::Post("m2", urgency)],
+        );
+        assert_eq!(run(e.clone()).where_is("m2"), Some(Where::Waiting));
+        let started = last_of(e, &[F::Started(&["m1"], "")]);
+        assert_eq!(
+            names_of(&started),
+            ["TurnStarted", "MessageHandedOver"],
+            "{urgency:?}"
+        );
+        assert!(
+            matches!(&started[1], RunEvent::MessageHandedOver(h) if h.item.id == "m2"),
+            "{started:?}"
+        );
+    }
+}
+
+#[test]
 fn a_steer_that_comes_too_late_has_a_turn_of_its_own_and_m1_is_settled_at_once() {
     let e = play(
         idle(),
@@ -2620,7 +2646,7 @@ fn the_launch_is_kept_by_the_run_from_its_start_until_it_is_prepared_and_then_le
     };
     let r = run(vec![begun(started_with.clone())]);
     assert_eq!(r.launch.as_ref(), Some(&started_with));
-    let events = r.prepared(&prepared_fact(vec![], vec![]));
+    let events = r.prepared(&prepared_fact(vec![]));
     assert!(matches!(&events[..], [RunEvent::RunPrepared(p)] if p.launch == started_with));
     let after = run(then(vec![begun(started_with)], events));
     assert_eq!(after.launch, None, "RunPrepared lets the launch go");

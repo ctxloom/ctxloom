@@ -171,11 +171,10 @@ impl Facts {
         }
     }
 
-    /// The servers were read and compared, and `differs` names those that are not the one that was judged.
+    /// The servers of the launch were read: what the start needs to start.
     pub async fn prepared(
         &self,
         servers: Vec<words_v2::domain::Server>,
-        differs: Vec<String>,
         holds: crate::Holds,
     ) -> Result<(), RecordError> {
         let id = format!("{}/prepared", self.own.run);
@@ -191,7 +190,6 @@ impl Facts {
             self.client
                 .record_prepared(self.root())
                 .servers(servers.clone())
-                .differs(differs.clone())
                 .from_conversation(holds.from_conversation)
                 .from_start(held(&holds.from_start))
                 .by_hooks(held(&holds.by_hooks))
@@ -206,7 +204,7 @@ impl Facts {
 
     /// The library is not the one that was judged: nothing is started, and the run ends, with the names of what changed as its reason.
     pub async fn server_differs(&self, names: &[String]) -> Result<(), RecordError> {
-        self.ended_because(Ending::ServerDiffers, 0, 0, &names.join("; "))
+        self.ended_going_on(Ending::ServerDiffers, 0, 0, "", &names.join("; "), names)
             .await
     }
 
@@ -318,7 +316,7 @@ impl Facts {
 
     /// The run has ended: one fact, and the run records the turn that was cut first if one ran.
     async fn ended(&self, how: Ending, code: i32, signal: i32) -> Result<(), RecordError> {
-        self.ended_going_on(how, code, signal, "", "").await
+        self.ended_going_on(how, code, signal, "", "", &[]).await
     }
 
     /// As [`Facts::ended`], with what the program said of why: the words stay in the fact, for whoever waits for the end.
@@ -329,13 +327,14 @@ impl Facts {
         signal: i32,
         reason: &str,
     ) -> Result<(), RecordError> {
-        self.ended_going_on(how, code, signal, "", reason).await
+        self.ended_going_on(how, code, signal, "", reason, &[])
+            .await
     }
 
     /// The person typed a clear: this run ends as cleared, and `goes_on_as` is the run that goes on in the same process. The agent is not
     /// ended.
     pub async fn cleared(&self, goes_on_as: &str) -> Result<(), RecordError> {
-        self.ended_going_on(Ending::Cleared, 0, 0, goes_on_as, "")
+        self.ended_going_on(Ending::Cleared, 0, 0, goes_on_as, "", &[])
             .await
     }
 
@@ -346,6 +345,7 @@ impl Facts {
         signal: i32,
         goes_on_as: &str,
         reason: &str,
+        differs: &[String],
     ) -> Result<(), RecordError> {
         let id = format!("{}/ended", self.own.run);
         self.until_taken(|| async {
@@ -356,6 +356,7 @@ impl Facts {
                 .signal(signal)
                 .goes_on_as(goes_on_as)
                 .reason(reason)
+                .differs(differs.to_vec())
                 .run(self.own.run.clone())
                 .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await

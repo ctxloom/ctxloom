@@ -956,26 +956,19 @@ impl DefaultRun {
             tx.push(ended);
             return tx.done();
         }
-        if fact.differs.is_empty() {
-            // Kept from RunBegun of a run that began here; a run that took over is prepared already and never comes to this.
-            let Some(launch) = self.launch.clone() else {
-                return Vec::new();
-            };
-            tx.push(RunPrepared {
-                run: self.name.clone(),
-                servers: fact.servers.clone(),
-                launch,
-                from_conversation: fact.from_conversation,
-                from_start: fact.from_start.clone(),
-                by_hooks: fact.by_hooks.clone(),
-                gone: fact.gone.clone(),
-            });
-        } else {
-            let ended =
-                tx.state
-                    .run_ended("", Ending::ServerDiffers, 0, 0, "", fact.differs.clone());
-            tx.push(ended);
-        }
+        // Kept from RunBegun of a run that began here; a run that took over is prepared already and never comes to this.
+        let Some(launch) = self.launch.clone() else {
+            return Vec::new();
+        };
+        tx.push(RunPrepared {
+            run: self.name.clone(),
+            servers: fact.servers.clone(),
+            launch,
+            from_conversation: fact.from_conversation,
+            from_start: fact.from_start.clone(),
+            by_hooks: fact.by_hooks.clone(),
+            gone: fact.gone.clone(),
+        });
         tx.done()
     }
 
@@ -1198,6 +1191,8 @@ impl DefaultRun {
         // An interrupt that was posted before this turn began waited behind the message on its way: the cut is asked for now, in the
         // same step (it was handed over before the turn began, so it is written as `now`, which cuts by itself).
         tx.cut_if_needed();
+        // The turn took the message that was on its way, and what waited behind it may join this turn: it goes now, in the same step.
+        tx.hand_over();
         tx.done()
     }
 
@@ -1408,7 +1403,7 @@ impl DefaultRun {
             fact.code,
             fact.signal,
             &fact.goes_on_as,
-            Vec::new(),
+            fact.differs.clone(),
         );
         let mut ended = ended;
         ended.reason.clone_from(&fact.reason);
@@ -1528,7 +1523,13 @@ impl Run for DefaultRun {
         f: &RecordTurnStarted,
         _: &Context,
     ) -> Result<RecordTurnStartedEmits, Bug> {
-        emits!(RunEvent, RecordTurnStartedEmits, TurnStarted, CutAsked)(self.turn_started(f))
+        emits!(
+            RunEvent,
+            RecordTurnStartedEmits,
+            TurnStarted,
+            CutAsked,
+            MessageHandedOver
+        )(self.turn_started(f))
     }
     fn record_turn_ended(
         &self,

@@ -940,6 +940,11 @@ async fn a_server_that_is_not_the_one_judged_ends_the_run_before_any_agent_is_st
     };
     assert_eq!(ended.how, Ending::ServerDiffers, "{events:?}");
     assert_eq!(ended.reason, "server search has changed");
+    assert_eq!(
+        ended.differs,
+        ["server search has changed"],
+        "the name of what differs goes the whole way"
+    );
     // It was judged and prepared; the start read it again, and it differed, so nothing was started.
     assert_eq!(rig.body.started(), 0);
 }

@@ -256,7 +256,7 @@ async fn a_hook_is_answered_with_what_the_run_recorded_for_its_call_also_when_it
         .expect("begun");
     let first = facts();
     first
-        .prepared(vec![], vec![], crate::Holds::default())
+        .prepared(vec![], crate::Holds::default())
         .await
         .expect("prepared");
     worker_ports::RunRecord::tell(

@@ -840,7 +840,6 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
             Box::new(move |d| {
                 d.prepared(&r::RecordPrepared {
                     servers: vec![],
-                    differs: vec![],
                     from_conversation: false,
                     from_start: vec![],
                     by_hooks: vec![],
@@ -897,6 +896,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                     signal: 0,
                     goes_on_as: String::new(),
                     reason: String::new(),
+                    differs: vec![],
                 })
             }),
         ))],
@@ -910,6 +910,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                     signal: 0,
                     goes_on_as: String::new(),
                     reason: String::new(),
+                    differs: vec![],
                 })
             }),
         )],
@@ -1026,6 +1027,7 @@ fn runner_ends(queue: &str, run: &str, how: x::Ending, signal: i32, goes_on_as: 
             signal,
             goes_on_as: goes_on_as.clone(),
             reason: String::new(),
+            differs: vec![],
         })
     })
 }

@@ -79,7 +79,7 @@ impl AgentDriver for DefaultAgentDriver {
             })
             .await
             .unwrap_or_default();
-            facts.prepared(servers, Vec::new(), holds).await
+            facts.prepared(servers, holds).await
         }));
         Ok(nothing())
     }

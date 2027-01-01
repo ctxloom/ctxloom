@@ -137,8 +137,9 @@ message RecordPrepared {
   // Numbers 2 and 3 were the messages that the conversation holds and has answered: that is looked at when a message is handed over.
   reserved 2, 3;
   reserved "held", "answered";
-  // Names of the servers that are not the one that was judged.
-  repeated string differs = 4;
+  // 4 was the names of the servers that are not the one that was judged: that is told by RecordRunEnded, for nothing was launched.
+  reserved 4;
+  reserved "differs";
   // 5 was the launch: the run's fold keeps it from RunBegun until RunPrepared, and what a later event carries, an earlier fold has kept.
   reserved 5;
   reserved "launch";
@@ -217,6 +218,7 @@ message RecordTurnStarted {
   message Emits {
     TurnStarted turn_started = 1;
     CutAsked cut_asked = 2;
+    MessageHandedOver message_handed_over = 3;
   }
   repeated string took = 1;
   string typed = 2;
@@ -320,6 +322,8 @@ message RecordRunEnded {
   string run = 5;
   // What the program said of why it could not start or has gone, in its own words: the run's end is told to whoever waits by this.
   string reason = 6;
+  // If nothing was launched since a server is not the one that was judged: which. The run's end carries them to the session.
+  repeated string differs = 7;
 }
 
 // ---- events

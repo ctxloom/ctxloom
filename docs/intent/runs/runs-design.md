@@ -139,7 +139,7 @@ After the end the next message goes, also when the turn has failed (RUN-FEED-015
 ### Facts
 | Fact | From | Carries | Records |
 |---|---|---|---|
-| **RecordPrepared** | reactor `agent-driver` | servers by content id; if it goes on with a conversation, which guidance that holds, by name and content id: from its start, and by hooks since its last compaction. Not the launch: the run has it | RunPrepared |
+| **RecordPrepared** | reactor `agent-driver` | servers by content id; if it goes on with a conversation, which guidance that holds, by name and content id: from its start, and by hooks since its last compaction. Not the launch: the run has it | RunPrepared; RunEnded, if a stop or an end was asked after the run began: the program is not started for it, as for a run that begins after one (a server that differs is told by the run's end, not here) |
 | **RecordAgentStarted** | reactor `agent-driver` | the program's id for the conversation; the process by its number and start time, or for an agent in a container that container's name; whether the conversation that it was to go on with was gone or could not be read, so that it started with a new one | AgentStarted, MessageHandedOver? |
 | **RecordMessageGiven** | reactor `agent-driver` | id; whether the conversation held it already, and whether it had answered it | MessageGiven, MessageHandedOver? |
 | **RecordMessageNotTaken** | reactor `agent-driver` | id, why: refused, or it cannot be told | MessageNotTaken; MessageHandedOver? for another one that can be given now; EndBegun?, if an end waits |

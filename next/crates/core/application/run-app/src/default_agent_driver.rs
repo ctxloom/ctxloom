@@ -155,18 +155,24 @@ impl AgentDriver for DefaultAgentDriver {
         let message = MessageId::from(item.id.as_str());
         // Looked for where the program may hold it already; held, the agent knows it, and it is not written. Held and answered: the run
         // is told so. Not held, or nothing can be said: it is written, as new and under the same id.
-        let held = event
-            .look
-            .iter()
-            .fold(Held::default(), |found, conversation| {
-                let here = driving
-                    .reading
-                    .holds(&event.directory, conversation, &item.id);
-                Held {
-                    held: found.held || here.held,
-                    answered: found.answered || (here.held && here.answered),
-                }
-            });
+        // What counts is the present conversation, the last that is named: what it holds, the agent has. An older one, from before a clear,
+        // counts only for what it holds and has answered; what it holds unanswered was cut with it, and the new one does not have it.
+        let last = event.look.len().saturating_sub(1);
+        let held =
+            event
+                .look
+                .iter()
+                .enumerate()
+                .fold(Held::default(), |found, (at, conversation)| {
+                    let here = driving
+                        .reading
+                        .holds(&event.directory, conversation, &item.id);
+                    let counts = here.held && (at == last || here.answered);
+                    Held {
+                        held: found.held || counts,
+                        answered: found.answered || (counts && here.answered),
+                    }
+                });
         if held.held {
             let (facts, id) = (Arc::clone(&driving.facts), item.id.clone());
             drop(

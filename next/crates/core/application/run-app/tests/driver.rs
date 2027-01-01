@@ -1164,6 +1164,8 @@ const SIGHUP: i32 = 1;
 struct Looking {
     held: bool,
     answered: bool,
+    /// The one conversation that holds it; every conversation where none is named.
+    only: Option<&'static str>,
 }
 
 impl run_app::Reading for Looking {
@@ -1173,10 +1175,11 @@ impl run_app::Reading for Looking {
             read: None,
         }
     }
-    fn holds(&self, _: &str, _: &str, _: &str) -> run_app::Held {
+    fn holds(&self, _: &str, conversation: &str, _: &str) -> run_app::Held {
+        let here = self.only.is_none_or(|c| c == conversation);
         run_app::Held {
-            held: self.held,
-            answered: self.answered,
+            held: self.held && here,
+            answered: self.answered && here,
         }
     }
 }
@@ -1188,7 +1191,16 @@ async fn with_a_message_passed_before(name: &str, held: bool, answered: bool) ->
 
 /// The same, as the agent is told to go on with the turn that was cut or not.
 async fn passed_before_and(name: &str, held: bool, answered: bool, goes_on: bool) -> Rig {
-    let rig = rig_reading(name, true, Some(Arc::new(Looking { held, answered }))).await;
+    let rig = rig_reading(
+        name,
+        true,
+        Some(Arc::new(Looking {
+            held,
+            answered,
+            only: None,
+        })),
+    )
+    .await;
     rig.client()
         .begin_run(root())
         .launch(Launch {

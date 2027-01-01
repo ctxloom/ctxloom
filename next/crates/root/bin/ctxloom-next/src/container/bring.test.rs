@@ -1989,6 +1989,65 @@ fn an_index_lock_of_ours_is_removed_and_one_that_may_be_hers_is_said_and_left() 
     assert_ne!(rig.branch_tip("ctxloom/swift-otter"), tip);
 }
 
+/// A lock of the index is taken for ours only if it was made as our killed bring-in would have made it: after the word that it was moving
+/// and soon after it. One that is older than the word, or much later (her git began after ours ended), is hers: it is said and left,
+/// and nothing is moved.
+#[test]
+fn an_index_lock_that_our_bring_in_did_not_make_is_never_taken_for_ours() {
+    use std::time::{Duration, SystemTime};
+    let set_time = |path: &std::path::Path, at: SystemTime| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    };
+    let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+    // (when the lock was made, relative to the word; whether it is ours)
+    for (after, ours) in [
+        (Some(Duration::from_secs(1)), true),
+        (Some(Duration::from_secs(1800)), false),
+        (None, false),
+    ] {
+        let rig = rig(&[]);
+        rig.commit("c1");
+        let lock = std::path::PathBuf::from(rig.w.run(
+            rig.tree.folder(),
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "index.lock",
+            ],
+        ));
+        let mark = rig.tree.repository().dir().join("moving");
+        rig.w.put(&mark, "");
+        set_time(&mark, hour_ago);
+        rig.w.put(&lock, "");
+        set_time(
+            &lock,
+            after.map_or(hour_ago - Duration::from_secs(300), |d| hour_ago + d),
+        );
+        let tip = rig.branch_tip("ctxloom/swift-otter");
+        let brought = rig.bring();
+        if ours {
+            assert_eq!(brought.stays, None, "{brought:?}");
+            assert!(!lock.exists());
+        } else {
+            assert!(
+                brought
+                    .stays
+                    .as_deref()
+                    .is_some_and(|s| s.contains("index.lock")),
+                "{after:?}: {brought:?}"
+            );
+            assert!(lock.exists(), "{after:?}: hers is not removed");
+            assert_eq!(rig.branch_tip("ctxloom/swift-otter"), tip);
+        }
+    }
+}
+
 /// The person committed on the agent's branch while the box worked: hers stays where it is, the agent's work comes in beside it as a
 /// numbered branch, the command says so, and a bring-in made again does not make it twice.
 #[test]

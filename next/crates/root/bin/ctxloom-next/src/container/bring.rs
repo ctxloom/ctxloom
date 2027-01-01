@@ -10,7 +10,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use container_ports::{ContainerRuntime, Cut, StreamBox, LABEL_OWNER};
 use file_system::{Fs, Open, Perms};
@@ -131,6 +131,9 @@ const HEAD_MAX: usize = 1 << 20;
 const NAMES_MAX: usize = 50;
 /// How many other branches are brought in, at most.
 const OTHERS_MAX: usize = 100;
+/// How long after it wrote the word that it was moving a bring-in of ours makes the lock of the index: a moment. A lock that is much
+/// later than that was made by another.
+const LOCK_AFTER_MARK: Duration = Duration::from_secs(120);
 /// How many bytes of names of the request's base tree are read to measure it, at most.
 const BASE_TREE_MAX: usize = 256 << 20;
 /// How long one name of the box's own may be in a line.
@@ -293,6 +296,8 @@ impl Bring<'_> {
     }
 
     fn all(&self, brought: &mut Brought) -> Result<(), String> {
+        // A lock of the index that appears after this, or that a git of ours could not have made, is not ours.
+        let started = SystemTime::now();
         let format = self.git_text(
             &self.site.orchestrator_dir,
             &["rev-parse", "--show-object-format"],
@@ -344,7 +349,7 @@ impl Bring<'_> {
             },
         };
         if let Some(tip) = &now {
-            self.move_branch(tip, &last, brought)?;
+            self.move_branch(tip, &last, started, brought)?;
         }
         // The rest, in a bundle of its own: damage there does not hold up what came in above.
         let after = self
@@ -637,7 +642,13 @@ impl Bring<'_> {
 
     /// The request's branch is moved to `tip`, from where it stands, and the index of the tree outside is made to agree with it: what
     /// the worktree then shows is what is not committed.
-    fn move_branch(&self, tip: &str, last: &str, brought: &mut Brought) -> Result<(), String> {
+    fn move_branch(
+        &self,
+        tip: &str,
+        last: &str,
+        started: SystemTime,
+        brought: &mut Brought,
+    ) -> Result<(), String> {
         let project = &self.site.orchestrator_dir;
         let full = format!("refs/heads/{}", self.branch);
         let now = self
@@ -693,9 +704,10 @@ impl Bring<'_> {
         // A mark is there from before the branch is moved until the index of the tree agrees with it: a kill between the two is made
         // good by the next bring-in, which finds the branch where it should be and the mark still there.
         let mark = self.repository.dir().join("moving");
-        let unfinished = self.fs.symlink_metadata(&mark).is_ok();
+        let marked = self.fs.symlink_metadata(&mark).ok().map(|m| m.modified);
+        let unfinished = marked.is_some();
         if (now != tip || unfinished) && self.fs.symlink_metadata(self.folder).is_ok() {
-            self.index_lock(unfinished, brought)?;
+            self.index_lock(marked.map(|at| (at, started)), brought)?;
         }
         if now != tip || unfinished {
             self.fs
@@ -729,9 +741,15 @@ impl Bring<'_> {
         Ok(())
     }
 
-    /// A lock on the index of the tree outside: one that an earlier bring-in of ours left (its mark says that it was moving, and no git of
-    /// ours lives: the lock of the bring-in is ours) is removed and said; another may be the person's git at work, and is left and said.
-    fn index_lock(&self, ours: bool, brought: &mut Brought) -> Result<(), String> {
+    /// A lock on the index of the tree outside. One is ours, left by an earlier bring-in that was ended, only if the word that it was
+    /// moving is there (`ours`: when that was written, and when this bring-in began) and the lock was made as that bring-in would have
+    /// made it: not before the word, within [`LOCK_AFTER_MARK`] of it, and before this one began. It is taken away and said. Any other
+    /// may be the person's git at work, and is left and said. No git of ours is running: the lock of the bring-in is held.
+    fn index_lock(
+        &self,
+        ours: Option<(SystemTime, SystemTime)>,
+        brought: &mut Brought,
+    ) -> Result<(), String> {
         let lock = self.git_text(
             self.folder,
             &[
@@ -742,10 +760,17 @@ impl Bring<'_> {
             ],
         )?;
         let lock = PathBuf::from(lock);
-        if self.fs.symlink_metadata(&lock).is_err() {
+        let Ok(made) = self.fs.symlink_metadata(&lock).map(|m| m.modified) else {
             return Ok(());
-        }
-        if !ours {
+        };
+        let is_ours = ours.is_some_and(|(mark, started)| {
+            made >= mark
+                && made
+                    .duration_since(mark)
+                    .is_ok_and(|d| d <= LOCK_AFTER_MARK)
+                && made < started
+        });
+        if !is_ours {
             return Err(format!(
                 "{} is there, and a git of hers may be at work in the tree; take it away if none is, and the next start goes on; its repository stays",
                 lock.display()

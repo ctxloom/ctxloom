@@ -115,7 +115,7 @@ fn judged(key: &str, value: &str) -> Option<String> {
         }
     }
     if lower == "http.proxy" || (lower.starts_with("http.") && lower.ends_with(".proxy")) {
-        return match in_address(value) {
+        return match in_proxy(value) {
             Login::Password => warn("a proxy address (http.proxy)".to_owned(), false),
             Login::Name => warn("a proxy address (http.proxy)".to_owned(), true),
             Login::None => None,
@@ -170,20 +170,50 @@ impl Login {
     }
 }
 
-/// The login in an address of the form `scheme://user:password@host/path`. The user's part runs to the last `@` (a password may hold a
-/// slash); an address of the other form (`user@host:path`) has a name only, which is not a login that a program can use without a key.
+/// The login in an address of the form `scheme://user:password@host/path`. The login is what stands before the `@` of the part up to the
+/// first slash; an `@` further on is in the path (a name of a tag or a branch), and is no login. A password may hold a slash: the part up
+/// to the first slash is then a name, a colon and the start of a password, which no host with a port is (its port is digits), and the login
+/// runs to the last `@`. An address of the other form (`user@host:path`) has a name only, which is not a login that a program can use
+/// without a key.
 fn in_address(address: &str) -> Login {
     let Some((_, rest)) = address.split_once("://") else {
         return Login::None;
     };
-    let Some((userinfo, _)) = rest.rsplit_once('@') else {
-        return Login::None;
+    in_authority(rest)
+}
+
+/// The same for a proxy, which git and curl take without its scheme (`user:password@host:port`).
+fn in_proxy(address: &str) -> Login {
+    in_authority(address.split_once("://").map_or(address, |(_, rest)| rest))
+}
+
+/// The login in what follows the scheme of an address.
+fn in_authority(rest: &str) -> Login {
+    let authority = rest.split('/').next().unwrap_or_default();
+    let userinfo = match authority.rsplit_once('@') {
+        Some((userinfo, _)) => userinfo,
+        None if password_with_slash(authority) => match rest.rsplit_once('@') {
+            Some((userinfo, _)) => userinfo,
+            None => return Login::None,
+        },
+        None => return Login::None,
     };
     match userinfo.split_once(':') {
         Some((_, password)) if !password.is_empty() => Login::Password,
         _ if userinfo.is_empty() => Login::None,
         _ => Login::Name,
     }
+}
+
+/// Whether `authority` (what stands before the first slash) is a name, a colon and the start of a password, and no host: a host is written
+/// with a port of digits, or between brackets for an address of the sixth kind.
+fn password_with_slash(authority: &str) -> bool {
+    if authority.starts_with('[') {
+        return false;
+    }
+    authority
+        .rsplit_once(':')
+        .is_some_and(|(_, after)| !after.is_empty() && !after.bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[cfg(test)]

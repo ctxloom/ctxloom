@@ -326,3 +326,74 @@ fn a_password_with_a_slash_is_one_and_a_name_that_holds_a_login_is_not_shown() {
     assert!(!text.contains("made") && !text.contains("eve"), "{text}");
     assert!(text.contains("not shown"), "{text}");
 }
+
+/// A proxy is written without its scheme too (`user:password@host:port`, as git and curl take it): its password is warned of, and one
+/// without a login is not.
+#[test]
+fn a_proxy_written_without_its_scheme_is_warned_of_when_it_holds_a_password() {
+    let w = world();
+    let project = w.project(&[]);
+    set(
+        &w,
+        &project,
+        &["config", "http.proxy", "dave:made-up@proxy.example:3128"],
+    );
+    let text = warn(&w, &project).join("\n");
+    assert!(
+        text.contains("proxy") && text.contains("a password"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("made-up") && !text.contains("dave"),
+        "{text}"
+    );
+    let w = world();
+    let project = w.project(&[]);
+    set(
+        &w,
+        &project,
+        &["config", "http.proxy", "proxy.example:3128"],
+    );
+    assert_eq!(warn(&w, &project), Vec::<String>::new());
+}
+
+/// An `@` in the path of an address is no login: it is a name of a tag or a branch. A login that is before the host is one, and a password
+/// with a slash in it still is.
+#[test]
+fn an_at_sign_in_the_path_of_an_address_is_no_login() {
+    let w = world();
+    let project = w.project(&[]);
+    for (name, url) in [
+        ("path", "https://git.example/team/repo@v2.git"),
+        ("port", "https://git.example:8443/a:b@c"),
+        ("v6", "https://[::1]/a:b@c"),
+    ] {
+        set(&w, &project, &["remote", "add", name, url]);
+    }
+    assert_eq!(warn(&w, &project), Vec::<String>::new());
+    set(
+        &w,
+        &project,
+        &["remote", "add", "named", "https://alice@git.example/x"],
+    );
+    set(
+        &w,
+        &project,
+        &[
+            "remote",
+            "add",
+            "both",
+            "https://alice:made-up@git.example/x@y",
+        ],
+    );
+    let text = warn(&w, &project).join("\n");
+    assert!(
+        text.contains("\"named\"") && text.contains("may be a token"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"both\"") && text.contains("a password"),
+        "{text}"
+    );
+    assert!(!text.contains("made-up"), "{text}");
+}

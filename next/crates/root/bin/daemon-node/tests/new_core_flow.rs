@@ -575,6 +575,82 @@ async fn a_stop_that_the_session_asks_reaches_the_run_once() {
     rig.end().await;
 }
 
+/// A stop that the session asks while the runner's attachment is cut waits, and reaches the run once the runner has attached again: nothing
+/// of ours wakes it, angzarr tries it again on its own pauses.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_the_session_asks_while_the_runner_is_cut_reaches_the_run_when_it_attaches_again(
+) {
+    let mut rig = rig("flow-stops-cut").await;
+    rig.quiet().await;
+    rig.attached.abort();
+    let _ = (&mut rig.attached).await;
+    SessionClient::new(rig.core.app())
+        .stop_session(SessionRoot::of(Uuid::from_bytes(
+            worker_rules::session_root(SESSION),
+        )))
+        .until(angzarr_embedded::Timestamp::constant(60, 0))
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
+        .await
+        .expect("stopped");
+    assert_eq!(
+        count(&rig.runner_events().await, |e| matches!(
+            e,
+            RunEvent::StopAsked(_)
+        )),
+        0,
+        "nothing reached a run that is not attached"
+    );
+    rig.attached = attach(&rig.asks, &rig.routes);
+    let began = std::time::Instant::now();
+    loop {
+        if count(&rig.runner_events().await, |e| {
+            matches!(e, RunEvent::StopAsked(_))
+        }) == 1
+        {
+            break;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the stop never came"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    rig.end().await;
+}
+
+/// The runner attaches anew while its first attachment stands, and a stop comes at once: the second replaces the first, and the stop reaches
+/// the run by it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_comes_as_the_runner_attaches_anew_reaches_the_run() {
+    let mut rig = rig("flow-stops-renewed").await;
+    rig.quiet().await;
+    let first = std::mem::replace(&mut rig.attached, attach(&rig.asks, &rig.routes));
+    SessionClient::new(rig.core.app())
+        .stop_session(SessionRoot::of(Uuid::from_bytes(
+            worker_rules::session_root(SESSION),
+        )))
+        .until(angzarr_embedded::Timestamp::constant(60, 0))
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
+        .await
+        .expect("stopped");
+    let began = std::time::Instant::now();
+    loop {
+        if count(&rig.runner_events().await, |e| {
+            matches!(e, RunEvent::StopAsked(_))
+        }) == 1
+        {
+            break;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the stop never came"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    first.abort();
+    rig.end().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
     let rig = rig("flow-transcript").await;
